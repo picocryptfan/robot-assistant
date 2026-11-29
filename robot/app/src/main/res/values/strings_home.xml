@@ -18,7 +18,7 @@
     <string name="home_voice_progress">Voice: %1$s</string>
     <string name="home_voice_size">%1$s, once, to talk to Robot. Wi-Fi recommended.</string>
     <string name="home_allow_mic">Allow the microphone and notifications</string>
-    <string name="home_allow_mic_why">For “hey robot”, and to tell you if Android turns Robot off after a restart.</string>
+    <string name="home_allow_mic_why">For “hey robot”, your reminders, requests from paired Robots and update notices, and to tell you if Android turns Robot off after a restart.</string>
     <string name="home_allow">Allow</string>
     <string name="home_make_assistant_row">Make Robot your digital assistant</string>
     <string name="home_done">Done</string>

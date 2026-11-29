@@ -41,6 +41,6 @@ class SummaryTodoPanelTest {
     }
 
     @Test fun theEventCarriesTheAlertItsCardNames() {
-        assertEquals(mapOf("title" to ask.title, "when" to ask.whenArg, "alert" to true), ask.args())
+        assertEquals(mapOf("title" to ask.title, "when" to ask.whenArg, "alert" to true, app.heyrobot.core.Action.AddEvent.REMINDER to true), ask.args())
     }
 }

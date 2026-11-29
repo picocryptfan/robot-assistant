@@ -18,7 +18,7 @@ import app.heyrobot.core.i18n.FrTypo
 import app.heyrobot.ui.classic.ClassicActionCard
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -58,7 +58,7 @@ class ActionCardFrenchTest {
         rule.onNodeWithText("Fais-le").performClick()
         rule.onNodeWithText("Enregistré dans Notes de Robot.").assertExists()
         assertEquals(listOf("confirm a1 true"), log)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     /**
@@ -81,14 +81,14 @@ class ActionCardFrenchTest {
                 for (a in listOf(shotText, done, shotNote, shotNoContacts, shotInclude)) ClassicActionCard(a, confirm, more)
             }
         }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("action_cards_fr")
     }
 
     @Test @Config(fontScale = 2f)
     fun atTwiceTheTextSize() {
         rule.show(classic = true) { Column(Modifier.padding(16.dp)) { ClassicActionCard(shotPick, confirm, more); ClassicActionCard(shotText, confirm, more) } }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("action_cards_fr_font200")
     }
 
@@ -100,6 +100,6 @@ class ActionCardFrenchTest {
         rule.onNodeWithText("Autoriser").performClick()
         rule.onNodeWithText("Maman · Travail").performClick()
         assertEquals(listOf("allow", "choose a2 1 false"), log)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 }

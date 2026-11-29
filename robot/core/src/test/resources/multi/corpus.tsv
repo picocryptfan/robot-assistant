@@ -23,10 +23,10 @@ set an alarm for 6 and unlock the phone	-	plan
 change my password and set a timer for 5 minutes	-	model
 set a timer for 5 minutes and also set an alarm for 8 pm	timer,alarm	plan
 add tomatoes to the shopping list then add nails to the hardware list	list,list	plan
-remind me at 6 to call Mom	-	model
+remind me at 6 to call Mom	-	routine
 set a timer for 1 minute, set a timer for 2 minutes, set a timer for 3 minutes, set a timer for 4 minutes, set a timer for 5 minutes, set a timer for 6 minutes	-	model
 set a timer for 5 minutes and text Kim I'm on my way	-	plan
-remind me to call Sam and Kim at 7	-	model
+remind me to call Sam and Kim at 7	-	routine
 add milk to the shopping list and send it to Kim	-	plan
 open the camera and set a timer for 2 minutes	-	plan
 Ajoute des œufs et du beurre à la liste d'épicerie, mets une minuterie de 20 minutes et rappelle-moi à 18 h d'appeler maman	list,timer,reminder	plan

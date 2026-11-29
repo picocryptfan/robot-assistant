@@ -30,6 +30,7 @@ import app.heyrobot.core.ConversationLine
 import app.heyrobot.core.ConversationLock
 import app.heyrobot.core.SessionStatus
 import app.heyrobot.core.ConversationRules
+import app.heyrobot.core.IdleStop
 import app.heyrobot.core.ConversationSettings
 import app.heyrobot.core.ConversationSpeakers
 import app.heyrobot.core.IoCode
@@ -195,9 +196,8 @@ object ConversationSession {
     private var lastMinute = 0L
     private var lastDisk = 0L
     private var longNoticed = false
-    /** week-fixes: lines at the last look, and when that count last moved (elapsed; -1: not yet looked). */
-    private var heardLines = -1
-    private var lastHeard = 0L
+    /** conversation-idle-stop: when a forgotten session ends (made at each start). */
+    private var idle = IdleStop(0L)
     private var lastSaveFail: IoCode? = null
     /** The transcript was deleted under the session: nothing more is written. */
     @Volatile private var discarded = false
@@ -344,8 +344,9 @@ object ConversationSession {
         firstPause = null
         lastSaveFail = null
         longNoticed = false
-        heardLines = -1
         lastBeat = SystemClock.elapsedRealtime()
+        idle = IdleStop(lastBeat)
+        ConversationNotices.clearIdle(app)
         lastMinute = lastBeat
         lastDisk = lastBeat
         // Lines from before a crash show only when the phone is unlocked (a screen over the lock screen shows nothing older).
@@ -406,6 +407,8 @@ object ConversationSession {
 
     private fun stopNow(why: ConvStop) {
         val w = writer ?: return finishService()
+        // conversation-idle-stop: said where Robot speaks in this session (its translations are read aloud).
+        val sayIdle = why == ConvStop.FORGOTTEN && _state.value.speak && _state.value.status == Status.RUNNING
         val e = engine
         detachAudio()
         // Translations waiting go; one running in :brain is cancelled there. The model may unload again (after the
@@ -452,10 +455,19 @@ object ConversationSession {
             ConvStop.DISK -> app.getString(R.string.conv_stopped_disk)
             ConvStop.ERROR -> app.getString(R.string.conv_stopped_error)
             ConvStop.PHONE_LOCK -> app.getString(R.string.conv_phone_lock_stopped)
-            ConvStop.FORGOTTEN -> app.getString(R.string.conv_stopped_quiet, (ConversationRules.FORGOTTEN_MS / 60_000).toInt())
+            ConvStop.FORGOTTEN -> ConversationNotices.idleText(app, idle.endedPaused, idle.minutes, inNotice = false)
             else -> null
         }
         if (why == ConvStop.PHONE_LOCK) ConversationNotices.phoneLock(app, stopped = true)
+        if (why == ConvStop.FORGOTTEN) {
+            ConversationNotices.idleStopped(app, idle.endedPaused, idle.minutes)
+            if (sayIdle) {
+                // fix-conversation-idle-stop-b, M4: "stopped listening" only when the wake word doesn't listen on.
+                val spoken = if (IdleStop.stopped(false, VoiceHub.wakeListens()) == IdleStop.Stopped.TRANSCRIBING) R.string.conv_idle_spoken_wake else R.string.conv_idle_spoken
+                val line = app.getString(spoken, idle.minutes)
+                main.post { VoiceHub.tts.speak(line) }
+            }
+        }
         synchronized(startLock) {
             _state.update {
                 val ended = Ui(savedId = if (discarded) null else w.id, lines = if (discarded) emptyList() else it.lines, total = if (discarded) 0 else it.total,
@@ -1015,11 +1027,7 @@ object ConversationSession {
                 return stopNow(ConvStop.USER)
             }
         }
-        if (w.lines != heardLines) {
-            heardLines = w.lines
-            lastHeard = nowE
-        }
-        if (ConversationRules.forgotten(lastHeard, nowE)) return stopNow(ConvStop.FORGOTTEN)
+        if (idle.tick(nowE, w.lines, paused = _state.value.status == Status.PAUSED, busy = engine?.busy == true)) return stopNow(ConvStop.FORGOTTEN)
         if (nowE - lastMinute >= 60_000) {
             lastMinute = nowE
             try { wake?.acquire(ConversationRules.WAKE_HOLD_MS) } catch (t: Throwable) { RLog.w("conv_wake", t) }

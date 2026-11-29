@@ -14,19 +14,29 @@ object EventDictation {
         "when", "where", "who", "how", "why", "which", "do", "does", "did", "dont", "is", "are", "was", "were", "can", "could", "should",
         "will", "would", "has", "have", "had", "if", "and", "or", "but", "so", "then", "je", "j", "tu", "il", "elle", "on", "nous", "vous", // l10n: not text (words read)
         "ils", "elles", "qu", "que", "quoi", "quand", "ou", "qui", "comment", "pourquoi", "est", "c", "ca", "y", "et", "mais", "si", "puis",
-        "pis", "alors", "anything", "any", "something", "quelque", "rien") // l10n: not text (words read); review-fix-calendar-row7-g nit: a question said with no '?'
+        "pis", "alors", "anything", "any", "something", "nothing", "quelque", "rien") // l10n: not text (words read); review-fix-calendar-row7-g nit: a question said with no '?'
     /**
      * fix-calendar-row7-h (review-fix-calendar-row7-g, Low): a title that starts with another tool's verb ("every weekday at 6
      * wake me up", « chaque vendredi à 9 h rappelle-moi … ») is that tool's ask, left to the model, never an event card.
      */
-    private val TOOL_VERB = setOf("wake", "remind", "text", "call", "message", "set", "start", "stop", "turn", "open", "play", "note",
-        "add", "send", "email", "reveille", "reveiller", "rappelle", "rappeler", "texte", "texter", "appelle", "appeler", "ecris", "ecrire", // l10n: not text (words read)
-        "envoie", "envoyer", "regle", "regler", "demarre", "demarrer", "lance", "lancer", "arrete", "arreter", "allume", "allumer",
-        "eteins", "eteindre", "ouvre", "ouvrir", "joue", "jouer", "noter", "ajoute", "ajouter", "mets", "mettre")
+    // fix-lows-143 (review-fix-calendar-row7-h, Low 3 and nit): asks only, tu and vous; an infinitive is an event's name in
+    // French (« appeler grand-maman »), and "play" / « joue » only before music or a determiner ("play hockey" is an event).
+    private val TOOL_VERB = setOf("wake", "remind", "text", "call", "message", "set", "start", "stop", "turn", "open", "note",
+        "add", "send", "email", "reveille", "reveillez", "rappelle", "rappelez", "texte", "textez", "appelle", "appelez", "ecris", "ecrivez", // l10n: not text (words read)
+        "envoie", "envoyez", "regle", "reglez", "demarre", "demarrez", "lance", "lancez", "arrete", "arretez", "allume", "allumez",
+        "eteins", "eteignez", "ouvre", "ouvrez", "ajoute", "ajoutez", "mets", "mettez", "notez")
+    private val PLAY = setOf("play", "joue", "jouez") // l10n: not text (words read)
+    private val PLAYED = setOf("music", "song", "songs", "radio", "podcast", "podcasts", "playlist", "some", "my", "the", "a", "musique", // l10n: not text (words read)
+        "chanson", "chansons", "balado", "de", "la", "le", "les", "ma", "mes", "mon", "du", "des", "un", "une")
+    private fun toolAsk(w: List<String>): Boolean = w[0] in TOOL_VERB || (w[0] in PLAY && w.getOrNull(1) in PLAYED) ||
+        (w[0] == "fais" && w.getOrNull(1) == "moi") // l10n: not text (words read)
+    // fix-lows-143-b (review-fix-lows-143, 1): after a colon only these verbs make a title as said ("every Friday at 9: call
+    // with Mom"); "Friday: remind me …", « … : rappelle-moi … » stay the tool's ask.
+    private val AS_SAID = setOf("call", "text", "message", "email", "appelle", "appelez", "texte", "textez") // l10n: not text (words read)
     private const val MAX_TITLE_WORDS = 6
 
     /** fix-calendar-fr-daily-142 (rc7): a title that starts as a calendar question ("anything on", « rien de prévu »), never an event. */
-    private val QUESTION = setOf("anything", "any", "something", "what", "whats", "is", "are", "do", "does", "quelque", "rien", "quoi", "qu", "que", "est", "y") // l10n: not text (words read)
+    private val QUESTION = setOf("anything", "any", "something", "nothing", "what", "whats", "is", "are", "do", "does", "quelque", "rien", "quoi", "qu", "que", "est", "y") // l10n: not text (words read)
 
     /** True when [title] (a model's add_event) reads as a question about the calendar, not an event's name. */
     fun questionTitle(title: String): Boolean = words(title).firstOrNull() in QUESTION
@@ -57,12 +67,12 @@ object EventDictation {
         val colon = text.indexOf(':')
         val split = if (colon > 0) listOf(text.substring(0, colon).trim() to text.substring(colon + 1).trim())
         else {
-            val ws = text.split(Regex("\\s+"))
+            val ws = text.split(Spaces.RUN)
             (1..minOf(MAX_TITLE_WORDS, ws.size - 1)).map { k -> ws.dropLast(k).joinToString(" ") to ws.takeLast(k).joinToString(" ") }
         }
         val (whenText, title) = split.firstOrNull { (w, t) -> t.isNotEmpty() && words(w).lastOrNull() !in OPEN_END && reads(w, now, lang) } ?: return null
         val first = words(title)
-        if (first.isEmpty() || first.size > MAX_TITLE_WORDS || (first[0] in NOT_TITLE && !(colon > 0 && first[0] in YOURS)) || first[0] in OPEN_END || first[0] in TOOL_VERB || first[0][0].isDigit()) return null
+        if (first.isEmpty() || first.size > MAX_TITLE_WORDS || (first[0] in NOT_TITLE && !(colon > 0 && first[0] in YOURS)) || first[0] in OPEN_END || (toolAsk(first) && !(colon > 0 && first[0] in AS_SAID)) || first[0][0].isDigit()) return null
         // review-fix-calendar-row7 -c item 3: "every Monday sucks" is talk; with no colon, an ask is an event only when it says when it starts or its time.
         if (colon <= 0 && !startsOrTimed(whenText)) return null
         return RawToolCall(ToolName.ADD_EVENT.id, mapOf("title" to title, "when" to whenText))

@@ -376,6 +376,33 @@ class IntakeCopyTest {
         assertEquals("no grant", try { c.within<String>({}, {}) { throw SecurityException("no grant") } } catch (x: SecurityException) { x.message })
     }
 
+    @Test fun theOpenDeadlineCountsFromTheCallNotFromWhenTheCallerFirstLooks() {
+        // A sender that moves the clock as soon as it is asked, before the caller has read the clock (a busy machine runs
+        // the new thread first): the deadline still counts from the call, so the sender is given up, never waited on.
+        val clock = java.util.concurrent.atomic.AtomicLong()
+        val stalled = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        val before = opening()
+        val c = IntakeCopy({ input, declared -> store.stage(input, declared) }, { discarded.incrementAndGet() }, short, now = {
+            // Once the sender's thread is running, let it stall first (as a busy machine may).
+            if ((opening() - before).isNotEmpty()) stalled.await()
+            clock.get()
+        })
+        val v = java.util.concurrent.CompletableFuture.supplyAsync {
+            c.within<String>({}, {}) {
+                clock.addAndGet(3_600_000)
+                stalled.countDown()
+                answer.await()
+                "late"
+            }
+        }
+        // A cap only to end a test that failed: a pass returns at the first tick past the stall.
+        val r = try { v.get(30, TimeUnit.SECONDS) } catch (_: java.util.concurrent.TimeoutException) { "still waiting" } finally { answer.countDown() }
+        assertNull(r)
+    }
+
+    private fun opening(): Set<Thread> = Thread.getAllStackTraces().keys.filter { it.name == "robot-files-open" && it.isAlive }.toSet()
+
     private fun waitFor(ms: Long = 3_000, ok: () -> Boolean): Boolean {
         val end = System.nanoTime() + ms * 1_000_000
         while (System.nanoTime() < end) {

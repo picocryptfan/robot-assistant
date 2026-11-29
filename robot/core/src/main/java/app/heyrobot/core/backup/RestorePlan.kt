@@ -262,6 +262,8 @@ class RoutinesRestored(
     val off: Map<String, RoutineOff>,
     val added: Int,
     val kept: List<SaferField>,
+    /** F1: how many of the backup's brief reminders didn't fit in this phone's list. */
+    val remindersLeftOut: Int = 0,
 ) {
     override fun toString(): String = "RoutinesRestored(routines=${routines.size}, added=$added, off=${off.size})"  // l10n: not text (toString for logs and tests)
 }
@@ -398,9 +400,10 @@ object RestoreMerge {
         val merged = PeopleEdit.merge(have, renamed, now, gateway)
         val before = have.associateBy { it.id }
         // Merging confirms the person it lands on; from a file that isn't yours, they stay as they were (and someone
-        // nothing else changed for stays exactly as they were, so a second restore changes nothing).
+        // nothing else changed for stays exactly as they were, so a second restore changes nothing), and someone new
+        // stays unconfirmed even when the file holds them twice (security-14 vuln 2).
         fun kept(p: Person, old: Person?): Person {
-            old ?: return p
+            old ?: return if (mine) p else p.copy(confirmed = false)
             val q = if (mine) p else p.copy(confirmed = old.confirmed)
             return if (q.copy(updatedAt = old.updatedAt) == old) old else q
         }
@@ -484,14 +487,30 @@ object RestoreMerge {
         val incoming = file.filter { it.id != BriefRoutine.ID && RoutineCheck.validId(it.id) }
         val settings = fileSettings?.let { RestoreSafety.routineSettings(haveSettings, it, mine) }
         val theirs = if (mine) fileReminders.orEmpty() else emptyList()
-        val reminders = (haveReminders + theirs.filter { f -> haveReminders.none { it.text.equals(f.text, ignoreCase = true) && it.day == f.day } })
-            .takeLast(app.heyrobot.core.BriefReminders.MAX)
+        // F1: Add makes room as BriefReminders.tryAdd does: this phone's read ones go first (oldest first) for the backup's
+        // waiting ones, which land ahead of its read ones; those take only the room left. What doesn't fit is counted.
+        val max = app.heyrobot.core.BriefReminders.MAX
+        val reminders = haveReminders.takeLast(max).toMutableList()
+        val (waiting, read) = theirs.filter { f -> haveReminders.none { it.text.equals(f.text, ignoreCase = true) && it.day == f.day } }
+            .partition { it.readAt == null }
+        var leftOut = 0
+        for (f in waiting) {
+            if (reminders.size >= max) {
+                val i = reminders.indexOfFirst { it.readAt != null }
+                if (i < 0) { leftOut++; continue }
+                reminders.removeAt(i)
+            }
+            reminders += f
+        }
+        for (f in read) if (reminders.size < max) reminders += f else leftOut++
         val applied = settled(mode, have.isEmpty())
         if (applied != RestoreMode.ADD) {
             val list = incoming.distinctBy { it.id }.take(RoutineCheck.MAX_ROUTINES).map(::prepared)
             // R9: a backup with no reminders file says nothing about them: this phone's stay, as with every other absent file.
-            val brief = if (applied == RestoreMode.REPLACE && mine && fileReminders != null) fileReminders.takeLast(app.heyrobot.core.BriefReminders.MAX) else reminders
-            return RoutinesRestored(list, settings?.value ?: haveSettings, brief, off, list.size, settings?.kept.orEmpty())
+            val replaced = applied == RestoreMode.REPLACE && mine && fileReminders != null
+            val brief = if (replaced) fileReminders.orEmpty().takeLast(max) else reminders
+            val left = if (replaced) (fileReminders.orEmpty().size - max).coerceAtLeast(0) else leftOut
+            return RoutinesRestored(list, settings?.value ?: haveSettings, brief, off, list.size, settings?.kept.orEmpty(), left)
         }
         val out = ArrayList(have)
         val ids = have.mapTo(HashSet()) { it.id }
@@ -507,7 +526,7 @@ object RestoreMerge {
             out += prepared(named)
             added++
         }
-        return RoutinesRestored(out, haveSettings, reminders, off, added, emptyList())
+        return RoutinesRestored(out, haveSettings, reminders, off, added, emptyList(), leftOut)
     }
 
     private fun same(a: Routine, b: Routine): Boolean =

@@ -3,8 +3,6 @@ package app.heyrobot.core
 
 import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.i18n.TurnStrings
-import java.text.Normalizer
-import java.util.Locale
 
 // Pure. 1.0.2: what Robot says about an action that didn't happen. On a 1.0.1 phone the model answered "I have saved that
 // as a note" after you tapped Cancel, and "I drafted an email to Bob" when no contact matched: its follow-up after the
@@ -131,7 +129,7 @@ object ActionOutcome {
             """\b(?:has|have|a|ont)\s+(?:been|ete)\s+\p{L}+|""" +
             """^(?:(?:ok|okay|sure|alright|d'accord)[,\s]+)?(?:all set|done|fait|c'est fait|\p{L}{3,}ed|\p{L}{3,}ing)(?:\s+(?:now|it|that|for you))?[\s.!…]*$""")
 
-    private fun plain(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+    internal fun plain(s: String) = Fold.plain(s)
         .replace('’', '\'')
 
     /** One sentence says an action was done ("I have saved that as a note", "I drafted an email to Bob"). */
@@ -146,7 +144,7 @@ object ActionOutcome {
     /** [text] without the sentences that say an action was done; the rest as it was. */
     fun withoutClaims(text: String): String =
         text.split("\n").joinToString("\n") { line -> sentences(line).filterNot(::claimsSentence).joinToString(" ") }
-            .replace(Regex("\n{3,}"), "\n\n").trim()
+            .replace(BLANK_LINES, "\n\n").trim()
 
     /**
      * everyday-1.2.2-a bug 7: a question about you ("what's my doctor's name?", [heard]) with no action asked for: a
@@ -164,7 +162,10 @@ object ActionOutcome {
     /** [withoutClaims], in any words ([claimsAnything]). */
     fun withoutAnyClaims(text: String): String =
         text.split("\n").joinToString("\n") { line -> sentences(line).filterNot(::claimsAnySentence).joinToString(" ") }
-            .replace(Regex("\n{3,}"), "\n\n").trim()
+            .replace(BLANK_LINES, "\n\n").trim()
 
-    private fun sentences(text: String): List<String> = text.split(Regex("""(?<=[.!?…])\s+|\n+""")).filter { it.isNotBlank() }
+    private val BLANK_LINES = Regex("\n{3,}")
+    private val SENTENCE_BREAK = Regex("""(?<=[.!?…])\s+|\n+""")
+
+    private fun sentences(text: String): List<String> = text.split(SENTENCE_BREAK).filter { it.isNotBlank() }
 }

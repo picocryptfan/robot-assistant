@@ -20,6 +20,7 @@ import app.heyrobot.core.VoiceEvent
 import app.heyrobot.core.VoiceLog
 import app.heyrobot.core.car.CarAnnounceFrom
 import app.heyrobot.core.car.CarAnnouncement
+import app.heyrobot.core.car.CarDirectionsHold
 import app.heyrobot.core.car.CarMessages
 import app.heyrobot.core.car.FlowEffect
 import app.heyrobot.core.car.MessageFlow
@@ -131,7 +132,20 @@ object HandsFreeMessages {
 
     /** Robot is talking, listening or showing something: the announcement waits ([queued]). */
     private fun busy(): Boolean = PanelController.shown || HandsFreeHub.session != null || VoiceHub.tts.isSpeaking || RoutineVoice.active ||
-        ConversationSession.running
+        ConversationSession.running || CarDirectionsHold.Guidance.waits(SystemClock.elapsedRealtime())
+
+    init {
+        // polish-car-5 (C-5.1): in car mode a message that waited for your maps app's turn instruction comes once it ends.
+        CarDirectionsHold.Guidance.watch { if (!it) VoiceHub.main.post { guidanceEnded() } }
+    }
+
+    /** The turn instruction ended, or waited its cap: a message that waited is announced now if recent. */
+    private fun guidanceEnded() {
+        if (busy()) return
+        val q = queued ?: return
+        queued = null
+        if (SystemClock.elapsedRealtime() - q.third < QUEUE_MS) VoiceHub.main.postDelayed({ if (!busy()) arrived(q.first, q.second) }, AGAIN_MS)
+    }
 
     /** Private headphones Robot's sound goes to now (Trust.PRIVATE: worn, or a headset you said only you hear), or null. */
     private fun privateHeadphones(): SeenDevice? = HandsFreeHub.devices().filter { it.sink && it.type in HEADPHONES }
@@ -151,6 +165,7 @@ object HandsFreeMessages {
         if (phone.callActive) return log(AnnounceCode.CALL)
         if (busy()) {
             queued = Triple(key, dnd, SystemClock.elapsedRealtime())
+            if (CarDirectionsHold.Guidance.playing) VoiceHub.main.postDelayed({ guidanceEnded() }, CarDirectionsHold.Guidance.CAP_MS + 100)
             return log(AnnounceCode.BUSY)
         }
         // 0.7's lock rules first: off the lock screen unless "Messages on the lock screen" is "Read and reply".

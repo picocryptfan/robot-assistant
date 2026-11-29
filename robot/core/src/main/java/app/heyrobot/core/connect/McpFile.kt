@@ -2,6 +2,7 @@
 package app.heyrobot.core.connect
 
 import app.heyrobot.core.StrictJson
+import app.heyrobot.core.writeAtomicBytes
 import app.heyrobot.core.skills.ParamType
 import app.heyrobot.core.skills.Skill
 import app.heyrobot.core.skills.SkillCheck
@@ -198,13 +199,7 @@ class McpStore(private val dir: File) {
         val next = change(now) ?: return@locked null
         val target = file(id)
         try {
-            target.parentFile?.mkdirs()
-            val tmp = File(target.parentFile, "$FILE.tmp")
-            tmp.writeBytes(McpToolsCodec.encode(next))
-            if (!tmp.renameTo(target)) {
-                tmp.delete()
-                return@locked null
-            }
+            writeAtomicBytes(target, McpToolsCodec.encode(next))
             next
         } catch (_: Exception) {
             null

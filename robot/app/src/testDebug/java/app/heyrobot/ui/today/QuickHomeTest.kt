@@ -20,7 +20,7 @@ import app.heyrobot.core.QuickPhone
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
@@ -60,7 +60,7 @@ class QuickHomeTest {
         down.single().action()
         assertEquals(listOf(QuickItem.TALK to 1), moved)
         assertNotEquals(left("Talk to Robot"), left("Car mode"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("quick_access")
     }
 
@@ -70,7 +70,7 @@ class QuickHomeTest {
     fun oneColumnAtTwiceTheTextSize() {
         page()
         assertEquals(left("Talk to Robot"), left("Car mode"), 0.5f)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("quick_access_font200")
     }
 

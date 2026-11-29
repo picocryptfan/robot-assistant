@@ -7,6 +7,7 @@ import app.heyrobot.core.ContextWindow
 import app.heyrobot.core.DoneReason
 import app.heyrobot.core.OneShotBudget
 import app.heyrobot.core.RLog
+import app.heyrobot.core.TurnRole
 import app.heyrobot.core.ReplyVoice
 import app.heyrobot.core.TtsStop
 import app.heyrobot.core.toPromptTurns
@@ -15,6 +16,7 @@ import app.heyrobot.core.web.request
 import app.heyrobot.core.wiki.WikiCopy
 import app.heyrobot.core.wiki.WikiDownload
 import app.heyrobot.core.wiki.WikiSpeech
+import app.heyrobot.core.wiki.WikiFollow
 import app.heyrobot.core.wiki.WikiTurn
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.i18n.Langs
@@ -36,6 +38,16 @@ import kotlinx.coroutines.withContext
  */
 internal fun wikiContent(ui: UiTurn?): Boolean = ui?.wiki != null || ui?.content == true
 
+/** What [question] follows up on among the copy's replies kept ([said]), from [history] without this turn's reply [replyId]. */
+internal fun wikiFollow(question: String, said: List<WikiFollow.Said>, history: List<ChatTurn>, replyId: String): WikiFollow.Ask? {
+    val before = history.lastOrNull { it.role == TurnRole.ASSISTANT && it.id != replyId }
+    // fix-review-143-rc2-b (2): the turns since the copy's last reply, up to Robot's last one (this question isn't among them).
+    val from = history.indexOfFirst { it.id == said.lastOrNull()?.replyId }
+    val upTo = if (before == null) -1 else history.indexOf(before)
+    val since = if (from < 0 || upTo < from) null else history.subList(from + 1, upTo + 1).map { it.text }
+    return WikiFollow.ask(question, said, before != null && before.id == said.lastOrNull()?.replyId, before?.actions?.isNotEmpty() == true, since)
+}
+
 // PANEL. Wikipedia P4 (wikipedia-offline-plan.md §5 and §6): the copy on this phone answers a question of fact after
 // every command and memory, before the model alone (PanelController.send's last branch). core WikiTurn decides and makes
 // the reply (WikiAnswer.reply; WikiCard, P4b: the articles with their links, CC BY-SA 4.0, the copy's month); this file opens the copy in the
@@ -52,18 +64,26 @@ internal class PanelWiki(
     suspend fun run(replyId: String, question: String, history: List<ChatTurn>, attached: Boolean, helperMode: Boolean, untrusted: Boolean): Boolean {
         // L5 (review-wikipedia-p4): the route first; the copies' JSON, the contacts and memory only for the copy's question.
         // fix-wiki-rc1-b: each check that keeps the copy out logs its code and counts (never the question), for a phone run.
-        if (!WikiTurn.routes(question, attached, helperMode, untrusted)) return false.also { skip(WikiTurn.Gate.ROUTE) }
+        // fix-wiki-followups-143: "she", "it", "there" after the copy's answer keep its subject (core WikiFollow); kept only
+        // while that reply is in this conversation.
+        val ids = history.map { it.id }.toSet()
+        said.retainAll { it.replyId in ids }
+        val follow = if (attached || helperMode || untrusted) null else wikiFollow(question, said, history, replyId)
+        if (follow == null && !WikiTurn.routes(question, attached, helperMode, untrusted)) return false.also { skip(WikiTurn.Gate.ROUTE) }
         val ctx = VoiceHub.app
         val stored = withContext(Dispatchers.IO) { WikiStore.load(ctx) }
         val files = WikiDownload.copies(ctx.filesDir, stored)
         val sets = files.filterNot { broken.skips(key(it.second)) }
+        // fix-wiki-review-143 (4): "which article?" only with Wikipedia on this phone.
+        if (follow is WikiFollow.Ask.Which) return if (sets.isEmpty()) false.also { skip(WikiTurn.Gate.ROUTE) }
+            else true.also { RLog.i("wiki_which", "n" to 1); end(replyId, WikiFollow.which(follow)) } // l10n: not text (log keys)
         // H1 (review-wikipedia-p4): People, the contacts and memory answer their own questions; one that can't be read keeps the copy out.
         val own = object : WikiTurn.Own {
             override fun names() = app.heyrobot.sys.PeopleFiles.book(ctx).names
             override fun recalls(question: String) = MemoryPanel.recalls(question, app.heyrobot.sys.Assistant.locked(ctx))
         }
         val gate = try {
-            withContext(Dispatchers.IO) { WikiTurn.refusal(question, sets.size, attached, helperMode, untrusted, own) }
+            withContext(Dispatchers.IO) { WikiTurn.refusal(question, sets.size, attached, helperMode, untrusted, own, follow) }
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -90,8 +110,9 @@ internal class PanelWiki(
                     link = WikiLink.connect(ctx)
                     opened = f
                     listOfNotNull(link?.let { l -> l.open(f)?.let { info -> LinkCopy(l, s.lang, info.date) } })
-                }, ZonedDateTime.now(), history.toPromptTurns(), spoken, WebPrompt.budget(context, spoken), attached, helperMode, untrusted,
-                    find = { f -> WikiGuard.within(WikiGuard.DEADLINE_MS, { link?.close() }, f).also { found = it } }) { shot ->
+                }, ZonedDateTime.now(), history.toPromptTurns(), spoken, WebPrompt.budget(context, spoken), attached, helperMode, untrusted, follow = follow,
+                    find = { f -> WikiGuard.within(WikiGuard.DEADLINE_MS, { link?.close() }, f).also { found = it } },
+                    dated = { f -> WikiGuard.within(WikiGuard.DEADLINE_MS, { link?.close() }, f) }) { shot ->
                     var streamed = 0
                     replies.setContent(replyId, true)
                     talk = found?.takeIf { bySentence }?.let(::WikiSpeech)
@@ -138,8 +159,17 @@ internal class PanelWiki(
                 end?.rest?.takeIf { it.isNotEmpty() }?.let { rest -> end.line?.let(PanelHandsFree::credit); voice.say(replyId, rest, speak())?.let(say) }
                 finish(replyId, DoneReason.CANCELLED)
             }
+            is WikiTurn.Result.Dated -> true.also {
+                RLog.i("wiki_dated", "n" to 1) // l10n: not text (log keys)
+                val about = (follow as? WikiFollow.Ask.Age)?.person ?: (follow as? WikiFollow.Ask.Span)?.subject ?: ""
+                keep(WikiFollow.said(replyId, question, about, r.text, said.lastOrNull(), follow))
+                end(replyId, r.text)
+            }
             is WikiTurn.Result.Answered -> {
                 RLog.i("wiki_answer", "n" to r.reply.articles.size)
+                val look = follow as? WikiFollow.Ask.Look
+                keep(WikiFollow.said(replyId, look?.question ?: question, look?.subject ?: r.reply.articles.firstOrNull() ?: WikiRoute.subject(question) ?: question,
+                    r.reply.shown, said.lastOrNull(), follow))
                 // M1 (review-wikipedia-l4): after a said sentence the bubble, History and the voice keep the same words.
                 val end = talk?.end(heard, r.reply.spoken)
                 replies.setText(replyId, end?.shown ?: r.reply.shown)
@@ -150,6 +180,19 @@ internal class PanelWiki(
                 true
             }
         }
+    }
+
+    /** fix-wiki-followups-143: the copy's answers in this conversation, newest last, for the follow-ups after them. */
+    private val said = mutableListOf<WikiFollow.Said>()
+
+    private fun keep(s: WikiFollow.Said) { said += s; while (said.size > 20) said.removeAt(0) }
+
+    /** A reply Robot writes itself (an age, a span, "which article?"): shown, said, finished. */
+    private fun end(replyId: String, line: String) {
+        replies.setText(replyId, line)
+        replies.setContent(replyId, false)
+        voice.feed(replyId, line, speak()).forEach(say)
+        finish(replyId, DoneReason.END)
     }
 
     /**

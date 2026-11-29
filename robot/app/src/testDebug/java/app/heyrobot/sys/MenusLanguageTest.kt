@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
+import app.heyrobot.Repo
 import android.app.LocaleManager
 import android.content.Context
 import android.os.LocaleList
@@ -50,7 +51,7 @@ class MenusLanguageTest {
 
     /** The panel's window is built on the localized context (RobotSession has no Robolectric controller to run it). */
     @Test fun thePanelUsesIt() {
-        val src = File("src/main/java/app/heyrobot/assistant/RobotSession.kt").readText()
+        val src = File(Repo.root, "app/src/main/java/app/heyrobot/assistant/RobotSession.kt").readText()
         assertTrue(src.contains("ComposeView(AppLanguage.localized(context))"))
     }
 

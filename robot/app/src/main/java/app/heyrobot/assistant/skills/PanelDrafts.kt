@@ -86,6 +86,7 @@ object PanelDrafts {
             else -> DraftRead.Refused(DraftRefusal.NO_DRAFT)
         }
         RLog.i("draft_read", "ok" to (read is DraftRead.Ok), "why" to ((read as? DraftRead.Refused)?.why?.id ?: 0))
+        if (read is DraftRead.Ok) host.modelWords(replyId)
         host.text(replyId, "")
         when (read) {
             is DraftRead.Refused -> {

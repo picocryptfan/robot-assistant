@@ -24,14 +24,19 @@ object ConnConsent {
         return c.copy(answers = if (answer != null && origin == origin(c)) kept + (origin to answer) else kept)
     }
 
-    /** [c] with its address changed to [address]: answers for any other origin go (a changed address asks again). */
+    /**
+     * [c] with its address changed to [address]: answers for any other origin go (a changed address asks again), and any
+     * change turns every operation's spoken-yes switch off (fix-ha-spoken-yes-c: a switch was set for that Home Assistant).
+     */
     fun withAddress(c: Connection, address: ConnUrl?): Connection =
         c.copy(address = address, answers = c.answers.filterKeys { it == address?.origin }, where = if (address?.origin == c.address?.origin) c.where else null,
-            tested = if (address == c.address) c.tested else null)
+            tested = if (address == c.address) c.tested else null,
+            ops = if (address == c.address) c.ops else c.ops.map { if (it.spokenYes) it.copy(spokenYes = false) else it })
 
     /**
      * [c] as restored from someone else's backup (plan §5.7): no first-use answers, a spoken yes off, and "Test it again"
      * (C10 applies it; keys never come with it).
      */
-    fun fromSomeoneElse(c: Connection): Connection = c.copy(answers = emptyMap(), spokenYes = false, tested = null, where = null)
+    fun fromSomeoneElse(c: Connection): Connection = c.copy(answers = emptyMap(), spokenYes = false, tested = null, where = null,
+        ops = c.ops.map { it.copy(spokenYes = false) })
 }

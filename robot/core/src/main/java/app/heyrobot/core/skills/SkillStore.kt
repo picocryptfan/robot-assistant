@@ -16,7 +16,7 @@ import java.io.File
 //   skills.json        the skills (SkillCodec, v1)
 //   skill_settings.json  phase B's setting (SkillSettings): main writes it
 //   skills_state.json  :voice's own: each skill's last run, and phase B's fill samples (SkillStats) (counts and times
-//                      only; never backed up, logged or sent)
+//                      only; never backed up, logged or sent), and each home-screen shortcut's secret (SkillShortcut)
 //
 // A skills file that can't be read is never written over: changes are refused and nothing runs until Settings › Skills'
 // "Start over" keeps it aside as skills.json.bad. One from a newer Robot is left as it is. A write after a read that
@@ -58,6 +58,8 @@ class SkillStore(private val dir: File) {
                             SkillCodec.encode(back.skills) != text) return@locked null
                         if (now.dropped > 0) keepAside()
                         writeAtomic(skillsFile, text)
+                        // L11: a skill this write drops (a restore's REPLACE among them) loses its shortcut's secret now.
+                        keepSecrets(next.mapTo(HashSet()) { it.id })
                     }
                     next
                 }
@@ -79,19 +81,29 @@ class SkillStore(private val dir: File) {
         return s in saved
     }
 
-    fun delete(id: String): Boolean = edit { list -> list.filter { it.id != id } } != null
+    /** Deletes the skill with [id], and its home-screen shortcut's secret, so a skill given the same id later gets a new one. */
+    fun delete(id: String): Boolean {
+        if (edit { list -> list.filter { it.id != id } } == null) return false
+        editState { if (id in it.shortcuts) it.copy(shortcuts = it.shortcuts - id) else it }
+        return true
+    }
 
-    /** Starts over after a damaged file: kept aside as skills.json.bad, and Robot has no skills. */
+    /** Starts over after a damaged file: kept aside as skills.json.bad, and Robot has no skills, so no shortcut secrets (L11). */
     fun reset(): Boolean = try {
         locked {
             if (file() is SkillFile.Damaged) {
                 val bad = File(dir, "$SKILLS.bad")
                 bad.delete()
-                skillsFile.renameTo(bad)
+                skillsFile.renameTo(bad).also { if (it) keepSecrets(emptySet()) }
             } else true
         }
     } catch (_: Exception) {
         false
+    }
+
+    /** Drops the shortcut secret of every skill not in [ids], under the lock (reentrant), in skills_state.json. */
+    private fun keepSecrets(ids: Set<String>) {
+        editState { s -> if (s.shortcuts.keys.all { it in ids }) s else s.copy(shortcuts = s.shortcuts.filterKeys { it in ids }) }
     }
 
     private fun keepAside() {
@@ -158,10 +170,11 @@ data class SkillRunRecord(val at: Long, val done: Int, val total: Int)
 
 /**
  * skills_state.json: the last run of each skill, and its fill samples (phase B, SkillStats), by id; and the rate limits'
- * recent times (connections plan D16: [limits], ConnLimits). Counts and times only.
+ * recent times (connections plan D16: [limits], ConnLimits). Counts and times only, and (Skills 1.2) each home-screen
+ * shortcut's secret by skill id ([shortcuts], SkillShortcut), kept only here and in the shortcut.
  */
 data class SkillState(val lastRun: Map<String, SkillRunRecord> = emptyMap(), val fills: Map<String, FillSamples> = emptyMap(),
-    val limits: LimitState = LimitState())
+    val limits: LimitState = LimitState(), val shortcuts: Map<String, String> = emptyMap())
 
 /** skills_state.json, v1. Lenient: what can't be read is left out (it is only what Settings shows). */
 object SkillStateFile {
@@ -178,6 +191,8 @@ object SkillStateFile {
         })
         // Connections plan D16: each connection's recent calls and each skill's recent runs (wall-clock ms).
         if (!s.limits.isEmpty) put("limits", JSONObject().put("calls", times(s.limits.calls)).put("runs", times(s.limits.runs)))
+        // Skills 1.2: each home-screen shortcut's secret.
+        if (s.shortcuts.isNotEmpty()) put("shortcuts", JSONObject().apply { for ((id, k) in s.shortcuts) put(id, k) })
     }.toString()
 
     fun decode(json: String?): SkillState {
@@ -185,7 +200,7 @@ object SkillStateFile {
         val l = o.optJSONObject("limits")
         val limits = LimitState(times(l?.optJSONObject("calls"), { SkillStep.validConnId(it) }, ConnLimits.PER_DAY),
             times(l?.optJSONObject("runs"), SkillCheck::validId, ConnLimits.MAX_PER_HOUR))
-        return SkillState(runs(o.optJSONObject("runs")), fills(o.optJSONObject("fills")), limits)
+        return SkillState(runs(o.optJSONObject("runs")), fills(o.optJSONObject("fills")), limits, shortcuts(o.optJSONObject("shortcuts")))
     }
 
     private fun times(m: Map<String, List<Long>>): JSONObject = JSONObject().apply { for ((id, t) in m) put(id, JSONArray(t)) }
@@ -201,6 +216,17 @@ object SkillStateFile {
             val t = (0 until a.length()).map { i -> (a.opt(i) as? Number)?.takeIf { it is Int || it is Long }?.toLong() ?: return@map null }
             if (t.any { it == null }) continue
             out[id] = t.filterNotNull()
+        }
+        return out
+    }
+
+    /** Shortcut secrets by skill id: valid ids and secrets only, at most [ConnLimits.MAX_IDS]. */
+    private fun shortcuts(o: JSONObject?): Map<String, String> {
+        o ?: return emptyMap()
+        val out = LinkedHashMap<String, String>()
+        for (id in o.keys()) {
+            val k = o.opt(id) as? String
+            if (SkillCheck.validId(id) && SkillShortcut.validSecret(k) && out.size < ConnLimits.MAX_IDS) out[id] = k!!
         }
         return out
     }
@@ -242,5 +268,5 @@ object SkillStateFile {
     /** [s] with [id]'s run recorded, and only the runs of [keep] (a deleted skill's run goes). */
     fun record(s: SkillState, id: String, r: SkillRunRecord, keep: Set<String>): SkillState =
         s.copy(lastRun = (s.lastRun + (id to r)).filterKeys { it in keep || it == id }, fills = s.fills.filterKeys { it in keep || it == id },
-            limits = s.limits.copy(runs = s.limits.runs.filterKeys { it in keep || it == id }))
+            limits = s.limits.copy(runs = s.limits.runs.filterKeys { it in keep || it == id }), shortcuts = s.shortcuts.filterKeys { it in keep || it == id })
 }

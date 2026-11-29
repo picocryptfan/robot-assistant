@@ -311,7 +311,7 @@ object AppRoutes {
 
     private val BY_EXTRA = setOf(AppPages.NOTES, AppPages.PERMISSIONS, AppPages.CONVERSATION_SETTINGS, AppPages.MODEL, AppPages.HELPERS,
         AppPages.ROUTINES, AppPages.CAR_SETTINGS, AppPages.MESSAGES_SETTINGS, AppPages.UPDATES, AppPages.MEMORY, AppPages.SETTINGS,
-        AppPages.PHONE_LOCK, AppPages.BACKUP, AppPages.FILES, AppPages.VOICE, AppPages.SETUP, AppPages.LINK_REQUESTS,
+        AppPages.PHONE_LOCK, AppPages.BACKUP, AppPages.FILES, AppPages.VOICE, AppPages.SETUP, AppPages.LINK_REQUESTS, AppPages.LINK_PAIR,
         AppPages.HISTORY, AppPages.CALENDAR, AppPages.SKILL_IMPORT, AppPages.QUICK, AppPages.WHATS_NEW)
 
     /**
@@ -350,6 +350,7 @@ object AppRoutes {
         // 1.5 L6: Requests, from a Robot to Robot notification or the panel's Open Requests.
         r == AppPages.SKILL_IMPORT -> Target(page = Page.Settings(SkillShareRoutes.IMPORT))
         r == AppPages.LINK_REQUESTS -> Target(page = Page.Settings(app.heyrobot.ui.link.LinkRoutes.REQUESTS))
+        r == AppPages.LINK_PAIR -> Target(page = Page.Settings(app.heyrobot.ui.link.LinkRoutes.PAIR))
         // 1.4: the Files tab (a filing notification's tap opens your Inbox there), and from the "Robot Files" icon.
         r == AppPages.FILES -> Target(tab = Tab.FILES)
         r == AppPages.FILES_ICON -> Target(tab = Tab.FILES, filesIcon = true)

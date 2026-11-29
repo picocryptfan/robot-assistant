@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.messages
 
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.i18n.Lang
 import java.text.Normalizer
 
@@ -52,12 +53,19 @@ sealed class MessageCommand {
 }
 
 object MessagesRouter {
+    private val FOR_ME_FR = Regex("^(?:pour moi|a ma place)$")
+    private val TO_FR = Regex("^(?:a|au|aux) ")
+    private val POSSESSIVE = Regex("(?:'s|s')$")
+    private val NOT_NAME = Regex("[^\\p{L}\\p{N}' ]+")
+    private val OWNER = Regex("^(?i)(?:my|ma|mon|the|la|le)\\s+")
+    private val POSSESSIVE_S = Regex("(?:'s|’s)$")
+
     /**
      * [text] as a messages command, or null. [reading]: Robot is reading your messages in this panel (then "next",
      * "stop", "translate it" and "summarize them" count too).
      */
     fun route(text: String, reading: Boolean = false): MessageCommand? {
-        val o = text.replace(Regex("\\s+"), " ").trim()
+        val o = text.replace(Spaces.RUN, " ").trim()
         if (o.isEmpty()) return null
         val f = fold(o)
         val (s, e) = core(f)
@@ -92,7 +100,7 @@ object MessagesRouter {
     fun names(cmd: MessageCommand.Reply, knows: (String) -> Boolean): Boolean {
         val to = cmd.to?.trim()?.takeIf { it.isNotEmpty() } ?: return false
         if (!cmd.split) return knows(to)
-        val words = to.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val words = to.split(Spaces.RUN).filter { it.isNotEmpty() }
         return (1..minOf(3, words.size)).any { n -> knows(cleanWho(words.take(n).joinToString(" "))) }
     }
 
@@ -256,8 +264,8 @@ object MessagesRouter {
     private fun replyFr(f0: String, o0: String): MessageCommand.Reply {
         val fr = Lang.FR
         var (f, o) = trimBoth(f0, o0)
-        if (f.isEmpty() || Regex("^(?:pour moi|a ma place)$").matches(bare(f))) return MessageCommand.Reply(null, null, fr)
-        Regex("^(?:a|au|aux) ").find(f)?.let { m ->
+        if (f.isEmpty() || FOR_ME_FR.matches(bare(f))) return MessageCommand.Reply(null, null, fr)
+        TO_FR.find(f)?.let { m ->
             f = f.substring(m.range.last + 1)
             o = o.substring(m.range.last + 1)
             NAMED_SEP_FR.matchEntire(f)?.let { n ->
@@ -284,7 +292,7 @@ object MessagesRouter {
      * name it starts with, and the rest as the words. No name fits: the first word is taken for the name.
      */
     fun split(raw: String, names: Collection<String>): Pair<String, String> {
-        val words = raw.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val words = raw.trim().split(Spaces.RUN).filter { it.isNotEmpty() }
         if (words.isEmpty()) return "" to ""
         val folded = words.map { nameKey(it) }
         var best = 0
@@ -298,7 +306,7 @@ object MessagesRouter {
     }
 
     /** A name as compared: accents, case, a possessive and punctuation aside. */
-    fun nameKey(s: String): String = fold(s).replace(Regex("(?:'s|s')$"), "").replace(Regex("[^\\p{L}\\p{N}' ]+"), " ").replace(Regex("\\s+"), " ").trim()
+    fun nameKey(s: String): String = fold(s).replace(POSSESSIVE, "").replace(NOT_NAME, " ").replace(Spaces.RUN, " ").trim()
 
     private fun who(m: MatchResult, o: String): String? = m.groups[1]?.range?.let { cleanWho(o.substring(it)) }
         ?.takeIf { it.isNotEmpty() && fold(it) !in PRONOUNS }
@@ -309,7 +317,7 @@ object MessagesRouter {
 
     /** "my mom" → "mom", "maman" stays, a trailing "'s" goes. */
     private fun cleanWho(s: String): String = s.trim().trimEnd('?', '.', '!', ',', ':').trim()
-        .replace(Regex("^(?i)(?:my|ma|mon|the|la|le)\\s+"), "").replace(Regex("(?:'s|’s)$"), "").trim()
+        .replace(OWNER, "").replace(POSSESSIVE_S, "").trim()
         // A name in quotes ("reply to “Marie”: …") is the name.
         .removeSurrounding("“", "”").removeSurrounding("\"").removeSurrounding("«", "»").trim()
 

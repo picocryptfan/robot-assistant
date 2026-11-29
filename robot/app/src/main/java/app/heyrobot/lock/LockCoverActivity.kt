@@ -42,6 +42,7 @@ import app.heyrobot.core.lock.EarlyView
 import app.heyrobot.core.lock.EndEarlyRules
 import app.heyrobot.core.lock.LockFor
 import app.heyrobot.core.lock.LockSchedule
+import app.heyrobot.sys.AppLabels
 import app.heyrobot.ui.theme.RobotTheme
 import app.heyrobot.ui.theme.str
 import kotlinx.coroutines.delay
@@ -163,7 +164,7 @@ class LockCoverActivity : ComponentActivity() {
                 if (settings?.forWho == LockFor.SOMEONE_ELSE) Text(stringResource(R.string.lock_cover_someone), style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))
                 for (p in LockSchedule.allowedPackages(s.file, s.state, s.state.mapsApp).sorted()) {
-                    val label = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(p, 0)).toString() } catch (_: Throwable) { null } ?: continue
+                    val label = AppLabels.of(this@LockCoverActivity, p) ?: continue
                     OutlinedButton(onClick = { open(p) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(LockStrings.coverOpenApp("label" to label).str()) }
                 }
                 OutlinedButton(onClick = { try { showAssist(Bundle()) } catch (_: Throwable) {} }, modifier = Modifier.heightIn(min = 48.dp)) {

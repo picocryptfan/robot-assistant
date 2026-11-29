@@ -14,6 +14,9 @@ import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.performScrollToNode
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import app.heyrobot.core.Phone
 import app.heyrobot.core.RobotSettings
 import app.heyrobot.ui.AppActions
@@ -117,3 +120,28 @@ fun ComposeContentTestRule.onRow(title: String): SemanticsNodeInteraction = onNo
 /** The node with [text] inside the dialog showing (a radio dialog's choice, its buttons). */
 fun ComposeContentTestRule.inDialog(text: String, substring: Boolean = false): SemanticsNodeInteraction =
     onNode(hasText(text, substring = substring) and hasAnyAncestor(isDialog()))
+
+/** A lifecycle that starts resumed; a test moves it through [registry] (to the background and back). */
+class ResumedOwner : LifecycleOwner {
+    val registry = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
+    override val lifecycle: Lifecycle get() = registry
+}
+
+/** Polls [read] every 10 ms until [ok] holds, and returns that value; after [ms] it fails with the last value read. */
+fun <T> await(ms: Long = 10_000, read: () -> T, ok: (T) -> Boolean): T {
+    val end = System.nanoTime() + ms * 1_000_000
+    var last = read()
+    while (!ok(last)) {
+        if (System.nanoTime() >= end) throw AssertionError("still $last")
+        Thread.sleep(10)
+        last = read()
+    }
+    return last
+}
+
+/** Waits until a node shows [text] (or holds it, with [substring]). */
+fun ComposeContentTestRule.waitForText(text: String, substring: Boolean = false, ms: Long = 5_000) =
+    waitUntil(ms) { onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }
+
+/** Waits until the last action [log] recorded is Robot saying [text]. */
+fun ComposeContentTestRule.waitForSay(log: List<String>, text: String) = waitUntil(5_000) { log.lastOrNull() == "say $text" }

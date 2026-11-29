@@ -200,7 +200,7 @@ object VCard {
         return out
     }
 
-    private fun text(v: String): String = parts(v, '\u0000').joinToString("").replace(Regex("\\s+"), " ").trim()
+    private fun text(v: String): String = parts(v, '\u0000').joinToString("").replace(Spaces.RUN, " ").trim()
 
     private fun kind(types: Set<String>): PhoneKind = when {
         "CELL" in types || "MOBILE" in types || "IPHONE" in types -> PhoneKind.MOBILE
@@ -224,13 +224,13 @@ object VCard {
             when (l.name) {
                 "FN" -> text(v).takeIf { it.isNotEmpty() }?.let { if (fn == null) fn = it }
                 "N" -> {
-                    val p = parts(v, ';').map { it.replace(Regex("\\s+"), " ").trim() }
+                    val p = parts(v, ';').map { Spaces.oneLine(it) }
                     // family; given; additional; prefixes; suffixes
                     val built = listOf(p.getOrNull(1), p.getOrNull(2), p.getOrNull(0)).filter { !it.isNullOrEmpty() }.joinToString(" ")
                     val full = built.ifEmpty { listOf(p.getOrNull(3), p.getOrNull(4)).filter { !it.isNullOrEmpty() }.joinToString(" ") }
                     if (n == null && full.isNotEmpty()) n = full
                 }
-                "NICKNAME" -> parts(v, ',').map { it.replace(Regex("\\s+"), " ").trim() }.filter { it.isNotEmpty() }.forEach { nicknames += it }
+                "NICKNAME" -> parts(v, ',').map { Spaces.oneLine(it) }.filter { it.isNotEmpty() }.forEach { nicknames += it }
                 // The phone's Contacts app writes nicknames this way in its own vCard 2.1 export.
                 "X-ANDROID-CUSTOM" -> parts(v, ';').let { p ->
                     if (p.firstOrNull() == "vnd.android.cursor.item/nickname") p.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }?.let { nicknames += it }

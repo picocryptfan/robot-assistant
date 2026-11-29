@@ -2,6 +2,7 @@
 package app.heyrobot.ui.settings
 
 import app.heyrobot.core.feedback.ReportCard
+import app.heyrobot.core.feedback.ReportMark
 import app.heyrobot.core.feedback.ReportTurn
 
 /**
@@ -16,9 +17,16 @@ class CardTurnHeld {
     fun show(json: String?, now: Long): ReportTurn? =
         (ReportTurn.fromJson(ReportCard.saved(json, now)) ?: held?.takeIf { it.fresh(now) }).also { held = it }
 
-    /** Whether [json] or the turn held has gone stale at [now]: the card then forgets both ([forget]) and the screenshot. */
-    fun stale(json: String?, now: Long): Boolean =
-        (json != null && ReportTurn.fromJson(json)?.fresh(now) != true) || held?.fresh(now) == false
+    /**
+     * Whether [json] or the turn held has gone stale at [now]: the card then forgets both ([forget]) and the screenshot.
+     * fix-feedback-voice-log-d 4: a turn kept with a mark (kept longer than 10 minutes) also ends when the mark ends now,
+     * [mark] as it is now (Car mode's end moves it), and with no mark left or another one (fix-feedback-voice-log-e 3: a newer
+     * mark never keeps it), 10 minutes after it was said.
+     */
+    fun stale(json: String?, now: Long, mark: ReportMark? = null): Boolean =
+        (json != null && ReportTurn.fromJson(json)?.let { live(it, now, mark) } != true) || held?.let { live(it, now, mark) } == false
+
+    private fun live(t: ReportTurn, now: Long, mark: ReportMark?): Boolean = ReportTurn.live(t.at, t.until, t.mark, now, mark)
 
     fun forget() { held = null }
 }

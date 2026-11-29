@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.messages
 
+import app.heyrobot.core.Fold
 import app.heyrobot.core.i18n.MessageStrings
 import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.i18n.UiStrings
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.Normalizer
 import java.time.Duration
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -219,7 +219,7 @@ object HoldPlan {
         return a == b || (a.length >= 3 && b.startsWith(a)) || (b.length >= 3 && a.startsWith(b)) || b.split(' ').first() == a
     }
 
-    private fun fold(t: String): String = Normalizer.normalize(t.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+    private fun fold(t: String): String = Fold.marks(t.lowercase())
         .replace(Regex("[^a-z0-9 ]"), " ").replace(Regex("\\s+"), " ").trim()
 
     fun toJson(r: HoldResult): String = JSONObject().put("code", r.code.name).put("apps", JSONArray(r.apps))

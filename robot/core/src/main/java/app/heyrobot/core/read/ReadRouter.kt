@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.read
 
-import java.text.Normalizer
-import java.util.Locale
+import app.heyrobot.core.Fold
+
 
 // Pure. The words of Read it to me (docs/plans/read-it-to-me-plan.md §4), in English and Québec French:
 //   Shared  "read me this", "read this article to me"; « lis-moi ça », « peux-tu me lire cet article »
@@ -75,8 +75,8 @@ object ReadRouter {
 
     /** Lower case, no accents, hyphens, apostrophes and punctuation as spaces, polite words and "Robot," dropped. */
     internal fun fold(s: String): String {
-        var t = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
-            .replace(Regex("""[-‐‑–—'’`«»"“”.,!?;:()\u00A0\u202F\s]+"""), " ").trim()
+        var t = Fold.plain(s)
+            .replace(StepRouter.WORD_GAP, " ").trim()
         var changed = true
         while (changed) {
             changed = false

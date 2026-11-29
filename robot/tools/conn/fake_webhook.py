@@ -20,11 +20,14 @@ secret), a header or a body, so a test can count what reached it (CN12: 31 runs 
 """
 import argparse
 import json
-import ssl
 import sys
 import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from fakeserve import QuietHandler, add_server_args, serve  # noqa: E402
 
 PAGE = b'<!doctype html><title>Demo server</title><p>Nothing to see here.</p>\n'
 
@@ -32,12 +35,8 @@ PAGE = b'<!doctype html><title>Demo server</title><p>Nothing to see here.</p>\n'
 def handler(path, token, status, reply, quiet, counts):
     lock = threading.Lock()
 
-    class H(BaseHTTPRequestHandler):
+    class H(QuietHandler):
         server_version = 'FakeWebhook/1'
-        sys_version = ''
-
-        def log_message(self, fmt, *args):
-            pass
 
         def send(self, code, body, kind='application/json'):
             raw = body if isinstance(body, bytes) else json.dumps(body).encode('utf-8')
@@ -79,31 +78,14 @@ def handler(path, token, status, reply, quiet, counts):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description='A fake webhook receiver for Robot.')
-    p.add_argument('--host', default='127.0.0.1')
-    p.add_argument('--port', type=int, default=5678, help='0 picks a free port, printed as "port <n>"')
+    add_server_args(p, 5678)
     p.add_argument('--path', default='/webhook/robot', help="the webhook's path (it may hold a secret)")
     p.add_argument('--token', help='require Authorization: Bearer <token> on the webhook')
     p.add_argument('--status', type=int, default=200)
     p.add_argument('--reply', default='{"ok": true, "saved": true, "count": 3}', help='the JSON the webhook answers')
-    p.add_argument('--cert', help='PEM certificate chain: serve https')
-    p.add_argument('--key', help='PEM private key for --cert')
-    p.add_argument('--quiet', action='store_true', help='print no request lines')
     a = p.parse_args(argv)
     reply = json.loads(a.reply)
-    httpd = ThreadingHTTPServer((a.host, a.port), handler(a.path, a.token, a.status, reply, a.quiet, {}))
-    httpd.daemon_threads = True
-    if a.cert:
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        ctx.load_cert_chain(a.cert, a.key)
-        httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
-    print(f'port {httpd.server_address[1]}', flush=True)
-    try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        httpd.server_close()
+    serve(handler(a.path, a.token, a.status, reply, a.quiet, {}), a)
 
 
 if __name__ == '__main__':

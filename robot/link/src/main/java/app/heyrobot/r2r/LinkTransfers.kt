@@ -214,7 +214,7 @@ class LinkTransfers(
 
     override fun alone(pairing: String, r: LinkRequest, locked: Boolean, out: DeskOut): DeskDone? = when (val b = r.body) {
         is FileOffer -> if (LinkPolicy.fileAlone(b.size, b.kind, bytesToday(pairing), nowS()) && accept(pairing, b, true, out)) DeskDone() else null
-        is FileAsk -> null // D17: only from what you shared with that person, and shared folders aren't here yet: always your tap.
+        is FileAsk -> null // D17: answering alone would mean Robot picking a file for them; that isn't built, so always your tap (FILE_REQUESTS.autoAllowed is false).
         else -> null
     }
 

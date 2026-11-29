@@ -139,8 +139,10 @@ object TorBridges {
 /**
  * Tor Browser's built-in bridges, copied from tor-browser-build's projects/tor-expert-bundle/pt_config.json (main, last
  * changed by 01d3e9d35aab on 9 Apr 2026, "Update STUN Server List for Snowflake Default Bridge Line"; the file's SHA-256
- * 6169848125847b9d471de800b7c4278f2fb142e4bffc03e84700aa654d90ae1c), taken 28 Oct 2026; checked again 2 Nov 2026, the same file. Its obfs4 and meek lines are the
- * same as Briar's onionwrapper 0.1.7 lists; its Snowflake lines differ only in their STUN servers. Refreshed at each release
+ * 6169848125847b9d471de800b7c4278f2fb142e4bffc03e84700aa654d90ae1c), taken 28 Oct 2026; checked again 2 Nov 2026, the same file.
+ * Checked again 29 Nov 2026: pt_config.json is now built (tor-browser-build 0830ce3fe5f5, 19 Nov 2026) from rdsys-admin's
+ * conf/builtin.json at 27a788f1d2eb, and its lines, less the meek-azure one Tor's build drops, are these ten.
+ * Its obfs4 and meek lines are the same as Briar's onionwrapper 0.1.7 lists; its Snowflake lines differ only in their STUN servers. Refreshed at each release
  * (TorBridgesTest pins them, so a change is deliberate). WebTunnel has no built-in bridge: you enter one as your own.
  * Snowflake's broker, front domains and STUN servers come from these lines, not from lyrebird, so they change without a
  * new lyrebird.

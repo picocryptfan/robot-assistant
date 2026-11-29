@@ -1,0 +1,14 @@
+# "What can you do", first edition (tester-143-rc1, folded by test-bank-b2). Format: docs/plans/test-depth.md §3.
+# clock 2026-11-14T10:00-04:00[America/Halifax].
+# given (default) -
+id | lang | given | said | call | expect | tags
+# What can you do (fix-everyday-143 item 2): Robot's own short answer in the turn's language, from the in-app guide.
+can-143-01 | en | - | What can you do? | - | say:can-do | phone
+can-143-02 | en | - | What are you able to do? | - | say:can-do |
+can-143-03 | en | - | What can you help me with? | - | say:can-do |
+can-143-04 | en | - | wat can u do | - | say:can-do | typo
+can-143-05 | fr | - | Qu'est-ce que tu peux faire ? | - | say:can-do | phone
+can-143-06 | fr | - | Tu sers à quoi ? | - | say:can-do |
+can-143-07 | fr | - | Qu'est-ce que tu sais faire? | - | say:can-do |
+can-143-08 | en | - | What can you do about a flat tire? | - | not:can-do | phone
+can-143-09 | fr | - | Qu'est-ce que tu peux faire pour un pneu crevé ? | - | not:can-do |

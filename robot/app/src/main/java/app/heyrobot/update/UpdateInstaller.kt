@@ -163,6 +163,7 @@ class InstallStatusReceiver : BroadcastReceiver() {
             }
             val shown = UpdateInstaller.inFront() && try { ctx.startActivity(confirm); true } catch (t: Throwable) { RLog.w("update_confirm", t); false }
             if (!shown) UpdateNotices.confirm(ctx, confirm)
+            Updater.onAndroidAnswered()
             return
         }
         Updater.onInstallResult(ctx.applicationContext, InstallOutcome.of(status), version)

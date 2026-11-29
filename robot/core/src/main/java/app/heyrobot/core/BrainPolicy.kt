@@ -431,7 +431,7 @@ object LlamaCpu {
     fun missing(cpuinfo: String?): List<String> {
         val lines = cpuinfo?.lines()?.filter { it.trimStart().startsWith("Features") }.orEmpty()
         if (lines.isEmpty()) return emptyList()
-        return REQUIRED.filter { f -> lines.any { l -> f !in l.substringAfter(':').trim().split(Regex("\\s+")) } }
+        return REQUIRED.filter { f -> lines.any { l -> f !in l.substringAfter(':').trim().split(Spaces.RUN) } }
     }
 }
 

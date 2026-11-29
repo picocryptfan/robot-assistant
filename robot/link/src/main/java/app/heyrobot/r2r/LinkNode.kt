@@ -6,6 +6,8 @@ import app.heyrobot.core.link.Backoff
 import app.heyrobot.core.link.BlockedView
 import app.heyrobot.core.link.CodeAttempt
 import app.heyrobot.core.link.CodeState
+import app.heyrobot.core.link.OpenCode
+import app.heyrobot.core.link.PairWalk
 import app.heyrobot.core.link.EnvelopeKind
 import app.heyrobot.core.link.EnvelopeRead
 import app.heyrobot.core.link.HelloPurpose
@@ -50,6 +52,7 @@ import app.heyrobot.core.link.requests.LinkRequests
 import app.heyrobot.core.link.requests.LsOp
 import app.heyrobot.core.link.requests.ModeLower
 import app.heyrobot.core.link.requests.ModeRaise
+import app.heyrobot.core.link.requests.WalkStep
 import app.heyrobot.core.link.requests.NetHint
 import app.heyrobot.core.link.requests.RequestRead
 import app.heyrobot.core.link.requests.RequestType
@@ -148,8 +151,6 @@ class LinkNode(
     private val waitingEndpoints = HashMap<String, CompletableFuture<Unit>>()
     /** Codes being made, by their push instance: their endpoint may come before they are stored. */
     private val making = HashMap<String, CodeRecord>()
-    /** L5: what became of each code you made this run, once it is no longer open: used (with its pairing) or a mismatch. */
-    private val codeOutcomes = HashMap<String, Pair<CodeState, String?>>()
     /** L5-fix: in person, hellos to each code you show that came before your photo of theirs (in memory only). */
     private val held = HashMap<String, MutableList<Held>>()
 
@@ -157,6 +158,10 @@ class LinkNode(
 
     /** L5-fix: a cross-paste this side wins: its SENT pairing's id, and its own code the other Robot's hello came to. */
     private val crossed = HashMap<String, String>()
+    /** polish-r2r-2 P-2.6: pairings made from a code here whose first net.hint from the maker hasn't come yet (not saved). */
+    private val fresh = HashSet<String>()
+    /** polish-r2r-2 round b: the ask you last declined on each pairing (not saved), so a copy of it is answered DECLINED again. */
+    private val declinedOffers = HashMap<String, String>()
     // review-1.2.4 finding 5: read on torThread by [sleep]'s Tor stop.
     @Volatile private var awake = false
     private var listenPort = 0
@@ -179,7 +184,80 @@ class LinkNode(
 
     /** Starts the node: the outbox's pump every 30 seconds, and what waits in the push spool. */
     fun start() {
-        exec.scheduleWithFixedDelay({ guard { pumpNow(); sweep() } }, 0, PUMP_SECONDS, TimeUnit.SECONDS)
+        exec.scheduleWithFixedDelay({ guard { readSpool(); pumpNow(); sweep(); outboxJob() } }, 0, PUMP_SECONDS, TimeUnit.SECONDS)
+        post { tellCaps(); readSpool() }
+    }
+
+    /** r2r-msg-2 M2-3: a push kept for later by the receiver when no job could take it (JobScheduler's cap): read at the next pump, start or job. */
+    fun spool(instance: String, bytes: ByteArray): CompletableFuture<Boolean> = call {
+        if (!PushEvent.instanceOk(instance) || bytes.size !in 1..WebPush.MAX_PLAIN || st.spool.size >= SPOOL_MAX) return@call false
+        stateful { st.put(SpoolItem(LinkIds.newId(), instance, nowS(), bytes)) }
+    }
+
+    /**
+     * r2r-msg-2 M2-2: the persisted outbox job at the next due time ([LinkEnv.outboxDue]), told again only when it must come
+     * sooner, has passed, or nothing waits. For Anonymous pairings at least [TOR_JOB_GAP_S] away, so a job starts Tor at most
+     * that often.
+     */
+    private fun outboxJob() {
+        // r2r-msg-2-b F1: never from inside the outbox job's own run (JobScheduler stops a running job asked for again).
+        if (stopped || outboxRunning) return
+        // r2r-msg-2-e B1: Robot's Network off: nothing can be tried, so no job is asked for (one asked before is withdrawn);
+        // the pump that finds it on again asks for one.
+        if (!env.networkAllowed()) { if (outboxJobAt != null) { outboxJobAt = null; try { env.outboxDue(null) } catch (_: RuntimeException) {} }; return }
+        val now = nowS()
+        // r2r-msg-2-f: a send in flight counts as due at now + PUMP_SECONDS. Its end posts no ask, so a run that ends while
+        // it is in flight asks for the next job here, or the item waits for whatever pumps next; if it goes, the next call
+        // here withdraws the job.
+        // Never before now + PUMP_SECONDS: an item already due (Network off, a pairing not active) waits for the next pump.
+        val due = st.outbox.values.minOfOrNull { o ->
+            if (o.id in inFlight) now + PUMP_SECONDS
+            else maxOf(o.nextAt, now + PUMP_SECONDS, if (st.pairings[o.pairing]?.mode?.let(Ways::pushViaTor) == true) now + TOR_JOB_GAP_S else 0L)
+        }
+        val last = outboxJobAt
+        if (due == null) { if (last != null) { outboxJobAt = null; try { env.outboxDue(null) } catch (_: RuntimeException) {} }; return }
+        if (due != last && (last == null || due < last || last <= now)) { outboxJobAt = due; try { env.outboxDue(due) } catch (_: RuntimeException) {} }
+    }
+    private var outboxJobAt: Long? = null
+    private var outboxRunning = false
+
+    /**
+     * r2r-msg-2-b F1: the outbox job (LinkJobService's OUTBOX_ID) starts ([running] true) and ends: while it runs nothing asks
+     * for it again; once it has ended the next one is asked for, as the job that was asked for is used up.
+     */
+    fun outboxJobRun(running: Boolean): CompletableFuture<Unit> = call {
+        outboxRunning = running
+        if (!running) { outboxJobAt = null; outboxJob() }
+    }
+
+    /**
+     * r2r-msg-2 M2-3: the pushes spooled while no job could take them (:link stopped, JobScheduler's cap), read in the order
+     * they came, each deleted once read. At each start and each push job.
+     */
+    private fun readSpool() {
+        if (st.spool.isEmpty()) return
+        val items = st.spool.values.sortedBy { it.at }.toList()
+        for (s in items) {
+            try { onPushMessage(s.instance, s.bytes) } catch (_: RuntimeException) {}
+            stateful { st.deleteSpool(s.id) }
+        }
+        log.add(LinkEvent.PUSH, 6, items.size)
+    }
+
+    /**
+     * rem-5-c: each active pairing hears what this build lists when that differs from what you last sent it (a pairing made
+     * before an update holds the old list, so does one restored from a backup): no new pairing needed. Once per change of
+     * the list; a peer's caps aren't answered with yours, so a 1.4.3 Robot keeps working as it did.
+     */
+    private fun tellCaps() {
+        val mine = LinkCaps.bitmap(LinkCaps.SUPPORTED)
+        for (p in st.pairings.values.toList()) if (p.state == PairingState.ACTIVE && p.sentCaps?.contentEquals(mine) != true) sendCaps(p)
+    }
+
+    private fun sendCaps(p: PairingRecord) {
+        if (queueBody(p, Caps.of(myName().ifEmpty { DEFAULT_NAME })) == null) return
+        p.sentCaps = LinkCaps.bitmap(LinkCaps.SUPPORTED)
+        stateful { st.put(p) }
     }
 
     /**
@@ -239,7 +317,7 @@ class LinkNode(
     }
 
     /** Runs the outbox now (the IPC's nudge, and the tests' injected clock). */
-    fun pump(): CompletableFuture<Unit> = call { pumpNow(); sweep() }
+    fun pump(): CompletableFuture<Unit> = call { readSpool(); pumpNow(); sweep(); outboxJob() }
 
     /** Waits until everything posted before this ran (tests). */
     fun settle(): CompletableFuture<Unit> = call { }
@@ -258,8 +336,11 @@ class LinkNode(
         if (t == null || t.control || !LinkIds.isId(id) || ttl !in LinkRequests.MIN_TTL..LinkRequests.MAX_TTL || at <= 0 ||
             bytes.isEmpty() || bytes.size % LinkRequests.PAD != 0 || bytes.size > LinkRequests.LIVE || st.outbox.containsKey(id) ||
             !LinkRequests.headerOk(bytes, id, at, ttl, t)) return@call QueueProblem.BAD_REQUEST
-        if (t !in LinkCaps.fromBitmap(p.caps)) return@call QueueProblem.NOT_READ
-        enqueue(p, t, id, at, ttl, bytes).also { if (it == null) sink.queued(p.id, t, id, at) }
+        // r2r-msg-2: the line first (Waiting to send), so a refusal stays on it with its reason.
+        sink.queued(p.id, t, id, at)
+        val problem = if (t !in LinkCaps.fromBitmap(p.caps)) QueueProblem.NOT_READ else enqueue(p, t, id, at, ttl, bytes)
+        if (problem == null) log.add(LinkEvent.QUEUED, t.code) else { log.add(LinkEvent.NOT_SENT, t.code, problem.code); sink.notSent(p.id, id) }
+        problem
     }
 
     private fun enqueue(p: PairingRecord, t: RequestType, id: String, at: Long, ttl: Long, bytes: ByteArray): QueueProblem? {
@@ -267,7 +348,7 @@ class LinkNode(
         if (!LinkLimits.canQueue(st.outbox.size, forPerson)) return QueueProblem.FULL
         val o = OutboxItem(id, p.id, t.code, at, ttl, bytes).also { it.nextAt = nowS() }
         if (!stateful { st.put(o) }) return QueueProblem.STATE
-        exec.execute { guard { pumpNow() } }
+        exec.execute { guard { pumpNow(); outboxJob() } }
         return null
     }
 
@@ -344,7 +425,7 @@ class LinkNode(
                 log.add(LinkEvent.EXPIRED, o.type, 0)
                 // L5-fix: your ask to switch to Private never reached them in its 30 days: you can ask again.
                 st.pairings[o.pairing]?.takeIf { it.lowerAsked == o.id }?.let { q -> q.lowerAsked = null; stateful { st.put(q) } }
-                if (RequestType.ofCode(o.type)?.answeredByAck == true) sink.gaveUp(o.pairing, o.id)
+                if (RequestType.ofCode(o.type)?.answeredByAck == true && o.type != RequestType.PAIR_STEP.code) sink.gaveUp(o.pairing, o.id)
                 continue
             }
             attempt(o)
@@ -391,6 +472,7 @@ class LinkNode(
                 val cur = st.outbox[o.id] ?: return@post
                 if (way != null) {
                     log.add(LinkEvent.REQUEST_OUT, o.type, way.code)
+                    sink.carried(cur.pairing, cur.id)
                     val acked = RequestType.ofCode(o.type)?.answeredByAck == true
                     if (!acked) {
                         stateful { st.deleteOutbox(o.id) }
@@ -602,6 +684,7 @@ class LinkNode(
 
     /** An event from your distributor (the push job hands it here). */
     fun onPush(e: PushEvent): CompletableFuture<Unit> = call {
+        readSpool()
         when (e.kind) {
             PushEvent.Kind.MESSAGE -> onPushMessage(e.instance, e.bytes ?: return@call)
             PushEvent.Kind.ENDPOINT -> onEndpoint(e.instance, e.route ?: return@call)
@@ -609,6 +692,7 @@ class LinkNode(
                 log.add(LinkEvent.PUSH, 3, e.kind.code)
                 pushLost(e.instance)
             }
+            PushEvent.Kind.SPOOLED -> readSpool() // r2r-msg-2-b F2: the receiver wrote it to SPOOL
             PushEvent.Kind.REFUSED -> log.add(LinkEvent.PUSH, 4, 0)
         }
     }
@@ -728,9 +812,10 @@ class LinkNode(
             if (moving) p.movedIn = null // a new one goes in the hint below: replaced on each accepted move
             stateful { st.put(p) }
             // L5-fix: a cross-paste this side won: its own code, which the other Robot pasted, is used by this pairing too.
-            crossed.remove(p.id)?.let { id -> st.codes[id]?.let { k -> codeOutcomes[k.id] = CodeState.USED to p.id; dropCode(k) } }
+            crossed.remove(p.id)?.let { id -> st.codes[id]?.let { k -> ended(k, CodeEnd.END_USED, p.id); dropCode(k) } }
             log.add(LinkEvent.HELLO, 2, 0)
             sink.paired(p.id)
+            if (!moving) fresh += p.id
             sendHint(p, rotate = true)
         }
         val cap = when (way) {
@@ -774,7 +859,9 @@ class LinkNode(
         }
         val window = st.replay.getOrPut(p.id) { ReplayWindow() }
         when (window.admit(r.id, r.at, r.ttl, nowS())) {
-            Admit.REPEAT -> { if (t.answeredByAck) refusal(p, r.id, AckState.RECEIVED); return }
+            // polish-r2r-2 P-2.1: a copy of an ask to switch to Private (its first answer lost or late) gets the answer the ask
+            // has now, never RECEIVED, which ended the asker's ask before this fix.
+            Admit.REPEAT -> { if (t.answeredByAck) refusal(p, r.id, if (t == RequestType.MODE_LOWER) lowerNow(p, r.id) else AckState.RECEIVED); return }
             Admit.FUTURE, Admit.EXPIRED -> {
                 log.add(LinkEvent.REQUEST_REFUSED, t.code, AckState.EXPIRED.ordinal + 1)
                 if (t.answeredByAck) refusal(p, r.id, AckState.EXPIRED)
@@ -801,6 +888,7 @@ class LinkNode(
             is Ack -> {
                 ack = null
                 log.add(LinkEvent.ACK_IN, b.state.ordinal, 0)
+                val agreement = b.re != p.lowerAsked && st.outbox[b.re]?.takeIf { it.pairing == p.id }?.type == RequestType.MODE_LOWER.code
                 st.outbox[b.re]?.takeIf { it.pairing == p.id }?.let { o ->
                     if (b.state == AckState.BUSY || b.state == AckState.EXPIRED) {
                         // L5-fix: refused for now (too many from you this hour, or their clock): kept, and sent again after
@@ -812,15 +900,23 @@ class LinkNode(
                     }
                 }
                 if (b.re == p.lowerAsked) answeredLower(p, b.state)
+                // polish-r2r-2 round b: the mode.lower your agreement sent, declined: they cancelled the ask you agreed to. Back
+                // to Anonymous, as theirs is, with no notice (their mode.raise, when it lands, changes nothing more).
+                else if (agreement && b.state == AckState.DECLINED && p.mode == LinkMode.PRIVATE) { toAnonymous(p); stateful { st.put(p) } }
                 sink.acked(p.id, b.re, b.state)
             }
             is NetHint -> {
                 // L5-fix: the stricter mode wins. Theirs says Anonymous (and not that a switch to Private is being agreed):
                 // Anonymous here too. Its addresses only while Private; the rest of it (its token) always (no DECLINED).
+                // polish-r2r-2 P-2.6: the maker's first hint tells the mode it paired in. Anonymous while yours is Private: the
+                // modes differed at pairing, so the pairing uses Anonymous and nobody switched it (no "switched your link").
+                val first = fresh.remove(p.id)
                 if (b.mode == LinkMode.ANONYMOUS && p.mode == LinkMode.PRIVATE) {
                     toAnonymous(p)
-                    log.add(LinkEvent.PAIR, PairStep.RAISED_BY_THEM.code)
-                    sink.raised(p.id)
+                    if (!first) {
+                        log.add(LinkEvent.PAIR, PairStep.RAISED_BY_THEM.code)
+                        switchedNow(p); sink.raised(p.id)
+                    }
                 }
                 applyHint(p, b)
                 // Theirs says Private while you hold it to Anonymous: your hint now, so theirs is raised without waiting for
@@ -836,18 +932,40 @@ class LinkNode(
                 ack = null
                 // L5: "Sam's Robot unpaired" stays as a note (ENDED), with nothing of the pairing but who it was.
                 end(p)
+                // The walk goes with its pairing: the note keeps nothing else (a no match ended it before, by pair.step).
+                stateful { st.deleteWalk(p.id) }
                 sink.unpaired(p.id)
                 return
             }
             is ModeRaise -> {
                 val was = p.mode
+                // polish-r2r-2 round b: Private here by your agreement, its mode.lower not yet answered: this is their "Cancel
+                // the ask" crossing it. That mode.lower goes, and no "switched your link" notice.
+                val crossed = if (was == LinkMode.PRIVATE) st.outbox.values.filter { it.pairing == p.id && it.type == RequestType.MODE_LOWER.code } else emptyList()
+                for (o in crossed) stateful { st.deleteOutbox(o.id) }
                 toAnonymous(p)
                 stateful { st.put(p) }
                 ack = AckState.HANDLED
                 // Shown once: a raise that arrives after a hint already raised it (or sent again) changes nothing.
-                if (was == LinkMode.PRIVATE) {
+                if (was == LinkMode.PRIVATE && crossed.isEmpty()) {
                     log.add(LinkEvent.PAIR, PairStep.RAISED_BY_THEM.code)
-                    sink.raised(p.id)
+                    switchedNow(p); sink.raised(p.id)
+                }
+            }
+            is WalkStep -> {
+                ack = AckState.HANDLED
+                st.walks[p.id]?.let { w ->
+                    val s = PairWalk.stepCode(b.step)
+                    if (s > w.theirStep) w.theirStep = s
+                    b.answer?.let { w.theirAnswer = PairWalk.answerCode(it) }
+                    stateful { st.put(w) }
+                }
+                // F5, fail closed: their numbers didn't match, so the pairing ends here too (the page says S13).
+                if (b.answer == PairWalk.NO_MATCH || b.step == PairWalk.ENDED) {
+                    end(p)
+                    sink.unpaired(p.id)
+                    stateful { st.putReplay(p.id, window) }
+                    return
                 }
             }
             is ModeLower -> {
@@ -858,6 +976,9 @@ class LinkNode(
                         toPrivate(p)
                         ack = AckState.HANDLED
                     }
+                    // polish-r2r-2 round b: your "Cancel the ask" (its mode.raise) not yet answered: this crosses it (their
+                    // agreement to the ask you withdrew), so it ends here with no card; both Anonymous once your raise lands.
+                    st.outbox.values.any { it.pairing == p.id && it.type == RequestType.MODE_RAISE.code } -> ack = AckState.DECLINED
                     else -> {
                         p.lowerOffer = r.id
                         stateful { st.put(p) }
@@ -980,15 +1101,27 @@ class LinkNode(
     private fun sendUnpair(p: PairingRecord): CompletableFuture<Unit> {
         val tried = CompletableFuture<Unit>()
         try {
-            val r = LinkRequest.of(app.heyrobot.core.link.requests.Unpair(), nowS(), LANG, CONTROL_TTL)
-            val bytes = LinkRequests.encode(r, LinkRequests.LIVE)
+            // F5: your no match goes first, by the same carrier as the unpair, so their page says why (S13).
+            val noMatch = st.walks[p.id]?.takeIf { it.mine == PairWalk.answerCode(PairWalk.NO_MATCH) && walkTold(p) }
+            val walkEnd = noMatch?.let { LinkRequest.of(WalkStep(PairWalk.ENDED, PairWalk.NO_MATCH), nowS(), LANG, CONTROL_TTL) }
+            val unpair = LinkRequest.of(app.heyrobot.core.link.requests.Unpair(), nowS(), LANG, CONTROL_TTL)
+            // Both are Robot's own control requests, sealed by the one encoder: the walk's end (if any), then the unpair.
+            val sealed = listOfNotNull(walkEnd, unpair).map { r -> LinkRequests.encode(r, LinkRequests.LIVE) }
+            val bytes = sealed.last()
+            val firstBytes = if (walkEnd != null) sealed.first() else null
             if (bytes != null && env.networkAllowed()) {
+                // The no match's pair.step is sealed first and offered first, in the same task, so it lands first.
+                val first = firstBytes?.let { stores.encrypt(p.id, it, nowMs()) }
                 val sb = stores.encrypt(p.id, bytes, nowMs())
                 val routes = routesFor(p, bytes.size, sb.first)
                 val kind = if (sb.first) EnvelopeKind.FIRST else EnvelopeKind.SESSION
                 val mode = p.mode; val pp = p.peerPush; val pairing = p.id
                 io.execute {
                     try {
+                        if (first != null) {
+                            val k = if (first.first) EnvelopeKind.FIRST else EnvelopeKind.SESSION
+                            for (rt in routes) try { if (deliver(rt, pairing, k, first.bytes, mode, pp, CONTROL_TTL)) break } catch (_: Exception) {}
+                        }
                         for (rt in routes) try { if (deliver(rt, pairing, kind, sb.bytes, mode, pp, CONTROL_TTL)) break } catch (_: Exception) {}
                     } finally {
                         tried.complete(Unit)
@@ -1082,11 +1215,84 @@ class LinkNode(
 
     /** L5: where the code [id] you made stands (the pairing screen asks while it shows it). */
     fun codeState(id: String): CompletableFuture<Pair<CodeState, String?>> = call {
-        codeOutcomes[id] ?: st.codes[id]?.let { if (it.open.open(nowS())) (if (held[id].isNullOrEmpty()) CodeState.OPEN else CodeState.HELD) to null else null }
+        pruneEnds()
+        st.codeEnds[id]?.let { e -> when (e.end) { CodeEnd.END_USED -> CodeState.USED to e.pairing; CodeEnd.END_MISMATCH -> CodeState.MISMATCH to null; else -> CodeState.CLOSED to null } }
+            ?: st.codes[id]?.let { if (it.open.open(nowS())) (if (held[id].isNullOrEmpty()) CodeState.OPEN else CodeState.HELD) to null else null }
             ?: (CodeState.CLOSED to null)
     }
 
+    /** r2r-pair-walkthrough: why the code [id] closed unused (PairWalk.EXPIRED or CANCELLED), else null. */
+    fun codeEnd(id: String): CompletableFuture<String?> = call {
+        when (st.codeEnds[id]?.end) {
+            CodeEnd.END_EXPIRED -> PairWalk.EXPIRED
+            CodeEnd.END_CANCELLED -> PairWalk.CANCELLED
+            else -> st.codes[id]?.let { c -> if (c.open.state == OpenCode.State.OPEN && !c.open.open(nowS())) PairWalk.EXPIRED else null }
+        }
+    }
+
+    /** F4: what became of [c] is stored for the code's 24 hours (a restart still says it: on rc4 the outcome lived only in memory). */
+    private fun ended(c: CodeRecord, end: Int, pairing: String?) {
+        stateful { st.put(CodeEnd(c.id, end, pairing, maxOf(c.open.expires, nowS()) + END_KEEP_S)) }
+    }
+
+    private fun pruneEnds() {
+        val now = nowS()
+        for (e in st.codeEnds.values.filter { it.until < now }) stateful { st.deleteCodeEnd(e.id) }
+        for (w in st.walks.values.filter { it.started + PairWalk.KEEP_S < now || !st.pairings.containsKey(it.pairing) }) stateful { st.deleteWalk(w.pairing) }
+    }
+
+    /** F4: [pairing]'s walk starts on this phone in [role] at [step] (the hello taken, or sent). */
+    private fun walkStart(pairing: String, role: String, step: String) {
+        if (st.walks.containsKey(pairing)) return
+        stateful { st.put(WalkRecord(pairing, PairWalk.ROLES.indexOf(role), PairWalk.stepCode(step), -1, 0, -1, -1, nowS())) }
+    }
+
+    /** F7: the other phone's Robot switched [p] to Anonymous now (S21 on Requests). */
+    private fun switchedNow(p: PairingRecord) { stateful { st.putSwitched(p.id, nowS()) } }
+
+    /** F7: when (epoch seconds) the other phone's Robot switched each pairing to Anonymous, kept while its pairing is. */
+    fun switched(): CompletableFuture<Map<String, Long>> = call {
+        for (k in st.switched.keys.filter { !st.pairings.containsKey(it) }) stateful { st.deleteSwitched(k) }
+        LinkedHashMap(st.switched)
+    }
+
+    /** F4: each pairing's walk on this phone. */
+    fun walks(): CompletableFuture<Map<String, PairWalk>> = call {
+        pruneEnds()
+        st.walks.values.associate { w ->
+            w.pairing to PairWalk(PairWalk.ROLES.getOrElse(w.role) { PairWalk.C }, PairWalk.step(w.step) ?: PairWalk.WHO, PairWalk.answer(w.mine),
+                PairWalk.step(w.theirStep), PairWalk.answer(w.theirAnswer), w.started)
+        }
+    }
+
+    /** F4: this phone's [step] on [pairing]'s walk (and its compare [answer]); a step never goes back. False when there's no such walk. */
+    fun setWalk(pairing: String, step: String, answer: String?): CompletableFuture<Boolean> = call {
+        val w = st.walks[pairing] ?: return@call false
+        val s = PairWalk.stepCode(step)
+        if (s < 0 || (answer != null && PairWalk.answerCode(answer) < 0)) return@call false
+        if (w.step == PairWalk.stepCode(PairWalk.ENDED)) return@call step == PairWalk.ENDED
+        val moved = s > w.step || (answer != null && PairWalk.answerCode(answer) != w.mine)
+        if (s > w.step) w.step = s
+        if (answer != null) { w.mine = PairWalk.answerCode(answer); w.mineAt = nowS() }
+        stateful { st.put(w) }.also { if (it && moved) tellWalk(w) }
+    }
+
+    /** F5: [w]'s step told the other phone by pair.step, the newest replacing one not yet on its way; never to an older Robot. */
+    private fun tellWalk(w: WalkRecord) {
+        val p = st.pairings[w.pairing]?.takeIf { it.state == PairingState.ACTIVE && walkTold(it) } ?: return
+        // A no match ends the pairing at once (the page unpairs): unpairNow sends it beside the unpair instead.
+        if (w.mine == PairWalk.answerCode(PairWalk.NO_MATCH)) return
+        for (o in st.outbox.values.filter { it.pairing == p.id && it.type == RequestType.PAIR_STEP.code && it.id !in inFlight }) stateful { st.deleteOutbox(o.id) }
+        queueBody(p, WalkStep(PairWalk.step(w.step) ?: return, PairWalk.answer(w.mine)), PairWalk.KEEP_S)
+    }
+
+    private fun walkTold(p: PairingRecord) = RequestType.PAIR_STEP in LinkCaps.fromBitmap(p.caps)
+
     private fun dropCode(c: CodeRecord) {
+        if (!st.codeEnds.containsKey(c.id)) when {
+            c.open.state == OpenCode.State.CANCELLED -> ended(c, CodeEnd.END_CANCELLED, null)
+            c.open.state == OpenCode.State.OPEN && !c.open.open(nowS()) -> ended(c, CodeEnd.END_EXPIRED, null)
+        }
         held.remove(c.id)?.forEach { h -> h.conn?.let { x -> x.close(); conns -= x } }
         c.myInstance?.let { i -> push?.let { n -> io.execute { n.unregister(i) } }; waitingEndpoints.remove(i); making.remove(i) }
         if (c.onionKeyBlob != null) tor?.let { t -> val s = c.onionSlot; torThread.execute { try { t.unpublish(s) } catch (_: Exception) {} } }
@@ -1149,7 +1355,7 @@ class LinkNode(
             // The photographed key only. Another one is a wrong try, not the end of the code: the right one may still come.
             if (!LinkBytes.same(expect, theirs)) {
                 code.open = code.open.miss(now)
-                if (code.open.open(now)) stateful { st.put(code) } else { codeOutcomes[code.id] = CodeState.MISMATCH to null; dropCode(code) }
+                if (code.open.open(now)) stateful { st.put(code) } else { ended(code, CodeEnd.END_MISMATCH, null); dropCode(code) }
                 log.add(LinkEvent.PAIR, PairStep.MISMATCH.code)
                 return refuseHello(c, way, LinkProblem.NOT_HERE.code)
             }
@@ -1208,14 +1414,15 @@ class LinkNode(
         if (tor != null) newOnionAuth(p)
         if (push?.available() == true) newPushInstance(p)
         if (!stateful { st.put(p) }) { refuseHello(c, way, LinkProblem.NOT_HERE.code); return null }
-        codeOutcomes[accepted.id] = CodeState.USED to p.id
+        ended(accepted, CodeEnd.END_USED, p.id)
+        walkStart(p.id, PairWalk.C, PairWalk.WHO)
         dropCode(accepted)
         if (c != null && !c.closed) { c.pairing = p.id; c.route = LinkEnvelope.NO_ROUTE; c.helloAllowed = false; c.readTimeout(IDLE_MS.toInt()) }
         log.add(LinkEvent.HELLO, 2, CodeAttempt.ACCEPTED.ordinal)
         if (accepted.inPerson) log.add(LinkEvent.PAIR, PairStep.VERIFIED_IN_PERSON.code)
         refreshOnion()
         // The answer, in the session (R0 item 25: no bundle, only caps and routes).
-        queueBody(p, Caps.of(myName().ifEmpty { DEFAULT_NAME }))
+        sendCaps(p)
         sendHint(p, rotate = true)
         sink.paired(p.id)
         return p.id
@@ -1317,7 +1524,7 @@ class LinkNode(
                     c.open = c.open.attempt(h.hello.token, now).first
                     pairFromHello(c, h.hello, h.conn?.takeIf { !it.closed }, h.conn?.way ?: LinkWay.TOR)
                 }
-                for (c in shown) if (st.codes.containsKey(c.id)) { if (c.open.open(now)) stateful { st.put(c) } else { codeOutcomes[c.id] = CodeState.MISMATCH to null; dropCode(c) } }
+                for (c in shown) if (st.codes.containsKey(c.id)) { if (c.open.open(now)) stateful { st.put(c) } else { ended(c, CodeEnd.END_MISMATCH, null); dropCode(c) } }
                 if (pairing != null) {
                     out.complete(UsedCode(UseCodeResult.VERIFIED, pairing))
                     return@post
@@ -1350,10 +1557,11 @@ class LinkNode(
                     val unsigned = PairHello(HelloPurpose.PAIR, mode, code.token, bundle, q.myPush, onion, if (onion != null) q.myAuthPriv else null,
                         myName().ifEmpty { DEFAULT_NAME }, LinkCaps.bitmap(LinkCaps.SUPPORTED))
                     val hello = unsigned.signed(stores.signHello(unsigned.signedPart()))
-                    q.hello = HelloSeal.seal(code.identity, hello.bytes())
+                    q.hello = HelloSeal.seal(code.identity, hello.bytes()); q.sentCaps = LinkCaps.bitmap(LinkCaps.SUPPORTED)
                     q.helloNext = 0
                     stateful { st.put(q) }
                     sendHello(q)
+                    walkStart(q.id, PairWalk.U, PairWalk.HELLO)
                     out.complete(UsedCode(UseCodeResult.SENT, q.id))
                 }
             }
@@ -1407,7 +1615,7 @@ class LinkNode(
                     val unsigned = PairHello(HelloPurpose.MOVED, q.mode, token, bundle, q.myPush, onion, if (onion != null) q.myAuthPriv else null,
                         myName().ifEmpty { DEFAULT_NAME }, LinkCaps.bitmap(LinkCaps.SUPPORTED))
                     val hello = unsigned.signed(stores.signHello(unsigned.signedPart()))
-                    q.hello = HelloSeal.seal(theirs, hello.bytes())
+                    q.hello = HelloSeal.seal(theirs, hello.bytes()); q.sentCaps = LinkCaps.bitmap(LinkCaps.SUPPORTED)
                     q.helloNext = 0; q.helloTries = 0
                     stateful { st.put(q) }
                     log.add(LinkEvent.PAIR, PairStep.MOVED_SENT.code)
@@ -1584,7 +1792,8 @@ class LinkNode(
             val claimed = p.name.takeIf { it.isEmpty() || LinkText.ok(it, PairHello.MAX_NAME) } ?: ""
             val movedClaimed = p.moved?.let { (PairHello.read(it) as? PairHelloRead.Ok)?.hello?.name }.orEmpty()
             PairingView(p.id, PairingPhase.of(p.state.code)!!, p.mode, p.created, claimed, p.person, p.verified, p.verifiedAt, p.preset, p.levels,
-                p.lowerAsked != null, p.lowerOffer != null, p.lowerDeclinedAt, movedClaimed, p.since)
+                p.lowerAsked != null, p.lowerOffer != null, p.lowerDeclinedAt, movedClaimed, p.since, p.lowerAsked?.let(st.outbox::containsKey) == true,
+                caps = if (p.caps.size == LinkCaps.BITMAP) LinkCaps.fromBitmap(p.caps) else emptySet())
         }
     }
 
@@ -1634,9 +1843,13 @@ class LinkNode(
         true
     }
 
-    /** "Raise to Anonymous" (§2.2): at once here, and `mode.raise` switches theirs. */
+    /**
+     * "Raise to Anonymous" (§2.2): at once here, and `mode.raise` switches theirs. polish-r2r-2 P-2.3: on an Anonymous pairing
+     * with your ask out, "Cancel the ask" ([cancelLower]).
+     */
     fun raise(pairing: String): CompletableFuture<Boolean> = call {
-        val p = st.pairings[pairing]?.takeIf { it.state == PairingState.ACTIVE && it.mode == LinkMode.PRIVATE } ?: return@call false
+        val p = st.pairings[pairing]?.takeIf { it.state == PairingState.ACTIVE } ?: return@call false
+        if (p.mode == LinkMode.ANONYMOUS) return@call cancelLower(p)
         toAnonymous(p)
         if (!stateful { st.put(p) }) return@call false
         // L5-fix: it waits 30 days for them, not one (a phone off for a day must not leave the two modes apart).
@@ -1651,7 +1864,10 @@ class LinkNode(
      */
     fun lower(pairing: String): CompletableFuture<Boolean> = call {
         val p = st.pairings[pairing]?.takeIf { it.state == PairingState.ACTIVE && it.mode == LinkMode.ANONYMOUS } ?: return@call false
-        if (p.lowerOffer != null) {
+        p.lowerOffer?.let { offer ->
+            // polish-r2r-2 P-2.1: their ask answered by its own id (taken before toPrivate clears it), so theirs switches on that
+            // ask; the mode.lower after it (30 days) still lowers a Robot the answer missed.
+            answer(p, offer, AckState.HANDLED)
             toPrivate(p)
             queueBody(p, ModeLower(), MODE_TTL)
             return@call true
@@ -1664,11 +1880,40 @@ class LinkNode(
         true
     }
 
+    /**
+     * polish-r2r-2 P-2.3: "Cancel the ask": your ask to switch to Private ends here, and `mode.raise` (which every Robot takes on
+     * an Anonymous pairing, changing nothing but their card) clears it there. An ask that never left goes from the outbox, and
+     * then nothing is sent. False with no ask out, or when it can't be saved (the ask stays).
+     */
+    private fun cancelLower(p: PairingRecord): Boolean {
+        val asked = p.lowerAsked ?: return false
+        p.lowerAsked = null
+        if (!stateful { st.put(p) }) { p.lowerAsked = asked; return false }
+        val o = st.outbox[asked]?.takeIf { it.pairing == p.id }
+        val neverLeft = o != null && !o.sent && o.id !in inFlight
+        if (o != null) stateful { st.deleteOutbox(o.id) }
+        if (!neverLeft) queueBody(p, ModeRaise(), MODE_TTL)
+        return true
+    }
+
+    /**
+     * polish-r2r-2 P-2.1: the answer to a copy of [id], a mode.lower had before: HANDLED once Private, WAITING while its card
+     * shows, DECLINED when it is the ask you declined. Round b: otherwise (they cancelled it, or you agreed and raised since)
+     * RECEIVED, so no "They kept Anonymous." for a decline nobody made. The asker acts only on its own ask's id.
+     */
+    private fun lowerNow(p: PairingRecord, id: String): AckState = when {
+        p.mode == LinkMode.PRIVATE -> AckState.HANDLED
+        p.lowerOffer == id -> AckState.WAITING
+        declinedOffers[p.id] == id -> AckState.DECLINED
+        else -> AckState.RECEIVED
+    }
+
     /** "Keep Anonymous": their ask declined (their `mode.lower` answered DECLINED). */
     fun keepMode(pairing: String): CompletableFuture<Boolean> = call {
         val p = st.pairings[pairing]?.takeIf { it.state == PairingState.ACTIVE } ?: return@call false
         val offer = p.lowerOffer ?: return@call false
         p.lowerOffer = null
+        declinedOffers[p.id] = offer
         stateful { st.put(p) }
         queueBody(p, Ack(offer, AckState.DECLINED))
         log.add(LinkEvent.PAIR, PairStep.LOWER_DECLINED.code)
@@ -1752,7 +1997,7 @@ class LinkNode(
         if (!stateful { st.put(p) }) return@call false
         log.add(LinkEvent.PAIR, PairStep.MOVED_ACCEPTED.code)
         refreshOnion()
-        queueBody(p, Caps.of(myName().ifEmpty { DEFAULT_NAME }))
+        sendCaps(p)
         sendHint(p, rotate = true)
         sink.paired(p.id)
         true
@@ -1760,8 +2005,9 @@ class LinkNode(
 
     /**
      * L5-fix: their answer to your ask to switch to Private. HANDLED: they are Private (they agreed too, or were already),
-     * so it's Private here. DECLINED: they kept Anonymous. RECEIVED (a copy they had handled before, its first answer lost)
-     * or UNSUPPORTED: the ask is over; you may ask again. WAITING (their card), BUSY or EXPIRED (sent again): still waiting.
+     * so it's Private here. DECLINED: they kept Anonymous. UNSUPPORTED: the ask is over; you may ask again. polish-r2r-2 P-2.1:
+     * RECEIVED (a Robot before that fix answering a copy: their card may still show), WAITING (their card), BUSY or EXPIRED
+     * (sent again): still waiting, until they answer or "Cancel the ask".
      */
     private fun answeredLower(p: PairingRecord, state: AckState) {
         when (state) {
@@ -1771,8 +2017,8 @@ class LinkNode(
                 stateful { st.put(p) }
                 log.add(LinkEvent.PAIR, PairStep.LOWER_DECLINED.code)
             }
-            AckState.RECEIVED, AckState.UNSUPPORTED -> { p.lowerAsked = null; stateful { st.put(p) } }
-            AckState.WAITING, AckState.BUSY, AckState.EXPIRED -> {}
+            AckState.UNSUPPORTED -> { p.lowerAsked = null; stateful { st.put(p) } }
+            AckState.RECEIVED, AckState.WAITING, AckState.BUSY, AckState.EXPIRED -> {}
         }
     }
 
@@ -1959,7 +2205,13 @@ class LinkNode(
     }
 
     companion object {
+        /** r2r-pair-walkthrough F4: a code's outcome is kept this long past the code's own 24 hours. */
+        private const val END_KEEP_S = 3_600L
         const val PUMP_SECONDS = 30L
+        /** r2r-msg-2: the outbox job wakes Tor for an Anonymous pairing at most every 15 minutes (docs/plans/r2r-messages.md). */
+        const val TOR_JOB_GAP_S = 15 * 60L
+        /** r2r-msg-2: at most this many pushes wait in the spool (a flood can't fill the store). */
+        const val SPOOL_MAX = 200
         /** How long a sent request waits for its ack before it is sent again (then L1's backoff). */
         const val ACK_WAIT_SECONDS = 15 * 60L
         /** Acks, net.hints and caps: a day is plenty (they are sent again when something changes). */

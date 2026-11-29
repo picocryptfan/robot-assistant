@@ -92,6 +92,17 @@ class SkillStoreTest {
         assertTrue(store.save(SkillFixtures.pasta()))
     }
 
+    /** L11: Start over drops the shortcut secrets of the skills it drops, at once, not at a later run. */
+    @Test fun startOverDropsEveryShortcutSecret() {
+        val pasta = SkillFixtures.pasta()
+        assertTrue(store.save(pasta))
+        store.editState { SkillShortcut.withSecret(it, pasta.id) }
+        assertTrue(store.state().shortcuts.containsKey(pasta.id))
+        file.writeText("{broken")
+        assertTrue(store.reset())
+        assertEquals(emptyMap<String, String>(), store.state().shortcuts)
+    }
+
     @Test fun twoWritersUnderTheLockLoseNothing() {
         val a = thread { for (i in 0 until 20) store.save(SkillFixtures.simple("s-a" + i.toString().padStart(5, '0'), "Alpha $i")) }
         val b = thread { for (i in 0 until 20) SkillStore(dir).save(SkillFixtures.simple("s-b" + i.toString().padStart(5, '0'), "Bravo $i")) }

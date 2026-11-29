@@ -3,10 +3,11 @@ package app.heyrobot.ui.settings
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.provider.Settings
 import android.telecom.TelecomManager
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,8 +22,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -54,6 +58,7 @@ fun appPauseSummary(ctx: Context): String {
     return if (!s.on || s.apps.isEmpty()) stringResource(R.string.lock_pause_off) else pluralStringResource(R.plurals.lock_pause_on_apps, s.apps.size, s.apps.size)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AppPauseScreen(onBack: () -> Unit) {
     val ctx = LocalContext.current
@@ -62,7 +67,8 @@ fun AppPauseScreen(onBack: () -> Unit) {
     val access = remember(tick) { LockAccess.enabled(ctx) }
     val usage = remember(tick) { app.heyrobot.sys.PhoneInfo.usageAccess(ctx) }
     val never = remember { neverPick(ctx) }
-    val apps = remember { pickable(ctx, never) }
+    // The app list loads off the main thread; nothing shows in its place until it lands (null), then the apps or "none".
+    val apps by produceState<List<Pair<String, String>>?>(null) { value = withContext(Dispatchers.IO) { pickable(ctx, never) } }
     fun save(n: PauseSettings) { AppPauseWatch.save(ctx, n.copy(apps = n.apps.filterNot(never::blocks).toSet())); tick++ }
     fun start(i: Intent) = try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Throwable) {}
     val waitTitle = stringResource(R.string.lock_pause_wait)
@@ -78,7 +84,8 @@ fun AppPauseScreen(onBack: () -> Unit) {
         }
         preferenceGroup(waitTitle, "wait") {
             PreferenceBlock {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // fix-chip-wrap-143: the choices wrap to a new line, never crushed (1.4.2: the fourth one letter wide).
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (w in PauseSettings.WAITS) FilterChip(selected = s.waitSeconds == w, onClick = { save(s.copy(waitSeconds = w)) },
                         label = { Text(stringResource(R.string.lock_pause_seconds, w)) })
                 }
@@ -86,8 +93,8 @@ fun AppPauseScreen(onBack: () -> Unit) {
         }
         preferenceGroup(appsTitle, "apps") {
             PreferenceBlock {
-                if (apps.isEmpty()) Text(stringResource(R.string.lock_pause_none), style = MaterialTheme.typography.bodyMedium)
-                for ((pkg, label) in apps) {
+                if (apps?.isEmpty() == true) Text(stringResource(R.string.lock_pause_none), style = MaterialTheme.typography.bodyMedium)
+                for ((pkg, label) in apps.orEmpty()) {
                     val on = pkg in s.apps
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Checkbox, onValueChange = {
                         if (!it) save(s.without(pkg)) else if (s.apps.size < PauseSettings.MAX_APPS) save(s.copy(apps = s.apps + pkg))
@@ -107,13 +114,5 @@ private fun neverPick(ctx: Context): NeverPick = NeverPick(ctx.packageName, AppP
     dialer = try { ctx.getSystemService(TelecomManager::class.java)?.defaultDialerPackage } catch (_: Throwable) { null },
     keyboard = try { Settings.Secure.getString(ctx.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/') } catch (_: Throwable) { null })
 
-private fun pickable(ctx: Context, never: NeverPick): List<Pair<String, String>> = try {
-    val pm = ctx.packageManager
-    pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_ALL)
-        .map { it.activityInfo.packageName }.distinct()
-        .filter { !never.blocks(it) && LockLimits.validPackage(it) }
-        .map { it to (try { pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString() } catch (_: Throwable) { it }) }
-        .sortedBy { it.second.lowercase() }
-} catch (_: Throwable) {
-    emptyList()
-}
+private fun pickable(ctx: Context, never: NeverPick): List<Pair<String, String>> =
+    app.heyrobot.sys.PhoneInfo.launcherApps(ctx, keep = { !never.blocks(it) && LockLimits.validPackage(it) })

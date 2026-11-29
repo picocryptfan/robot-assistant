@@ -19,10 +19,31 @@ import app.heyrobot.core.i18n.Lang
 // item content in RAM: the panel drops it when the panel hides, a new conversation starts or the phone locks.
 
 object ListsMatch {
-    /** [s] folded into words, each without a plural's s or x ("Œufs" → "oeuf", "eggs" → "egg"). */
-    fun words(s: String): List<String> = ListsText.fold(s).split(' ').filter { it.isNotEmpty() }.map(::one)
+    /** [s] folded into words ("Œufs" → "oeufs"); two words match when [same] says so (a plural's ending aside). */
+    fun words(s: String): List<String> = ListsText.fold(s).split(' ').filter { it.isNotEmpty() }
 
-    private fun one(w: String): String = if (w.length > 3 && (w.endsWith('s') || w.endsWith('x')) && !w.endsWith("ss")) w.dropLast(1) else w
+    /**
+     * m24-2: whether two folded words are one but for a plural: any of their singular forms ([ones]) is the same ("tomato" and
+     * "tomatoes", "cherry" and "cherries", « chou » and « choux »).
+     */
+    internal fun same(a: String, b: String): Boolean = a == b || ones(a).any { it in ones(b) }
+
+    /**
+     * The forms [w] may have in the singular, itself first: without a final s or x (French s/x, English s; not "ss"); without
+     * es after s, x, z, ch, sh or o ("glasses", "boxes", "peaches", "tomatoes"); ies as y ("cherries").
+     */
+    private fun ones(w: String): Set<String> {
+        val out = linkedSetOf(w)
+        if (w.length > 3 && (w.endsWith('s') || w.endsWith('x')) && !w.endsWith("ss")) out += w.dropLast(1)
+        if (w.length > 4 && w.endsWith("es")) {
+            val stem = w.dropLast(2)
+            if (stem.last() in "sxzo" || stem.endsWith("ch") || stem.endsWith("sh")) out += stem
+        }
+        if (w.length > 4 && w.endsWith("ies")) out += w.dropLast(3) + "y"
+        return out
+    }
+
+    private fun same(a: List<String>, b: List<String>): Boolean = a.size == b.size && a.indices.all { same(a[it], b[it]) }
 
     /**
      * The items of [items] that [said] (one item's words, as said: "the eggs") names, at the first level that names any;
@@ -41,7 +62,7 @@ object ListsMatch {
     /** The same words but for plurals; else the items [w] is part of ([part]). */
     private fun <T> level(items: List<Pair<T, List<String>>>, w: List<String>, lang: Lang): List<T> {
         if (w.isEmpty()) return emptyList()
-        items.filter { it.second == w }.takeIf { it.isNotEmpty() }?.let { m -> return m.map { it.first } }
+        items.filter { same(it.second, w) }.takeIf { it.isNotEmpty() }?.let { m -> return m.map { it.first } }
         return items.filter { (_, iw) -> part(iw, w, lang) }.map { it.first }
     }
 
@@ -51,10 +72,10 @@ object ListsMatch {
      */
     internal fun part(item: List<String>, w: List<String>, lang: Lang): Boolean {
         if (w.isEmpty() || w.size > item.size) return false
-        if (w.size >= 2) return (0..item.size - w.size).any { i -> item.subList(i, i + w.size) == w }
-        if (lang == Lang.FR) return item[0] == w[0]
+        if (w.size >= 2) return (0..item.size - w.size).any { i -> same(item.subList(i, i + w.size), w) }
+        if (lang == Lang.FR) return same(item[0], w[0])
         val main = item.dropLastWhile { x -> x.any(Char::isDigit) }
-        return main.isNotEmpty() && main.last() == w[0]
+        return main.isNotEmpty() && same(main.last(), w[0])
     }
 
     /** Whether [said] names at least one of [items] (folded words), as [find] would, in [lang]. */

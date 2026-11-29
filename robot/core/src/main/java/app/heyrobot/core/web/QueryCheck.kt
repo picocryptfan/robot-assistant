@@ -102,6 +102,7 @@ enum class QueryRefusal(val code: Int) {
 }
 
 object QueryCheck {
+    private val DIGITS = Regex("\\d+")
     const val MAX_CHARS = 200
     const val MAX_WORDS = 16
     /** A run of this many digits never goes. */
@@ -200,7 +201,7 @@ object QueryCheck {
      */
     fun longestDigitRun(s: String): Int {
         val text = YEAR_RANGE.replace(s, " ")
-        val groups = Regex("\\d+").findAll(text).toList()
+        val groups = DIGITS.findAll(text).toList()
         var best = 0
         var run = 0
         var count = 0

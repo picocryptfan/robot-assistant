@@ -9,6 +9,8 @@ import app.heyrobot.assistant.car.CarModeController
 import app.heyrobot.assistant.handsfree.HandsFreeHub
 import app.heyrobot.assistant.routines.OwnTimerPanel
 import app.heyrobot.core.RLog
+import app.heyrobot.core.TtsStop
+import app.heyrobot.lock.PhoneLockNow
 import app.heyrobot.core.i18n.Arg
 import app.heyrobot.sys.AppLanguage
 import app.heyrobot.sys.RobotTimers
@@ -16,7 +18,9 @@ import app.heyrobot.sys.RoutineFacts
 import app.heyrobot.core.i18n.HandsFreeStrings
 import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.i18n.ToolStrings
+import app.heyrobot.assistant.read.ReadingVoice
 import app.heyrobot.core.read.ReadCommand
+import app.heyrobot.core.read.ReadOutput
 import app.heyrobot.core.read.StepRouter
 import app.heyrobot.core.read.StepSay
 import app.heyrobot.core.steps.StepAct
@@ -26,6 +30,7 @@ import app.heyrobot.core.steps.StepSplit
 import app.heyrobot.core.steps.StepWord
 import app.heyrobot.core.steps.StepWords
 import app.heyrobot.core.SpeechText
+import app.heyrobot.core.i18n.Langs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -46,6 +51,8 @@ object StepVoice {
 
     @Volatile private var session: StepSession? = null
     @Volatile private var page: String = ""
+    /** fix-sec-14-e: the open steps' source marks, set with [session] and read with it, for every reply the panel makes. */
+    @Volatile private var marks = Marks()
     private var ear: StepEar? = null
     private var gen = 0
     /** The session the window on screen belongs to (main thread). */
@@ -82,24 +89,29 @@ object StepVoice {
 
     val on: Boolean get() = session?.ended == null && session != null
 
+    /** fix-sec-14-e: what the steps' source is, carried to each panel reply of theirs ("next", "again", "back", a question).
+     *  [private]: a private Robot File's words (History keeps FilesStrings.privateAnswer); [content]: words Robot didn't
+     *  write (every later action asks first, as after a page's summary). */
+    data class Marks(val private: Boolean = false, val content: Boolean = false)
+
     /** Starts the steps of [text]: the line for the panel ("I can't find steps here", or how to use them). */
-    fun start(text: String): Phrase {
+    fun start(text: String, marks: Marks): Phrase {
         val steps = StepSplit.split(text)
         if (steps.isEmpty()) return HandsFreeStrings.stepsNone()
         // The window keeps the screen on and the ear listens: never while driving.
         if (CarModeController.on) return HandsFreeStrings.stepsCar()
         RLog.i("steps_start", "steps" to steps.size)
-        VoiceHub.main.post { begin(steps, text) }
+        VoiceHub.main.post { begin(steps, text, marks) }
         return HandsFreeStrings.stepsStarting()
     }
 
     /** Main thread: ends what was open, then opens [steps] in a window tied to the new [serial]. */
-    private fun begin(steps: List<String>, text: String) {
+    private fun begin(steps: List<String>, text: String, m: Marks) {
         stop()
         val now = SystemClock.uptimeMillis()
         val s = StepSession(steps, text, now)
         val id = ++serial
-        synchronized(this) { session = s; page = text }
+        synchronized(this) { session = s; page = text; marks = m }
         act(s.start(now), speakNow = false)
         VoiceHub.main.postDelayed(ticker, TICK_MS)
         try {
@@ -118,14 +130,15 @@ object StepVoice {
     fun silent(q: String, attached: Boolean): Phrase? =
         if (!attached && on && StepRouter.silent(q)) panel(StepSay(null, q)) else null
 
-    /** The panel's line for [c]; the rest (the window, a timer, the end) is done here. */
-    fun panel(c: StepSay): Phrase {
+    /** The panel's line for [c], its source's marks given to [mark] first; the rest (the window, a timer, the end) is done here. */
+    fun panel(c: StepSay, mark: (Marks) -> Unit = {}): Phrase {
         val now = SystemClock.uptimeMillis()
-        val a = synchronized(this) {
+        val (a, m) = synchronized(this) {
             val s = session ?: return HandsFreeStrings.readNothingOn()
             val w = c.word
-            if (w != null) s.word(w, now) else s.ask(c.question.orEmpty(), now)
+            (if (w != null) s.word(w, now) else s.ask(c.question.orEmpty(), now)) to marks
         }
+        mark(m)
         VoiceHub.main.post { act(a.filter { it !is StepAct.Say }) }
         return a.filterIsInstance<StepAct.Say>().map { it.line }.let { if (it.isEmpty()) Phrase.Plain("") else Phrase.Join(it) }
     }
@@ -198,9 +211,47 @@ object StepVoice {
             if (g != gen || (!ending && session == null)) return
             if (left > 0 || VoiceHub.tts.isSpeaking) { VoiceHub.main.postDelayed({ go(maxOf(0, left - 1)) }, 400); return }
             val t = SpeechText.clean(p.render(AppLanguage.langs(app)))
-            if (t.isNotEmpty()) VoiceHub.tts.speak(t)
+            if (t.isEmpty()) return
+            // fix-sec-14-k: personal, as a Read it to me piece: on a speaker not marked private the step shows, unsaid.
+            if (!mayPlay(t)) { RLog.i("steps_held"); return }
+            VoiceHub.tts.speak(t)
         }
         go(tries)
+    }
+
+    /** Where Robot's voice goes now lets [t] be said (ReadingVoice's route, phone and settings); false when it can't be told. */
+    private fun mayPlay(t: String): Boolean = try {
+        ReadOutput.mayPlayStep(t, ReadingVoice.route(), ReadingVoice.phone(), ReadingVoice.guard())
+    } catch (e: Throwable) { RLog.w("steps_route", e); false }
+
+    /** [mayPlay] as the panel's check (PanelRead.said): the one check for every step line, wherever it's said. */
+    internal val mayNow: (String) -> Boolean = ::mayPlay
+
+    /**
+     * fix-sec-14-k-b: what the panel says of a step reply [p] ("next", "again", "back", a question the page answers, the page
+     * not saying) in [langs]: [p] where [mayPlay] lets its words be said, as the window's lines ([speak]); else nothing, so
+     * the panel shows it unsaid. Fails closed: a route or a setting that can't be read holds it.
+     */
+    fun said(p: Phrase, langs: Langs, may: (String) -> Boolean = mayNow): Phrase {
+        val t = SpeechText.clean(p.render(langs))
+        if (t.isEmpty() || (try { may(t) } catch (e: Throwable) { RLog.w("steps_route", e); false })) return p
+        RLog.i("steps_held")
+        return Phrase.Plain("")
+    }
+
+    /**
+     * fix-sec-14-g: :lock says a lock started (Cmd.PHONE_LOCK, main thread), as ReadingVoice.lockStarted. One for someone
+     * else, or one that can't be told (fails closed), ends the steps now: a line waiting for the voice is dropped, one
+     * being said is cut, and the window closes with the session.
+     */
+    fun lockStarted() {
+        if (session == null) return
+        val other = try { PhoneLockNow.someoneElse(app) } catch (t: Throwable) { RLog.w("steps_lock", t); true }
+        if (!other) return
+        RLog.i("steps_lock_other")
+        gen++
+        stop()
+        VoiceHub.stopVoice(TtsStop.OTHER)
     }
 
     /** A phone call or another app's call: Robot's own headset session (SessionRoute.held) is not one. */
@@ -212,7 +263,7 @@ object StepVoice {
         VoiceHub.main.removeCallbacks(watch)
         ear?.stop()
         ear = null
-        synchronized(this) { session = null; page = "" }
+        synchronized(this) { session = null; page = ""; marks = Marks() }
         _ui.value = Ui()
     }
 

@@ -20,19 +20,15 @@ import app.heyrobot.core.ConversationCommand
 import app.heyrobot.core.LangPair
 import app.heyrobot.core.RobotSettings
 import app.heyrobot.core.SessionStatus
-import app.heyrobot.core.TimeWindow
 import app.heyrobot.core.TranscriptEvent
 import app.heyrobot.core.TranscriptIds
 import app.heyrobot.core.TranscriptWriter
 import app.heyrobot.core.i18n.Langs
 import app.heyrobot.core.i18n.Phrase
-import app.heyrobot.core.lock.LockFile
-import app.heyrobot.core.lock.LockRule
-import app.heyrobot.core.lock.LockSettings
-import app.heyrobot.core.lock.PhoneLock
 import app.heyrobot.lock.LockEngine
-import app.heyrobot.lock.LockStore
 import app.heyrobot.lock.PhoneLockNow
+import app.heyrobot.lock.clearLocks
+import app.heyrobot.lock.writeLockOnNow
 import app.heyrobot.sys.Assistant
 import app.heyrobot.sys.Paths
 import app.heyrobot.sys.Transcripts
@@ -53,12 +49,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
-import java.time.DayOfWeek
 import app.heyrobot.core.TranscriptKeyAliases
 import app.heyrobot.sys.SoftListsKeys
 import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.temporal.ChronoUnit
 
 /**
  * 1.1.2, FA8g (phone-lock-design §5.2): nothing records behind Phone lock's cover. During a phone lock the Transcribe
@@ -100,17 +93,13 @@ class PhoneLockConversationTest {
 
     /** Phone lock on, for you, with a Time of day lock open now. */
     private fun lockOn() {
-        val now = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
-        val l = PhoneLock("lk_conv0", "Homework", LockRule.Time(TimeWindow(now.minusHours(1), now.plusHours(1)), DayOfWeek.entries.toSet()))
-        assertNotNull(LockStore.editLocks(ctx) { LockFile(LockSettings(on = true), listOf(l)) })
+        ctx.writeLockOnNow("lk_conv0")
         LockEngine.refresh(ctx)
         assertTrue(PhoneLockNow.on(ctx))
     }
 
     private fun lockOff() {
-        File(LockStore.dir(ctx), LockStore.STATE).delete()
-        File(LockStore.dir(ctx), LockStore.LOCKS).delete()
-        LockEngine.refresh(ctx)
+        ctx.clearLocks()
     }
 
     private fun idle() = shadowOf(Looper.getMainLooper()).idle()

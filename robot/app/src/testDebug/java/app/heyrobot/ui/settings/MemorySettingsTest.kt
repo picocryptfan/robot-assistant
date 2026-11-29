@@ -29,6 +29,7 @@ import app.heyrobot.core.memory.MemoryLoad
 import app.heyrobot.core.memory.MemorySettings
 import app.heyrobot.core.memory.MemorySource
 import app.heyrobot.core.memory.MemorySuggestion
+import app.heyrobot.core.memory.SuggestionStyle
 import app.heyrobot.sys.FileMemoryVault
 import app.heyrobot.sys.MemoryKeyAliases
 import app.heyrobot.sys.SoftMemoryKeys
@@ -39,7 +40,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -158,7 +159,7 @@ class MemorySettingsTest {
         open()
         // The list comes in off the main thread: waited for, as in the dark test.
         rule.waitUntil(5_000) { runCatching { rule.onNodeWithText("Robot remembers 6 things.", substring = true).assertExists() }.isSuccess }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.scrollToText("Pinned (2 of 6): in every answer")
         rule.onNodeWithText("Call me Sam").assert(hasText("Pinned · saved Sep 11"))
         rule.scrollToText("My sister Julie's birthday is May 3")
@@ -167,7 +168,7 @@ class MemorySettingsTest {
         rule.onNodeWithText("The cottage door code is 4512").assert(hasText("Private · saved Oct 9"))
         rule.scrollToText("I parked on P3")
         rule.onNodeWithText("I parked on P3").assert(hasText("Saved Oct 11 · until Oct 11"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         // Reading the page changes nothing and tells nobody.
         assertEquals(emptyList<String>(), store.events)
     }
@@ -190,7 +191,7 @@ class MemorySettingsTest {
         open()
         rule.scrollToText("Léo has hockey on Tuesdays and Thursdays")
         rule.onRow("Léo has hockey on Tuesdays and Thursdays").performClick()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNode(hasText("What Robot remembers") and SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText))
             .performTextReplacement("Léo has hockey on Tuesdays")
         rule.inDialog("Pinned").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)).performClick()
@@ -231,16 +232,14 @@ class MemorySettingsTest {
         seed(listOf(MemorySuggestion("s_000000001aaaaaa", "Julie likes tulips", MemoryKind.FACT, now - day),
             MemorySuggestion("s_000000002bbbbbb", "Bob is vegetarian", MemoryKind.FACT, now - day)))
         open()
-        rule.scrollToText("Suggestions (2)")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
-        rule.onNodeWithContentDescription("Keep: Julie likes tulips").performClick()
-        rule.waitUntil(5_000) { store.items().any { it.text == "Julie likes tulips" } }
-        assertEquals(MemorySource.SUGGESTED, store.items().single { it.text == "Julie likes tulips" }.source)
-        rule.waitUntil(5_000) { runCatching { rule.onNodeWithContentDescription("Not this: Bob is vegetarian").assertExists() }.isSuccess }
-        rule.onNodeWithContentDescription("Not this: Bob is vegetarian").performClick()
-        rule.waitUntil(5_000) { (store.vault.load() as MemoryLoad.Loaded).file.suggestions.isEmpty() }
-        assertTrue(store.items().none { it.text == "Bob is vegetarian" })
-        rule.waitUntil(5_000) { runCatching { rule.scrollToText("Nothing waiting.", substring = true) }.isSuccess }
+        // Hidden until suggestions are made (m26-4): no Suggestions list, no Keep or Not this, and nothing kept.
+        rule.scrollToText("Add something")
+        rule.assertNoTouchProblems()
+        rule.onNodeWithText("Suggestions (2)").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Keep: Julie likes tulips").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Not this: Bob is vegetarian").assertDoesNotExist()
+        assertEquals(2, (store.vault.load() as MemoryLoad.Loaded).file.suggestions.size)
+        assertTrue(store.items().none { it.text == "Julie likes tulips" || it.text == "Bob is vegetarian" })
     }
 
     @Test fun theSwitchesAndTheirDefaults() {
@@ -249,12 +248,13 @@ class MemorySettingsTest {
         rule.onRow("Use memory").assertIsOn()
         rule.scrollToText("Use memory in answers")
         rule.onRow("Use memory in answers").assertIsOn()
-        rule.onRow("Suggest things to remember").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "A quiet list here"))
+        rule.onNodeWithText("Suggest things to remember").assertDoesNotExist()
+        assertEquals(SuggestionStyle.QUIET_LIST, store.settings.suggestions)
         rule.onRow("Say private items aloud").assertIsOff()
         rule.scrollToText("Share memory with helpers")
         rule.onRow("Use memory on the lock screen").assertIsOff()
         rule.onRow("Share memory with helpers").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Only when I include it"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         // The lock screen: memory sealed again with the lock screen's key, then the switch moves.
         rule.onRow("Use memory on the lock screen").performClick()
         rule.waitUntil(5_000) { store.settings.onLockScreen }
@@ -360,7 +360,7 @@ class MemorySettingsTest {
         rule.onNodeWithText("Pinned").assertDoesNotExist()
         rule.onNodeWithText("Private").assertDoesNotExist()
         assertEquals(0, rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("memory_rule")
         rule.inDialog("Delete").performClick()
         rule.waitUntil(5_000) { store.items().none { it.id == "m_rule00000001" } }
@@ -423,14 +423,14 @@ class MemorySettingsTest {
         rule.show { MemorySettingsScreen(store, log.actions, SnackbarHostState(), onBack = {}, now = { now }) }
         rule.waitUntil(5_000) { runCatching { rule.onNodeWithText("Robot retient 6 choses.", substring = true).assertExists() }.isSuccess }
         rule.onNodeWithText("Utiliser la mémoire").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("memory_fr")
         rule.scrollToText("Épinglées (2 sur 6)\u00A0: dans chaque réponse")
         rule.onNodeWithText("Call me Sam").assert(hasText("Épinglé · enregistré le 11 septembre"))
         rule.scrollToText("My sister Julie's birthday is May 3")
         rule.onNodeWithText("My sister Julie's birthday is May 3").assert(hasText("Enregistré le 1er octobre · utilisé dans 4 réponses"))
         rule.scrollToText("Utiliser la mémoire sur l’écran de verrouillage")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun dark() {

@@ -142,4 +142,76 @@ class StepPageSilentTest {
         for (q in listOf("où est le dentiste", "où est le Canadian Tire", "où est la pharmacie"))
             assertNull(q, StepRouter.during(q, fr, null))
     }
+
+    /** fix-step-ask-lows (review-fix-batch-19 L1): a product after at/à/au (« au Raspberry Pi », "at the TV", "at the
+     *  HDMI port") is the step's own thing; a name is a place only on a line that sends you out (buy, get, « achète »),
+     *  a shop's kind always. */
+    @Test fun aProductAfterAtOrAIsThePages() {
+        val fr = "Console\n\n1. Branche le câble HDMI au Raspberry Pi.\n2. Fixe la manette à la Switch.\n3. Branche le câble à l'USB."
+        val en = "Desk\n\n1. Plug the cable in at the TV.\n2. Plug the other end in at the HDMI port.\n3. Plug the fan in at the Raspberry Pi."
+        for ((q, p) in listOf("où est le Raspberry Pi" to fr, "où est la Switch" to fr, "où est l'USB" to fr,
+                "where is the TV" to en, "where is the HDMI port" to en, "where is the Raspberry Pi" to en))
+            assertEquals(q, app.heyrobot.core.read.StepSay(null, q), StepRouter.during(q, p, null))
+    }
+
+    /** fix-step-ask-lows (review-fix-batch-19 L2): « marche » is a stair tread and « caisse » a cabinet's frame; only
+     *  « marché » with its accent is a shop. */
+    @Test fun aStairAndACabinetFrameAreNoShops() {
+        val fr = "Escalier\n\n1. Fixe le limon à la marche.\n2. Fixe la porte à la caisse."
+        for (q in listOf("où est la marche", "où est la caisse"))
+            assertEquals(q, app.heyrobot.core.read.StepSay(null, q), StepRouter.during(q, fr, null))
+        assertNull(StepRouter.during("où est le marché", "Tarte\n\n1. Achète les fraises au marché.\n2. Lave les fraises.", null))
+    }
+
+    /** fix-step-ask-lows (review-fix-batch-19 L4): "where are" and « où sont » reach the page. */
+    @Test fun pluralWhereAsksReachThePage() {
+        val en = "Shelf\n\n1. Open the bag of screws.\n2. Put the screws in the four holes.\n3. Buy glue at the hardware store."
+        val fr = "Étagère\n\n1. Ouvre le sac de vis.\n2. Mets les vis dans les quatre trous.\n3. Achète de la colle à la quincaillerie."
+        for ((q, p) in listOf("where are the screws" to en, "where are the holes" to en, "où sont les vis" to fr, "où sont les trous" to fr))
+            assertEquals(q, app.heyrobot.core.read.StepSay(null, q), StepRouter.during(q, p, null))
+    }
+
+    /** fix-step-ask-lows: real map asks during the steps still go to the maps, with these fixes in. */
+    @Test fun realPlaceAsksDuringStepsStillLeave() {
+        val en = "Shelf\n\n1. Plug the drill in at the TV.\n2. Buy screws at Canadian Tire.\n3. Get glue at the hardware store."
+        val fr = "Étagère\n\n1. Branche la perceuse au Raspberry Pi.\n2. Achète des vis au Canadian Tire.\n3. Fixe la porte à la caisse."
+        for ((q, p) in listOf("directions to the hardware store" to en, "where is the nearest hardware store" to en,
+                "where is the hardware store" to en, "where is Canadian Tire" to en, "where are the hardware stores" to en,
+                "où est le Canadian Tire" to fr, "où sont les quincailleries les plus proches" to fr))
+            assertNull(q, StepRouter.during(q, p, null))
+        // Nothing on the page names them: these keep their routes too, never "The page doesn't say".
+        for (q in listOf("where are the nearest pharmacies", "où sont les pharmacies les plus proches")) {
+            assertNull(q, StepRouter.during(q, en, null))
+            assertFalse(q, StepRouter.silent(q))
+        }
+    }
+
+    /** fix-cr-14c-steps (code-review-14c D1): speech to text writes "where's", which folds to "where s"; toAPlace hands
+     *  ToolRouter.asked that folded text, neither "wheres" nor "where is", so on 4a1a9d979 these read line 5 back
+     *  (StepSay) where "where is the hardware store" opens the maps. */
+    @Test fun wheresAPlaceThePageNamesGoesToMaps() {
+        for (q in listOf("where's the hardware store", "Where's the hardware store?", "where’s the hardware store", "Where’s the hardware store?"))
+            assertNull(q, StepRouter.during(q, shelf, null))
+    }
+
+    /** D1 where no line names the place: on 4a1a9d979 toAPlace misses the folded "where s", so silent is true ("The page
+     *  doesn't say") and no maps card comes. */
+    @Test fun wheresAPlaceNoLineNamesKeepsItsRoute() {
+        for (q in listOf("where's the pharmacy", "Where's Costco?", "where’s the pharmacy", "Where’s Costco?")) {
+            assertNull(q, StepRouter.during(q, shelf, null))
+            assertFalse(q, StepRouter.silent(q))
+        }
+    }
+
+    /** Guards for D1's fix (pass on 4a1a9d979): the page's own thing, "where is", "where are" and « où est » keep their
+     *  routes; "where are the screws sold" stays null (no line has "sold", so StepAsk.answer finds none). */
+    @Test fun wheresGuardsKeepTheirRoutes() {
+        for (q in listOf("where's the reset button", "where’s the reset button", "Where's the reset button?"))
+            assertEquals(q, app.heyrobot.core.read.StepSay(null, q), StepRouter.during(q, shelf, null))
+        assertNull(StepRouter.during("where is the hardware store", shelf, null))
+        assertNull(StepRouter.during("where are the screws sold", shelf, null))
+        val fr = "Étagère\n\n1. Ouvre le sac de vis.\n2. Achète de la colle à la quincaillerie."
+        assertNull(StepRouter.during("où est la quincaillerie", fr, null))
+        assertFalse(StepRouter.silent("où est la quincaillerie"))
+    }
 }

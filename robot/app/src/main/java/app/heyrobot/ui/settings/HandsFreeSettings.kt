@@ -34,6 +34,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import app.heyrobot.ui.pref.RadioDialog
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -46,6 +51,8 @@ import app.heyrobot.core.car.CarHearMe
 import app.heyrobot.core.car.CarHearing
 import app.heyrobot.core.ListenPause
 import app.heyrobot.core.car.CarLockUse
+import app.heyrobot.core.car.CarLook
+import app.heyrobot.core.car.CarScreenOn
 import app.heyrobot.core.car.CarSettings
 import app.heyrobot.core.car.CarSetup
 import app.heyrobot.core.car.SavedPlace
@@ -168,7 +175,7 @@ fun HandsFreeRoute(route: String, a: AppActions, snackbar: SnackbarHostState, on
     fun changed() { HandsFreeFiles.changed(ctx); tick++ }
     val act = HandsFreeActions(
         headset = { f -> store.editHeadset { f }; changed() },
-        car = { f -> store.editCar { f }; changed() },
+        car = { f -> store.editCar { now -> f.copy(directionsSeen = now.directionsSeen, directionsRead = now.directionsRead) }; changed() },
         places = { p -> store.editPlaces { p }; changed() },
         devices = { change -> store.editDevices(change); changed() },
         callAfterYes = { on -> store.editHeadset { it.copy(safety = it.safety.copy(callAfterSpokenYes = on)) }; changed() },
@@ -447,12 +454,20 @@ fun CarSettingsScreen(d: CarPageData, act: HandsFreeActions, snackbar: SnackbarH
             }
             ListPreference(stringResource(R.string.car_trusted_last), CarSettings.clampHours(s.trustedHours), CarSettings.HOUR_CHOICES,
                 { ctx.resources.getQuantityString(R.plurals.car_trusted_hours, it, it) }, enabled = f.on) { set(s.copy(trustedHours = it)) }
-            SwitchPreference(stringResource(R.string.car_screen_on), stringResource(if (s.keepScreenOn) R.string.car_screen_on_on else R.string.car_off),
-                s.keepScreenOn, enabled = f.on) {
-                set(s.copy(keepScreenOn = it))
-            }
         }
-        preferenceGroup(tScreen, "screen") { CarScreenRows(s.layout, enabled = f.on) { set(s.copy(layout = it)) } }
+        preferenceGroup(tScreen, "screen") {
+            CarScreenRows(s.layout, enabled = f.on) { set(s.copy(layout = it)) }
+            // polish-car-1 (C-1.2, C-1.3): the car screen's own rows.
+            CarChoiceRow(stringResource(R.string.car_screen_on), s.screenOn, CarScreenOn.entries, {
+                ctx.getString(when (it) {
+                    CarScreenOn.NEVER -> R.string.car_screen_on_never
+                    CarScreenOn.WHILE_CHARGING -> R.string.car_screen_on_charging
+                    CarScreenOn.ALWAYS -> R.string.car_screen_on_always
+                })
+            }, enabled = f.on) { set(s.copy(screenOn = it)) }
+            CarChoiceRow(stringResource(R.string.car_look), s.look, CarLook.entries,
+                { ctx.getString(if (it == CarLook.DARK) R.string.car_look_dark else R.string.car_look_phone) }, enabled = f.on) { set(s.copy(look = it)) }
+        }
         preferenceGroup(tCalls, "calls") {
             val phone = d.facts?.callPhone == true
             ListPreference(tCalls, s.calls, CallSetting.entries, { it.text.render(langs) }, { ctx.getString(callDetail(it)) }, RIcons.Call, enabled = f.on) { c ->
@@ -517,6 +532,9 @@ fun CarSettingsScreen(d: CarPageData, act: HandsFreeActions, snackbar: SnackbarH
             }, s.dndWhileDriving && dnd, enabled = f.on) { on ->
                 if (on && !dnd) act.openDndAccess()
                 set(s.copy(dndWhileDriving = on))
+            }
+            SwitchPreference(stringResource(R.string.car_resume), stringResource(if (s.resume) R.string.car_resume_on else R.string.car_off), s.resume, enabled = f.on) {
+                set(s.copy(resume = it))
             }
             val bt = d.facts?.bluetooth == true
             val allow = stringResource(R.string.car_allow)
@@ -598,4 +616,13 @@ fun HandsFreeNoticeLine(onOpen: () -> Unit) {
     fun seen() { show = false; HandsFreeFiles.store(ctx).editHeadset { it.copy(noticeSeen = true) } }
     NoticeRow(HandsFreeNotice.text.str(), onDismiss = ::seen, icon = RIcons.Headset, action = stringResource(R.string.headset_open), onAction = { seen(); onOpen() },
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp))
+}
+
+/** polish-car-1: a car screen choice whose value shows as the row's own text (FourthRow's way) and is its state; a radio dialog changes it. */
+@Composable
+private fun <T> CarChoiceRow(title: String, value: T, entries: List<T>, label: (T) -> String, enabled: Boolean, onPick: (T) -> Unit) {
+    var open by rememberSaveable { mutableStateOf(false) }
+    val now = label(value)
+    PreferenceItem(title, now, enabled = enabled, modifier = Modifier.semantics { role = Role.Button; stateDescription = now }, onClick = { open = true })
+    if (open) RadioDialog(title, value, entries, label, onDismiss = { open = false }, onPick = { open = false; onPick(it) })
 }

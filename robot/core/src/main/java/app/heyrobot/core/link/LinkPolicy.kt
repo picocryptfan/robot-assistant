@@ -42,7 +42,8 @@ enum class LinkCapability(
     /** Reserved: payment requests come after the full test (the user, 21 Oct). Always a tap, never on its own. */
     PAYMENTS(false, false, false),
     FILES(true, false, false),
-    FILE_REQUESTS(true, false, false),
+    /** Never on its own (review-files-link-asks L4): nothing answers a file request alone (LinkTransfers.alone), so the level isn't offered. */
+    FILE_REQUESTS(false, false, false),
     FOLDERS(true, false, false),
     CONTACT_CARDS(false, false, false),
     ETA(true, true, true),
@@ -102,14 +103,15 @@ data class LinkContext(
 
 object LinkPolicy {
     fun flow(type: RequestType): Flow = when (type) {
-        RequestType.CAPS, RequestType.NET_HINT, RequestType.MODE_RAISE, RequestType.UNPAIR -> Flow.CONTROL
+        RequestType.CAPS, RequestType.NET_HINT, RequestType.MODE_RAISE, RequestType.UNPAIR,
+        RequestType.PAIR_STEP -> Flow.CONTROL
         RequestType.ACK, RequestType.FB_REPLY, RequestType.EV_ACCEPT, RequestType.EV_DECLINE, RequestType.SP_REPLY,
         RequestType.FILE_ACCEPT, RequestType.FILE_KEY, RequestType.FILE_DECLINE, RequestType.FILE_DONE, RequestType.Q_REPLY -> Flow.ANSWER
         RequestType.MODE_LOWER, RequestType.FOLD_JOIN, RequestType.LS_OFFER -> Flow.ALWAYS_CARD
         RequestType.FOLD_OP, RequestType.LS_OP -> Flow.SYNC
         RequestType.EV_CANCEL, RequestType.SP_SETTLE, RequestType.FOLD_LEAVE, RequestType.LS_LEAVE, RequestType.GRP_STATUS -> Flow.UPDATE
         RequestType.FB_ASK, RequestType.EV_PROPOSE, RequestType.EV_CHANGE, RequestType.SP_REQUEST, RequestType.FILE_OFFER,
-        RequestType.FILE_ASK, RequestType.CARD_OFFER, RequestType.ETA_TELL, RequestType.REM_OFFER, RequestType.Q_ASK -> Flow.ASK
+        RequestType.FILE_ASK, RequestType.CARD_OFFER, RequestType.ETA_TELL, RequestType.REM_OFFER, RequestType.REM_DAY, RequestType.REM_AT, RequestType.Q_ASK -> Flow.ASK
     }
 
     /** What becomes of an incoming request of [type] from a person whose level for its capability is [level]. */

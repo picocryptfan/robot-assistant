@@ -31,7 +31,7 @@ import app.heyrobot.ui.classic.ClassicActionCard
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -80,7 +80,7 @@ class TermuxCardTest {
 
     @Test fun runEditAndCancelAnswerTheCard() {
         rule.show(classic = true) { Cards(listOf(pull)) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Gemma: “Gets the latest changes of your notes repository.”").assertExists()
         rule.onNodeWithContentDescription("Command: git -C ~/notes pull --ff-only").assertExists()
         rule.onNodeWithText("Uses the internet").assertExists()
@@ -113,7 +113,7 @@ class TermuxCardTest {
 
     @Test fun classic() {
         rule.show(classic = true) { Cards(listOf(pull, script, done, stopped)) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("termux_card_classic")
     }
 
@@ -136,7 +136,7 @@ class TermuxCardTest {
         rule.onNodeWithText("Utilise Internet").assertExists()
         rule.onNodeWithText("Gemma\u00A0: «\u00A0Gets the latest changes of your notes repository.\u00A0»").assertExists()
         rule.onNodeWithText("Code 0 · 0,8\u00A0s").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("termux_card_fr")
     }
 }

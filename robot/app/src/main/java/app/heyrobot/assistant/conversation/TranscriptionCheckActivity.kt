@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant.conversation
 
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.net.Uri
@@ -11,7 +8,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.os.PersistableBundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -19,6 +15,8 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -83,6 +81,7 @@ import app.heyrobot.core.output.RouteType
 import app.heyrobot.sys.AppLanguage
 import app.heyrobot.sys.Assistant
 import app.heyrobot.sys.AudioDevices
+import app.heyrobot.sys.Clips
 import app.heyrobot.sys.HandsFreeFiles
 import app.heyrobot.ui.common.RIcons
 import app.heyrobot.ui.common.TickRow
@@ -367,13 +366,11 @@ class TranscriptionCheckActivity : ComponentActivity() {
         if (!unlocked()) return
         logResults()
         val text = CheckReport.text(Results.lines.toList(), sentences, BuildConfig.VERSION_NAME)
-        val clip = ClipData.newPlainText(getString(R.string.conv_check_title), text)
         // Your words and other people's: kept out of the clipboard's preview.
-        if (sentences) clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-        getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+        Clips.copy(this, getString(R.string.conv_check_title), text, sensitive = if (sentences) true else null)
     }
 
-    @OptIn(ExperimentalMaterial3Api::class)
+    @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
     @Composable
     private fun Screen() {
         var mode by remember { mutableStateOf(CheckMode.READ) }
@@ -399,16 +396,17 @@ class TranscriptionCheckActivity : ComponentActivity() {
                         }
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.conv_check_reader), style = MaterialTheme.typography.titleSmall)
+                // fix-chip-wrap-143: the choices wrap to a new line at large text instead of crushing the last one.
+                FlowRow {
+                    Text(stringResource(R.string.conv_check_reader), style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.CenterVertically))
                     Spacer(Modifier.width(12.dp))
                     for (r in 1..4) {
                         FilterChip(selected = reader == r, onClick = { reader = r }, label = { Text("$r") }, modifier = Modifier.heightIn(min = 48.dp).padding(end = 6.dp))
                     }
                 }
                 // 0.8: the headset's (or the car's) microphone, while one is connected; its lines are scored apart.
-                if (headset.value != null && mode != CheckMode.CLIP) Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(stringResource(R.string.conv_check_microphone), style = MaterialTheme.typography.titleSmall)
+                if (headset.value != null && mode != CheckMode.CLIP) FlowRow {
+                    Text(stringResource(R.string.conv_check_microphone), style = MaterialTheme.typography.titleSmall, modifier = Modifier.align(Alignment.CenterVertically))
                     Spacer(Modifier.width(12.dp))
                     for (m in CheckMic.entries) {
                         FilterChip(selected = mic.value == m, onClick = { if (!recording.value) mic.value = m },

@@ -97,8 +97,9 @@ sealed class MapsPlan {
 
 /**
  * Settings › Actions › Maps: Automatic (Organic Maps when it's installed, else the phone's default app for map links) or
- * an app you picked, pinned with its signer. A route goes as the app documents one: Organic Maps' om://route (its
- * map/mwm_url.cpp), Google Maps' Maps URL (developers.google.com/maps/documentation/urls/get-started, "directions":
+ * an app you picked, pinned with its signer. A route goes as the app documents one: Organic Maps gets the place as a
+ * geo: link, then you tap Route to and Start, which starts from My Position (its om://route link sets a start point, and
+ * its Start then refuses the route: docs/ops/reports/phone-om-directions-b.md, -c), Google Maps' Maps URL (developers.google.com/maps/documentation/urls/get-started, "directions":
  * api=1, destination, travelmode; no origin, so Google Maps starts from where it finds you). Any other app gets the
  * geo: link of the place. Never a guessed scheme.
  */
@@ -119,16 +120,14 @@ object MapsChoice {
     }
 
     /**
-     * The route from [from] (where Robot found the phone, or null) to the place [to] named [toName]. [fromName]: "Your
-     * position", as Organic Maps shows the start.
+     * The route to the place [to] named [toName], with no start point: no app here takes one Robot sets (Organic Maps'
+     * Start refuses one, Google Maps finds you itself), so where the phone is isn't asked for.
      */
-    fun route(picked: MapsApp?, pin: AppPin?, organic: Boolean, from: Pair<Double, Double>?, fromName: String, to: Pair<Double, Double>, toName: String): MapsPlan {
+    fun route(picked: MapsApp?, pin: AppPin?, organic: Boolean, to: Pair<Double, Double>, toName: String): MapsPlan {
         if (picked != null && pin == AppPin.REPLACED) return MapsPlan.Repick(picked.label)
         val geo = OrganicMapsRoute.geo(to.first, to.second, toName)
         val pkg = if (picked != null && pin == AppPin.OK) picked.pkg else if (organic) ORGANIC_MAPS else null
         val links = when (pkg) {
-            ORGANIC_MAPS -> listOfNotNull(from?.let { MapsLink(OrganicMapsRoute.uri(it.first, it.second, fromName, to.first, to.second, toName), ORGANIC_MAPS) },
-                MapsLink(geo, ORGANIC_MAPS))
             GOOGLE_MAPS -> listOf(MapsLink(googleDirections(to.first, to.second), GOOGLE_MAPS), MapsLink(geo, GOOGLE_MAPS))
             null -> listOf(MapsLink(geo, null))
             else -> listOf(MapsLink(geo, pkg))
@@ -136,13 +135,18 @@ object MapsChoice {
         return MapsPlan.Open(links)
     }
 
-    /** A search for [query] (URI-encoded by the caller as [q]) in your maps app: Organic Maps' own search first, else geo:0,0?q=. */
-    fun search(picked: MapsApp?, pin: AppPin?, organic: Boolean, q: String): MapsPlan {
+    /**
+     * A search for [query] (URI-encoded by the caller as [q]) in your maps app: Organic Maps' own search first, else
+     * geo:0,0?q=. [route] (C-8.3, "navigate to Costco"): Google Maps picked starts its documented navigation intent to the
+     * first match, geo: second; Organic Maps and other apps document no route to a first match, so they keep their search.
+     */
+    fun search(picked: MapsApp?, pin: AppPin?, organic: Boolean, q: String, route: Boolean = false): MapsPlan {
         if (picked != null && pin == AppPin.REPLACED) return MapsPlan.Repick(picked.label)
         val pkg = if (picked != null && pin == AppPin.OK) picked.pkg else null
         val geo = "geo:0,0?q=$q"
         return MapsPlan.Open(when {
             pkg == ORGANIC_MAPS || (pkg == null && organic) -> listOf(MapsLink("om://search?query=$q", ORGANIC_MAPS), MapsLink(geo, ORGANIC_MAPS))
+            pkg == GOOGLE_MAPS && route -> listOf(MapsLink("google.navigation:q=$q&mode=d", GOOGLE_MAPS), MapsLink(geo, GOOGLE_MAPS)) // l10n: not text (an intent address)
             pkg != null -> listOf(MapsLink(geo, pkg))
             else -> listOf(MapsLink(geo, null))
         })
@@ -156,7 +160,7 @@ object MapsChoice {
         "google.navigation:q=${String.format(Locale.US, "%.6f,%.6f", lat, lon)}&mode=d" // l10n: not text (an intent address)
 }
 
-/** Car mode's maps tile: "Back to directions" when directions are known to run, else "Maps". Either brings the app forward. */
+/** Car mode's maps tile: "Back to map" once Robot opened a place or a route in your maps app this drive, else "Maps". Either brings the app forward. */
 object CarDirections {
     enum class Tile { BACK_TO_DIRECTIONS, MAPS }
 

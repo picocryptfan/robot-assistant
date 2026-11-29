@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
+import app.heyrobot.Repo
 import app.heyrobot.core.LookSettings
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,7 +51,7 @@ class LookStoreTest {
     }
 
     @Test fun theFileLivesBesideSettingsJson() {
-        val src = File(System.getProperty("robot.rootDir"), "app/src/main/java/app/heyrobot/sys/LookStore.kt").readText()
+        val src = File(Repo.root, "app/src/main/java/app/heyrobot/sys/LookStore.kt").readText()
         assertTrue(src.contains("File(Paths.dir(ctx), LookSettings.FILE)"))
         assertEquals("look.json", LookSettings.FILE)
     }

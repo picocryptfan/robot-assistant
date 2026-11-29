@@ -68,6 +68,8 @@ class LinkClient(private val ctx: Context) {
     @Volatile private var bound = false
     /** Closed for good: a late call on it answers nothing rather than binding again with nobody left to close it. */
     @Volatile private var closed = false
+    /** r2r-pair-walkthrough F1: no synchronous call to a :link that hasn't answered a oneway ping. */
+    private val gate = ThawGate(android.os.SystemClock::elapsedRealtime)
 
     private val conn = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
@@ -77,6 +79,7 @@ class LinkClient(private val ctx: Context) {
 
         override fun onServiceDisconnected(name: ComponentName?) {
             remote = null
+            gate.reset()
         }
     }
 
@@ -150,6 +153,40 @@ class LinkClient(private val ctx: Context) {
 
     fun cancelCode(id: String): Boolean = flag(LinkIpcProtocol.CANCEL_CODE) { writeId(id) }
 
+    /** r2r-pair-walkthrough: why the code [id] closed unused (PairWalk.EXPIRED or CANCELLED), or null. */
+    fun codeEnd(id: String): String? = call(LinkIpcProtocol.CODE_END, { writeId(id) }) { r -> r.readInt().let { if (it == -1) "" else app.heyrobot.core.link.PairWalk.ENDS.getOrNull(it) } }?.ifEmpty { null }
+
+    /** F4: each pairing's walk on this phone (null: no answer). */
+    fun walks(): Map<String, app.heyrobot.core.link.PairWalk>? = call(LinkIpcProtocol.WALKS, {}) { r ->
+        val n = r.readInt()
+        if (n !in 0..MAX_WALKS) return@call null
+        val out = LinkedHashMap<String, app.heyrobot.core.link.PairWalk>()
+        repeat(n) {
+            val id = id(r) ?: return@call null
+            val role = app.heyrobot.core.link.PairWalk.ROLES.getOrNull(r.readInt()) ?: return@call null
+            val step = app.heyrobot.core.link.PairWalk.step(r.readInt()) ?: return@call null
+            val mine = app.heyrobot.core.link.PairWalk.answer(r.readInt())
+            val theirStep = app.heyrobot.core.link.PairWalk.step(r.readInt())
+            val theirAnswer = app.heyrobot.core.link.PairWalk.answer(r.readInt())
+            out[id] = app.heyrobot.core.link.PairWalk(role, step, mine, theirStep, theirAnswer, r.readLong())
+        }
+        out
+    }
+
+    /** F4, F5: this phone's [step] and compare [answer] on [pairing]'s walk. */
+    fun setWalk(pairing: String, step: String, answer: String?): Boolean = flag(LinkIpcProtocol.SET_WALK) {
+        writeId(pairing); writeInt(app.heyrobot.core.link.PairWalk.stepCode(step)); writeInt(app.heyrobot.core.link.PairWalk.answerCode(answer))
+    }
+
+    /** F7: when (epoch seconds) the other phone's Robot switched each pairing to Anonymous (null: no answer). */
+    fun switched(): Map<String, Long>? = call(LinkIpcProtocol.SWITCHED, {}) { r ->
+        val n = r.readInt()
+        if (n !in 0..MAX_WALKS) return@call null
+        val out = LinkedHashMap<String, Long>()
+        repeat(n) { val id = id(r) ?: return@call null; out[id] = r.readLong().takeIf { it >= 0 } ?: return@call null }
+        out
+    }
+
     fun codeState(id: String): Pair<CodeState, String?>? = call(LinkIpcProtocol.CODE_STATE, { writeId(id) }) { r ->
         val state = CodeState.of(r.readInt()) ?: return@call null
         val pairing = id(r)
@@ -210,7 +247,11 @@ class LinkClient(private val ctx: Context) {
     fun desk(): DeskView? = call(LinkIpcProtocol.DESK, {}) { r -> r.createByteArray()?.let(DeskView::decode) }
 
     /** Your Yes or Decline on card [id]. */
-    fun answer(id: String, choice: DeskChoice): Boolean = flag(LinkIpcProtocol.DESK_ANSWER) { writeId(id); writeInt(choice.code) }
+    fun answer(id: String, choice: DeskChoice): Boolean = answerHow(id, choice) != app.heyrobot.core.link.DeskAnswer.NOT
+    /** polish-r2r-4 P-4.1: how it went (core DeskAnswer); NOT for anything that doesn't read. */
+    fun answerHow(id: String, choice: DeskChoice): Int = call(LinkIpcProtocol.DESK_ANSWER, { writeId(id); writeInt(choice.code) }) { r ->
+        r.readInt().takeIf { it in app.heyrobot.core.link.DeskAnswer.NOT..app.heyrobot.core.link.DeskAnswer.NO_CALENDAR }
+    } ?: app.heyrobot.core.link.DeskAnswer.NOT
 
     /** L10: your typed [text] as the answer to question card [id]. */
     fun reply(id: String, text: String): Boolean =
@@ -284,6 +325,9 @@ class LinkClient(private val ctx: Context) {
     /** Your cancel of plan [id] with [pairing]'s Robot. */
     fun cancelPlan(pairing: String, id: String): Boolean = flag(LinkIpcProtocol.PLAN_CANCEL) { writeId(pairing); writeId(id) }
 
+    /** polish-r2r-4-e: calendar access just given: accepted plans still to come get their events now. */
+    fun backfill(): Boolean = flag(LinkIpcProtocol.BACKFILL) {}
+
     /** Reply line [id] was said: not announced again. */
     fun seen(id: String): Boolean = flag(LinkIpcProtocol.DESK_SEEN) { writeId(id) }
 
@@ -308,12 +352,17 @@ class LinkClient(private val ctx: Context) {
      * One call: the interface token and [write]'s fields, then the reply read by [read] only when it starts with REPLY_OK and
      * nothing is left over after it. Null for anything else (refused, a dead process, a frame that doesn't read).
      */
-    private fun <T> call(code: Int, write: Parcel.() -> Unit, read: (Parcel) -> T?): T? {
+    private fun <T> call(code: Int, write: Parcel.() -> Unit, read: (Parcel) -> T?): T? = call(code, write, read, again = true)
+
+    private fun <T> call(code: Int, write: Parcel.() -> Unit, read: (Parcel) -> T?, again: Boolean): T? {
         if (!connect()) return null
         val b = remote ?: return null
+        // F1: no synchronous call until :link answered a oneway ping (a frozen :link would be killed by one as it thaws).
+        if (!gate.open { answered -> ping(b, answered) }) return null
         val data = Parcel.obtain()
         val reply = Parcel.obtain()
-        return try {
+        var retry = false
+        val result = try {
             data.writeInterfaceToken(LinkIpcProtocol.DESCRIPTOR)
             data.write()
             if (!b.transact(code, data, reply, 0)) return null
@@ -321,15 +370,44 @@ class LinkClient(private val ctx: Context) {
             if (reply.dataAvail() < 4 || reply.readInt() != LinkIpcProtocol.REPLY_OK) return null
             val v = read(reply)
             if (reply.dataAvail() != 0) null else v
+        } catch (_: android.os.RemoteException) {
+            // Dead or frozen: through the gate once more.
+            gate.reset()
+            retry = again
+            null
         } catch (_: Exception) {
             null
         } finally {
             data.recycle()
             reply.recycle()
         }
+        return if (retry) call(code, write, read, again = false) else result
+    }
+
+    /** F1: a oneway ping carrying [answered] as a callback binder; :link calls it back, oneway, once it runs. */
+    private fun ping(b: IBinder, answered: () -> Unit): Boolean {
+        val back = object : android.os.Binder() {
+            override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
+                if (code != LinkIpcProtocol.PONG) return super.onTransact(code, data, reply, flags)
+                answered()
+                return true
+            }
+        }
+        val data = Parcel.obtain()
+        return try {
+            data.writeInterfaceToken(LinkIpcProtocol.DESCRIPTOR)
+            data.writeStrongBinder(back)
+            b.transact(LinkIpcProtocol.PING, data, null, IBinder.FLAG_ONEWAY)
+        } catch (_: Exception) {
+            false
+        } finally {
+            data.recycle()
+        }
     }
 
     companion object {
         const val CONNECT_MS = 10_000L
+        /** WALKS' reply at most (one walk per pairing; pairings are capped well below this). */
+        const val MAX_WALKS = 1_000
     }
 }

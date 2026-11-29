@@ -159,6 +159,8 @@ object SpokenCards {
 }
 
 object SpokenChoice {
+    private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
+
     /** An answer this confident is acted on. */
     const val SURE = 0.8
     /** Tries before a card waits for you ("silence twice leads to held", §4.11). */
@@ -198,7 +200,7 @@ object SpokenChoice {
 
     private fun phrases(vararg p: String): List<List<String>> = p.map { it.split(' ') }
 
-    private fun words(text: String): List<String> = HelperRouter.plain(text).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+    private fun words(text: String): List<String> = HelperRouter.plain(text).split(NOT_WORD).filter { it.isNotEmpty() }
 
     private fun canon(w: String): String = SYNONYMS[w] ?: w
 

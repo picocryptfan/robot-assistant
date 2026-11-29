@@ -157,17 +157,34 @@ object NewsSecret {
         val head = if (q < 0) url else url.substring(0, q)
         val start = head.indexOf("://").let { if (it < 0) 0 else head.indexOf('/', it + 3).let { s -> if (s < 0) head.length else s } }
         val path = head.substring(start).split('/').filter(::random).flatMap { listOf(it, it.substringBeforeLast('.')) }
-        val query = if (q < 0) emptyList() else url.substring(q + 1).substringBefore('#').split('&').mapNotNull { p ->
+        return (path + queryValues(url)).filter { it.length >= 6 }.distinct()
+    }
+
+    /** The secret query values [url] carries (token=, key=, …). */
+    private fun queryValues(url: String): List<String> {
+        val q = url.indexOf('?')
+        return if (q < 0) emptyList() else url.substring(q + 1).substringBefore('#').split('&').mapNotNull { p ->
             val eq = p.indexOf('=')
             if (eq > 0 && eq < p.length - 1 && secretName(p.substring(0, eq))) p.substring(eq + 1) else null
         }
-        return (path + query).filter { it.length >= 6 }.distinct()
     }
 
-    /** finding 6: [feed] read from [address] without the items whose link carries a secret or the address's own (kept and opened otherwise). */
+    /**
+     * finding 6: [feed] read from [address] without the items whose link holds the address's own secret values, or is on the
+     * feed's own server with a secret query value (kept and opened otherwise). m25u-3: another site's link that only looks
+     * random (a long slug, a hex id) or has a key of its own is a headline, not the feed's secret. check-fix-cr-14-g C: the
+     * server is told apart by its host ([readerHost]), whatever the link's scheme, port, case or a leading www.
+     */
     fun cleaned(feed: ParsedFeed, address: String): ParsedFeed {
         if (!carries(address)) return feed
         val own = values(address)
-        return feed.copy(items = feed.items.filterNot { i -> carries(i.link) || own.any { i.link.contains(it) } })
+        val server = readerHost(address)
+        return feed.copy(items = feed.items.filterNot { i ->
+            own.any { i.link.contains(it) } || (server != null && readerHost(i.link) == server && queryValues(i.link).isNotEmpty())
+        })
     }
+
+    /** [url]'s host in lower case without a leading "www.": the reader's server, whatever the scheme or port. */
+    private fun readerHost(url: String): String? =
+        WebUrl.parse(url)?.host?.lowercase(Locale.ROOT)?.removePrefix("www.") // l10n: not text (a host prefix)
 }

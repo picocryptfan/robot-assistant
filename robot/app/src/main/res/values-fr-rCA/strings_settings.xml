@@ -109,7 +109,7 @@
     <string name="settings_setup_mic_todo">Nécessaire pour les mots d’éveil et les questions à voix haute</string>
     <string name="settings_setup_mic_allow">Autoriser le micro</string>
     <string name="settings_setup_notifications">Notifications</string>
-    <string name="settings_setup_notifications_todo">Nécessaires pour le rappel après un redémarrage</string>
+    <string name="settings_setup_notifications_todo">Nécessaires pour tes rappels, les demandes des Robots jumelés, les avis de mise à jour et le rappel après un redémarrage</string>
     <string name="settings_setup_notifications_allow">Autoriser les notifications</string>
     <string name="settings_setup_adb_detail">Faire en sorte que Robot reste l’assistant après un redémarrage</string>
     <string name="settings_setup_footer_restart">Après un redémarrage&#160;: Android 17 ne garde un assistant qui ne fait pas partie du système que si une reconnaissance vocale par défaut est choisie, et il n’en choisit jamais une d’une appli comme Robot par lui-même. GrapheneOS n’a pas d’écran pour en choisir une. Donc, après un redémarrage, Android peut désactiver Robot comme assistant sans rien dire. Robot vérifie 3 minutes après chaque redémarrage. S’il a été désactivé, tu reçois une notification&#160;: touche-la, choisis «&#160;Application d’assistant numérique&#160;» et choisis Robot de nouveau. Pour qu’il reste, utilise le correctif à faire une seule fois dans %1$s.</string>

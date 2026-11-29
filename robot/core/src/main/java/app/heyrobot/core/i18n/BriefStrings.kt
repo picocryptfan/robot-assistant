@@ -16,6 +16,18 @@ object BriefStrings : Strings("brief", area = "routines") {
     val oclock = s("oclock", "{h} o'clock", "{h} h")
     val phoneOpens = s("phone_opens", "Your phone opens at {time}.", "Ton téléphone s'ouvre à {time}.")
     val timeAndDate = s("time_and_date", "It's {time}, {date}.", "Il est {time}, {date}.")
+    /** feat-home-time: "what time is it at home", away from home (its own date: a date line may lie between). */
+    val homeTime = s("home_time", "At home it's {time}, {date}.", "À la maison, il est {time}, {date}.")
+    /** feat-home-time: the same, with the phone on home time. */
+    // review M3: home may be 12 hours away, so its time says which half of the day (French says 20 h).
+    val homeAm = s("home_am", "{time} a.m.", "{time}")
+    val homePm = s("home_pm", "{time} p.m.", "{time}")
+    val homeTimeSame = s("home_time_same", "Your phone is on home time. It's {time}.", "Ton téléphone est à l'heure de la maison. Il est {time}.")
+    // review MF1: home is only the first zone Robot saw, so the answer names it and says where to set yours.
+    val homeTimeGuess = s("home_time_guess", "In {city} it's {time}, {date}. I guessed {city} is home. You can set your home in Settings, under Display.",
+        "À {city}, il est {time}, {date}. J'ai supposé que ta maison est à {city}. Tu peux la choisir dans Réglages, sous Affichage.")
+    val homeTimeSameGuess = s("home_time_same_guess", "Your phone is on {city} time. It's {time}. I guessed {city} is home. You can set your home in Settings, under Display.",
+        "Ton téléphone est à l'heure de {city}. Il est {time}. J'ai supposé que ta maison est à {city}. Tu peux la choisir dans Réglages, sous Affichage.")
     val goodDay = s("good_day", "Have a good day.", "Bonne journée.")
     val goodEveningEnd = s("good_evening_end", "Have a good evening.", "Bonne soirée.")
     val unlockToHear = s("unlock_to_hear", "Unlock to hear your day.", "Déverrouille pour entendre ta journée.")

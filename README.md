@@ -76,6 +76,23 @@ Coming from 0.9? Robot 1.0 installs beside it under a new app ID, and you move y
 
 ## Features
 
+New in 2.0:
+
+- Car mode gives way to your maps app's spoken turns and says the cut sentence again; "stop", a tap, a volume key or the
+  headset button ends an answer for good, with no "Want more?" and no open microphone. It doesn't run voice commands
+  over a call, and a call by name asks which one when two people share it.
+- Reminders ring, with a sound and a vibration, and keep their repeat ("every Monday at 9"). Robot says "I'll remind you"
+  only when an alert is set, and says plainly that it can't tell when you get somewhere.
+- Your calendar leaves out declined invitations, includes private events and reads the week in order. A reminder no
+  longer blocks your day for a friend's "are you free".
+- Robot to Robot: a pairing is linked on both phones, a request reaches a phone that was asleep, a shared reminder rings
+  on time, both phones keep one mode, only your busy times are shared, and everyday English and French asks go through.
+- Timers: Robot keeps and rings your timers itself unless you turn that off; ask "what timers do I have".
+- Car mode picks up where you left off in the same car, shows your next turn while your maps app navigates, and can put two
+  apps on its fourth button. A repeating event Robot added can be deleted whole, and "remove milk" deletes a list item,
+  with Undo. Read it to me works again, and during a Phone lock Step by step and questions about your screenshots stay
+  closed. A reply card says who it goes to when Robot isn't sure.
+
 New in 1.4:
 
 - Ready answers: when someone in People asks what time you land, Robot offers a draft from your calendar. You press Send.
@@ -104,8 +121,9 @@ New in 1.4:
   encrypted on the phone and goes only over https with a valid certificate, except to a server on the phone itself,
   which the setting marks "Not encrypted (on this phone)". "Read me the news" says the headlines once the phone is
   unlocked.
-- It sets timers and alarms, and says how much time is left on a timer it set (it can't see timers set in your clock
-  app, and Android lets no app cancel a running one). It drafts texts and emails: it writes the text, you press Send.
+- It sets timers and alarms. It keeps your timers itself (Settings › Routines › Robot keeps your timers), so you can name
+  one, ask how long is left or cancel it by voice; turned off, they go to your clock app, where Robot can't see them and
+  Android lets no app cancel a running one. It drafts texts and emails: it writes the text, you press Send.
   It also handles notes,
   your calendar and contacts, directions in your maps app, the weather (Open-Meteo), the nearest place of a kind
   (OpenStreetMap), your phone's storage, battery and memory, and freeing space. Robot asks first when an action
@@ -151,7 +169,8 @@ New in 1.4:
   only you have, to a place you pick. Robot never uploads it.
 - Routines and a morning brief. Headset mode, where your headset's button opens Robot.
 - Car mode gives you a screen of big buttons with your map, your messages or the song playing beside it, in Android's
-  split screen. The song's title, artist and art are read from the phone and only shown: never saved or sent. Talk and
+  split screen. The song's title, artist and art are read from the phone and only shown: never saved or sent. With Directions chosen, the next turn (arrow, distance and street) is read
+  from your maps app's navigation notification while it navigates, and only shown too. Talk and
   "hey robot" answer in a panel on the car screen without covering the map. While Car mode isn't trusted on a locked
   phone, Robot reads out no one's name or message: such a card says it needs a tap on the car screen.
 - Robot to Robot lets your Robot talk to a friend's: ask when they're free, plan something, share a list or a folder,
@@ -160,8 +179,9 @@ New in 1.4:
 - Web search uses the service you choose: your own SearXNG, Wikipedia, Brave, Kagi, Mojeek, DuckDuckGo's Instant
   Answers or a public SearXNG. It is off until you set it up, and answers name their sources. With nothing to set up, you can
   search in your browser with Startpage, DuckDuckGo, Google and five others, each listed with its privacy level.
-- Termux runs your own scripts and short commands. You approve each command on a card first, and it is off until you
-  set it up.
+- Termux runs your own scripts and short commands. You approve each command on a card first, unless you switch on
+  read-only commands without a card, and those still ask first for shared storage, wildcards and links. It is off until
+  you set it up.
 - Helpers take a question to a paid AI service with your own API key, to another AI's app on your phone (you press
   Send there), or to a model on your own computer. None is set up until you add one, and they do that only when you
   ask or allow it.

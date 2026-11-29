@@ -14,7 +14,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -70,7 +70,7 @@ class LockedTurnsDividerTest {
         assertTrue(label.bottom <= stranger.top)
         assertTrue(unlock.bottom <= end.top)
         assertTrue(end.bottom <= yours.top)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun aConversationWithNoneHasNoDivider() {

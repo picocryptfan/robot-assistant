@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
+import app.heyrobot.Repo
 import app.heyrobot.core.feedback.ReportFile
 import app.heyrobot.core.feedback.ReportShot
 import java.io.File
@@ -52,13 +53,13 @@ class ReportOutTest {
     }
 
     @Test fun theSweepRunsAtAlarmBootAndEitherProcess() {
-        val src = File("src/main/java/app/heyrobot/sys/ReportOut.kt").readText()
+        val src = File(Repo.root, "app/src/main/java/app/heyrobot/sys/ReportOut.kt").readText()
         val expiry = src.substringAfter("class ReportExpiry").substringBefore("class ReportPicked")
         assertTrue(expiry, expiry.contains("ReportOut.sweep(") && expiry.contains("ReportOut.schedule("))
         val start = src.substringAfter("fun start(").substringBefore("\n    }")
         assertTrue(start, start.contains(":voice") && start.contains("schedule("))
         assertTrue(src.contains("setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP"))
-        val boot = File("src/main/java/app/heyrobot/boot/BootReceivers.kt").readText().substringAfter("class BootReceiver").substringBefore("\n}")
+        val boot = File(Repo.root, "app/src/main/java/app/heyrobot/boot/BootReceivers.kt").readText().substringAfter("class BootReceiver").substringBefore("\n}")
         assertTrue(boot, boot.contains("ReportOut.start("))
     }
 

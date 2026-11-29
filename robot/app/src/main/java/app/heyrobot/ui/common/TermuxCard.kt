@@ -1,11 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.common
 
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Context
-import android.os.PersistableBundle
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -62,6 +58,7 @@ import app.heyrobot.core.termux.CommandAnalyzer
 import app.heyrobot.core.termux.TERMUX_LIMITS
 import app.heyrobot.core.termux.limitLabel
 import app.heyrobot.core.termux.whereText
+import app.heyrobot.sys.Clips
 import app.heyrobot.ui.theme.RobotTokens
 import app.heyrobot.ui.theme.str
 
@@ -297,8 +294,6 @@ private fun Chips(chips: List<Phrase>, red: Phrase?) {
 /** Copy, marked sensitive so the keyboard's clipboard preview and the system's copy notice don't show it. */
 private fun copySensitive(ctx: Context, label: String, text: String) {
     try {
-        val clip = ClipData.newPlainText(label, text)
-        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-        ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+        Clips.copy(ctx, label, text, sensitive = true)
     } catch (_: Exception) {}
 }

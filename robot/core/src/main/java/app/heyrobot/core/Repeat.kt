@@ -5,7 +5,6 @@ import app.heyrobot.core.i18n.InfoStrings
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.i18n.ToolStrings
-import java.text.Normalizer
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
@@ -26,7 +25,8 @@ import java.util.Locale
  * words ([RepeatWords]) it may leave the day out ("every 2 weeks"); [resolve] takes it from the first date.
  */
 data class Repeat(val freq: Freq, val interval: Int = 1, val days: Set<DayOfWeek> = emptySet(), val monthDay: Int? = null,
-    val nth: Int? = null, val month: Int? = null) {
+    val nth: Int? = null, val month: Int? = null, val until: LocalDate? = null, val untilZone: java.time.ZoneId? = null) {
+    // polish-rem-4 (R-4.2): [until] is its last day; [untilZone] that of a timed series (its RRULE's UNTIL the end of that day in UTC), null for an all-day one.
     enum class Freq { DAILY, WEEKLY, MONTHLY, YEARLY }
 
     /** The day it leaves out, from [anchor] (the first date it may fall on). */
@@ -60,7 +60,7 @@ data class Repeat(val freq: Freq, val interval: Int = 1, val days: Set<DayOfWeek
                 Freq.MONTHLY -> ChronoUnit.MONTHS.between(YearMonth.from(first), YearMonth.from(d)) % interval == 0L
                 Freq.YEARLY -> (d.year - first.year) % interval == 0
             }
-        }
+        }.takeWhile { until == null || !it.isAfter(until) }
 
     /** The RRULE the provider stores (RFC 5545), weeks starting on Monday. */
     fun rrule(): String = buildString {
@@ -73,10 +73,13 @@ data class Repeat(val freq: Freq, val interval: Int = 1, val days: Set<DayOfWeek
             Freq.YEARLY -> append(";BYMONTH=").append(month).append(";BYMONTHDAY=").append(monthDay) // l10n: not text (RFC 5545)
             Freq.DAILY -> Unit
         }
+        until?.let { d -> append(";UNTIL=").append(untilZone?.let { z -> d.plusDays(1).atStartOfDay(z).minusSeconds(1).withZoneSameInstant(java.time.ZoneOffset.UTC).format(UNTIL_UTC) } ?: d.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE)) } // l10n: not text (RFC 5545)
     }
 
     /** "Every 2 weeks on Friday" / « Toutes les 2 semaines le vendredi ». */
-    fun text(): Phrase = when (freq) {
+    fun text(): Phrase = until?.let { ToolStrings.repeatUntil("repeat" to pattern(), "last" to EventText.dayText(it, it.year)) } ?: pattern()
+
+    private fun pattern(): Phrase = when (freq) {
         Freq.DAILY -> ToolStrings.repeatDaily()
         Freq.WEEKLY -> when {
             days == WEEKDAYS -> ToolStrings.repeatWeekdays()
@@ -98,6 +101,28 @@ data class Repeat(val freq: Freq, val interval: Int = 1, val days: Set<DayOfWeek
             -1 to ToolStrings.nthLast)
 
         private fun code(d: DayOfWeek): String = d.name.take(2)
+        private val UNTIL_UTC = java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'") // l10n: not text (RFC 5545)
+
+        /**
+         * feat-calendar-series-delete: the repeat whose [rrule] is [rule] exactly, or null: only a rule Robot writes reads
+         * back, so one with an end, a count or anything else another app wrote isn't put in words.
+         */
+        fun parse(rule: String?, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): Repeat? {
+            if (rule.isNullOrBlank()) return null
+            val parts = rule.split(';').associate { it.substringBefore('=') to it.substringAfter('=', "") }
+            val freq = Freq.entries.firstOrNull { it.name == parts["FREQ"] } ?: return null // l10n: not text (RFC 5545)
+            val interval = parts["INTERVAL"]?.let { it.toIntOrNull() ?: return null } ?: 1 // l10n: not text (RFC 5545)
+            val byDay = parts["BYDAY"].orEmpty().split(',').filter { it.isNotEmpty() } // l10n: not text (RFC 5545)
+            val nth = if (freq == Freq.MONTHLY && byDay.size == 1) byDay[0].dropLast(2).toIntOrNull() else null
+            val days = byDay.map { d -> DayOfWeek.entries.firstOrNull { code(it) == d.takeLast(2) } ?: return null }.toSet()
+            // polish-rem-4 (R-4.2): an end as Robot writes it, a timed series' end of its last day in UTC (read in [zone]) or an all-day one's date.
+            val u = parts["UNTIL"] // l10n: not text (RFC 5545)
+            val until = if (u == null) null else (if (u.length == 8) runCatching { LocalDate.parse(u, java.time.format.DateTimeFormatter.BASIC_ISO_DATE) }
+                else runCatching { java.time.LocalDateTime.parse(u, UNTIL_UTC).atOffset(java.time.ZoneOffset.UTC).atZoneSameInstant(zone).toLocalDate() }).getOrNull() ?: return null
+            val r = Repeat(freq, interval, days, parts["BYMONTHDAY"]?.toIntOrNull(), nth, parts["BYMONTH"]?.toIntOrNull(), until, // l10n: not text (RFC 5545)
+                if (u != null && u.length != 8) zone else null)
+            return r.takeIf { runCatching { it.rrule() == rule && it.text().en().isNotEmpty() }.getOrDefault(false) }
+        }
         private fun dayName(d: DayOfWeek): Phrase = NAMES[d.value - 1]()
         private fun monthDayText(day: Int): Phrase = if (day == 1) InfoStrings.firstOfMonth() else Phrase.plain(day.toString())
 
@@ -118,17 +143,25 @@ data class Repeat(val freq: Freq, val interval: Int = 1, val days: Set<DayOfWeek
 }
 
 /** A repeating add_event read: its first occurrence ([span], with its end) and how it repeats. */
-data class Repeating(val span: WhenSpan, val repeat: Repeat)
+/** fix-calendar-start-143: [moved], a start said by its date that isn't one of the repeat's days (the card says so). */
+data class Repeating(val span: WhenSpan, val repeat: Repeat, val moved: Phrase? = null)
 
 /** fix-calendar-repeat-c: what ToolExecutor.prepareEvent writes for an add_event: its first span and its repeat (null: once). */
-data class EventTimes(val span: WhenSpan, val repeat: Repeat?)
+data class EventTimes(val span: WhenSpan, val repeat: Repeat?, val moved: Phrase? = null)
 
 object RepeatWords {
     /** What [read] found: no repeat words, a repeat ([said] the words, [rest] the text without them), or one it can't write. */
     sealed class Found {
         data object None : Found()
         data object Unsupported : Found()
-        data class Ok(val repeat: Repeat, val said: String, val rest: String) : Found()
+        data class Ok(val repeat: Repeat, val said: String, val rest: String, val end: End? = null) : Found()
+    }
+
+    /** polish-rem-4 (R-4.2): how a series ends: for [n] [unit]s from its first day, after [n] times, or on a date. */
+    sealed class End {
+        data class For(val n: Long, val unit: ChronoUnit) : End()
+        data class Times(val n: Int) : End()
+        data class On(val month: Int, val day: Int, val year: Int?) : End()
     }
 
     private val DAY_WORDS = mapOf(
@@ -153,12 +186,15 @@ object RepeatWords {
         "last" to -1, "dernier" to -1, "derniere" to -1)
 
     private val D = "(${DAY_WORDS.keys.sortedByDescending { it.length }.joinToString("|")})s?"
-    private val DS = "($D(?:(?: and| et|) $D)*)" // l10n: not text (a pattern)
+    // fix-cr-14-rem-4-b: the day's word may be said again between days ("and on Thursday", « et le jeudi », "on Wednesday").
+    private val DS = "($D(?:(?: and| et)?(?: on| les?)? $D)*)" // l10n: not text (a pattern)
     private val M = "(${MONTH_WORDS.keys.sortedByDescending { it.length }.joinToString("|")})"
     private val N = "(\\d{1,2}|${NUMBERS.keys.sortedByDescending { it.length }.joinToString("|")})"
     private val NTH = "(${NTHS.keys.sortedByDescending { it.length }.joinToString("|")})"
     private const val DN = "(\\d{1,2}(?:st|nd|rd|th|er|e)?|premier)"
     private const val EVERY = "(?:every|each|chaque|tous les|toutes les)"
+    private val EVERY_WEEKS = "(?:every|each|chaque|toutes les|aux|a toutes les) $N (?:weeks?|semaines?)" // l10n: not text (a pattern)
+    private const val FORTNIGHT = "(?:biweekly|bi weekly|fortnightly)"
 
     private fun day(w: String): DayOfWeek = DAY_WORDS.getValue(w.removeSuffix("s").let { if (it in DAY_WORDS) it else w })
     private fun days(s: String): Set<DayOfWeek> = Regex(D).findAll(s).map { day(it.groupValues[1]) }.toSet()
@@ -182,17 +218,21 @@ object RepeatWords {
             Repeat(Repeat.Freq.MONTHLY, days = setOf(day(g[2])), nth = NTHS.getValue(g[1])) },
         Rule("(?:every|each) (?:other|second|2nd) $DS|un $D sur deux|(?:tous les|toutes les) deux $D") { g ->
             weekly(2, if (g[1].isNotEmpty()) days(g[1]) else setOf(day(g.drop(4).first { it.isNotEmpty() }))) },
-        Rule("(?:every|each|chaque|toutes les|aux|a toutes les) $N (?:weeks?|semaines?)(?: (?:on|le) (?:a |the )?$D)?") { g ->
-            weekly(num(g[1]), if (g[2].isEmpty()) emptySet() else setOf(day(g[2]))) },
-        Rule("(?:biweekly|bi weekly|fortnightly)(?: on (?:a |the )?$D)?") { g -> weekly(2, if (g[1].isEmpty()) emptySet() else setOf(day(g[1]))) },
-        Rule("(?:on |le )?$D (?:every|toutes les|aux) $N (?:weeks|semaines)") { g -> weekly(num(g[2]), setOf(day(g[1]))) },
+        // fix-cr-14-rem-4-b: "every 2 weeks on Thursday" before the days-first rule, which would read "starting Monday, every 2 weeks" as Mondays.
+        Rule("$EVERY_WEEKS (?:on|le|les) (?:a |the )?$DS") { g -> weekly(num(g[1]), days(g[2])) },
+        // m16-1: the days said first ("Monday and Thursday every 2 weeks") before "every 2 weeks" alone takes the rule; each reads a day set.
+        Rule("(?:on |le |les )?$DS (?:every|toutes les|aux) $N (?:weeks|semaines)") { g -> weekly(num(g[4]), days(g[1])) },
+        Rule(EVERY_WEEKS) { g -> weekly(num(g[1])) },
+        // fix-cr-14-rem-4-b: the days said first here too ("Tuesday and Thursday fortnightly").
+        Rule("(?:on |le |les )?$DS $FORTNIGHT|$FORTNIGHT(?: on (?:a |the )?$DS)?") { g ->
+            weekly(2, g[1].ifEmpty { g[4] }.let { if (it.isEmpty()) emptySet() else days(it) }) },
         Rule("(?:every|each) week ?days?|(?:on )?weekdays|(?:tous les|chaque) jours? (?:de|en) semaine|en semaine|(?:(?:chaque|tous les) jours? |(?:chaque semaine|toutes les semaines) )du lundis? au vendredis?|du lundi au vendredi (?:chaque semaine|toutes les semaines)|(?:chaque|tous les) lundis? au vendredis?|(?:every|each) (?:day |week )?(?:from )?monday (?:to|through|thru) friday|(?:from )?monday (?:to|through|thru) friday (?:every|each) week") {
             weekly(1, Repeat.WEEKDAYS) },
         Rule("every ?day|each day|daily|tous les jours|chaque jour|quotidiennement") { Repeat(Repeat.Freq.DAILY) }, // l10n: not text (a pattern)
         Rule("$EVERY $DS") { g -> weekly(1, days(g[1])) },
         Rule("(?:weekly|every week|each week|chaque semaine|toutes les semaines) (?:on |le )?(?:a |the )?$DS") { g -> weekly(1, days(g[1])) },
         // "on Fridays" and "on Mondays and Wednesdays", never "on Friday" or "on Weds" (one Wednesday).
-        Rule("on $DS") { g -> if (Regex("[a-z]+").findAll(g[1]).all { it.value in setOf("and", "et") || it.value.endsWith("days") }) weekly(1, days(g[1])) else null }, // l10n: not text (words read)
+        Rule("on $DS") { g -> if (Regex("[a-z]+").findAll(g[1]).all { it.value in setOf("and", "et", "on") || it.value.endsWith("days") }) weekly(1, days(g[1])) else null }, // l10n: not text (words read)
         Rule("(?:every|each) month on (?:the )?$DN|(?:monthly|chaque mois|tous les mois) (?:on )?(?:the |le )?$DN") { g ->
             monthly(dayNum(g.drop(1).first { it.isNotEmpty() })) },
         Rule("(?:on )?the $DN (?:of )?(?:every|each) month|le $DN (?:de chaque|de tous les|chaque) mois") { g ->
@@ -217,9 +257,41 @@ object RepeatWords {
         "|\\b(?:for|pendant|durant)(?: the next| the following| les)? (?:\\d{1,3}|$N|a|an|un|une) (?:weeks?|months?|years?|days?|times|occurrences?|semaines?|mois|ans|annees?|jours?|fois)\\b" + // l10n: not text (a pattern)
         "|\\b(?:\\d{1,3}|$N) (?:times|fois)\\b(?! (?:a|per|par)\\b)") // l10n: not text (a pattern)
 
+    // polish-rem-4 (R-4.2): the ends Robot writes: "for 10 days", « pendant 2 semaines », "10 times", « 10 fois », "until December 22", « jusqu'au 22 décembre ».
+    private val END_N = mapOf("a" to 1, "an" to 1, "one" to 1, "un" to 1, "une" to 1, "two" to 2, "deux" to 2, "three" to 3, "trois" to 3, "four" to 4, // l10n: not text (words Robot hears)
+        "quatre" to 4, "five" to 5, "cinq" to 5, "six" to 6, "seven" to 7, "sept" to 7, "eight" to 8, "huit" to 8, "nine" to 9, "neuf" to 9, "ten" to 10, // l10n: not text (words Robot hears)
+        "dix" to 10, "eleven" to 11, "onze" to 11, "twelve" to 12, "douze" to 12, "fifteen" to 15, "quinze" to 15, "twenty" to 20, "vingt" to 20, "thirty" to 30, "trente" to 30) // l10n: not text (words Robot hears)
+    private val END_NUM = "(\\d{1,3}|${END_N.keys.sortedByDescending { it.length }.joinToString("|")})" // l10n: not text (a pattern)
+    private val END_FOR = "\\b(?:for|pendant|durant)(?: the next| the following| les)? $END_NUM (days?|weeks?|months?|years?|jours?|semaines?|mois|ans|annees?)\\b" // l10n: not text (a pattern)
+    private val END_TIMES = "\\b(?:for )?$END_NUM (?:times|fois|occurrences?)\\b(?! (?:a|per|par)\\b)" // l10n: not text (a pattern)
+    private val END_ON = "\\b(?:until|till|til|through|thru|ending(?: on)?|jusqu(?:['\\u2019] ?| )(?:au|a)(?: le)?) (?:the )?" + // l10n: not text (a pattern)
+        "(?:$M (\\d{1,2})(?:st|nd|rd|th)?|(\\d{1,2}|premier)(?:st|nd|rd|th|er|e)? (?:of )?$M)(?: (\\d{4}))?\\b" // l10n: not text (a pattern)
+    private val END = Regex("$END_FOR|$END_TIMES|$END_ON") // l10n: not text (a pattern)
+    private val END_ALL = Regex("^(?:$END_FOR|$END_TIMES|$END_ON)$") // l10n: not text (a pattern)
+
+    private fun endOf(m: MatchResult): End? {
+        val g = m.groupValues
+        fun n(w: String) = (w.toIntOrNull() ?: END_N[w])?.takeIf { it in 1..999 }
+        return when {
+            g[1].isNotEmpty() -> n(g[1])?.let { End.For(it.toLong(), when (g[2].first()) { 'd', 'j' -> ChronoUnit.DAYS; 'w', 's' -> ChronoUnit.WEEKS; 'm' -> ChronoUnit.MONTHS; else -> ChronoUnit.YEARS }) }
+            g[3].isNotEmpty() -> n(g[3])?.let { End.Times(it) }
+            else -> End.On(MONTH_WORDS.getValue(g[4].ifEmpty { g[7] }), dayNum(g[5].ifEmpty { g[6] }), g[8].toIntOrNull())
+        }
+    }
+
+    /** polish-rem-4 (R-4.2): [text] is an end Robot writes and nothing else (", 10 times", "until December 22"). */
+    fun endsAll(text: String): Boolean = normalize(text).let { t -> END_ALL.matches(t) && END.find(t)?.let(::endOf) != null }
+
+    /** polish-rem-4 (R-4.2): [w] split before an end said last ("… à 9 h, 10 fois": "… à 9 h" and "10 fois"), or null. */
+    private fun endLast(w: String): Pair<String, String>? {
+        val ws = w.trim().split(Spaces.RUN)
+        return (1 until ws.size).firstOrNull { endsAll(ws.drop(it).joinToString(" ")) }
+            ?.let { k -> ws.take(k).joinToString(" ").trimEnd(',', ' ') to ws.drop(k).joinToString(" ") }
+    }
+
     /** [text] lower case, without accents or most punctuation (times keep their ':' and '.'). */
-    fun normalize(text: String): String = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
-        .replace(Regex("[,;!?«»\"“”()]"), " ").replace(Regex("\\s+"), " ").trim()
+    fun normalize(text: String): String = Fold.marks(text.lowercase(Locale.ROOT))
+        .replace(Regex("[,;!?«»\"“”()]"), " ").replace(Spaces.RUN, " ").trim()
 
     /** The repeat [text] asks for, if any. A rule that reads an impossible day (the 32nd) counts as one it can't write. */
     fun read(text: String): Found {
@@ -229,16 +301,36 @@ object RepeatWords {
             val r = try { rule.make(m.groupValues) } catch (_: NoSuchElementException) { null } ?: continue
             if (!valid(r)) return Found.Unsupported
             // fix-calendar-fr-daily-142: « à 9 h à partir du 18 novembre » keeps its « le », else "9 h 18" reads as 9:18.
-            val rest = (t.removeRange(m.range)).replace(Regex("\\ba partir du (?=\\d)"), "starting le ").replace(Regex("\\ba partir d(?:u|e|')"), "from").replace(Regex("\\s+"), " ").trim()
+            // fix-calendar-fr-start: « à partir d'aujourd'hui » read "fromaujourd'hui"; « dès », « à compter de » start one too.
+            val rest = (t.removeRange(m.range)).replace(Regex("\\b(?:a partir du|a compter du|commencant le|des le) (?=\\d|(?:$FR_DAYS)\\b)"), "starting le ")
+                .replace(Regex("\\b(?:a partir|a compter) (?:du\\b|de\\b|d['’])|\\bdes (?=aujourd|demain|apres demain|$D\\b)"), "from ").replace(Spaces.RUN, " ").trim()
             // fix-calendar-repeat-c: an end Robot doesn't write yet gets its line, never an endless series or the date hint.
-            if (ENDS.containsMatchIn(rest)) return Found.Unsupported
-            return Found.Ok(r, m.value, rest)
+            // polish-rem-4 (R-4.2): an end it reads goes with the repeat; any other still gets the line.
+            val e = END.find(rest)
+            val ending = e?.let(::endOf)
+            val left = if (e == null || ending == null) rest else rest.removeRange(e.range).replace(Spaces.RUN, " ").trim()
+            if (ENDS.containsMatchIn(left)) return Found.Unsupported
+            return Found.Ok(r, m.value, left, ending)
         }
         return if (ASKS.containsMatchIn(t)) Found.Unsupported else Found.None
     }
 
+    /**
+     * polish-rem-4 (R-4.1): the repeat [text] says, whole and nothing else ("every other Monday", « un lundi sur deux »,
+     * "monthly on the 1st"), as [read] would read it; null when the words say more or something else.
+     */
+    fun whole(text: String): Repeat? {
+        val t = normalize(text)
+        for (rule in RULES) {
+            val m = rule.re.matchEntire(t) ?: continue
+            val r = try { rule.make(m.groupValues) } catch (_: NoSuchElementException) { null } ?: continue
+            return r.takeIf { valid(it) }
+        }
+        return null
+    }
+
     /** Words that may be left over beside a repeat ("every Friday starting …", « à partir du … »). */
-    private val FILLER = setOf("on", "at", "the", "from", "starting", "le", "a", "de", "du", "des") // l10n: not text (words read)
+    private val FILLER = setOf("on", "at", "the", "from", "starting", "le", "a", "de", "du", "des", "then", "after", "that", "puis", "ensuite", "apres", "ca", "cela") // l10n: not text (words read)
 
     /**
      * fix-calendar-repeat-b: "starting the 20th", « à partir du 20 » (read as "starting 20"): a day of the month that starts the
@@ -248,15 +340,69 @@ object RepeatWords {
     private val START_DAY = Regex("\\b(?:starting|beginning)(?: on| from)?(?: the| le)? (\\d{1,2})(?:st|nd|rd|th|er|e)?\\b(?!\\s?(?:[:.h]|am\\b|pm\\b|a\\.m|p\\.m|o.?clock)| (?:of |de )?$M\\b)") // l10n: not text (a pattern)
     private val START = Regex("\\b(?:starting|beginning)(?: on| from)?\\b") // l10n: not text (a pattern)
 
-    /** The next day [day] of a month on or after [today], or null (none in a year: the 31st is in most). */
-    private fun nextMonthDay(day: Int, today: LocalDate): LocalDate? = (0L..12L).asSequence().map { today.withDayOfMonth(1).plusMonths(it) }
-        .filter { day <= it.lengthOfMonth() }.map { it.withDayOfMonth(day) }.firstOrNull { !it.isBefore(today) }
+    /** fix-calendar-start-143: a day of the month in words after "starting" ("the thirteenth", « le treize »), as its number. */
+    private val DAY_NUMBERS: Map<String, Int> = buildMap {
+        val units = listOf("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth") // l10n: not text (words read)
+        units.forEachIndexed { i, w -> put(w, i + 1); put("twenty-$w", 21 + i); put("twenty $w", 21 + i) }
+        listOf("tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth", "eighteenth", "nineteenth") // l10n: not text (words read)
+            .forEachIndexed { i, w -> put(w, 10 + i) }
+        put("twentieth", 20); put("thirtieth", 30); put("thirty-first", 31); put("thirty first", 31) // l10n: not text (words read)
+        val fr = listOf("premier", "deux", "trois", "quatre", "cinq", "six", "sept", "huit", "neuf", "dix", "onze", "douze", "treize", // l10n: not text (words read)
+            "quatorze", "quinze", "seize", "dix-sept", "dix-huit", "dix-neuf", "vingt", "vingt et un", "vingt-deux", "vingt-trois", "vingt-quatre",
+            "vingt-cinq", "vingt-six", "vingt-sept", "vingt-huit", "vingt-neuf", "trente", "trente et un")
+        fr.forEachIndexed { i, w -> put(w, i + 1); put(w.replace('-', ' '), i + 1) }
+    }
+    private val FR_DAYS = DAY_NUMBERS.keys.filter { !it.endsWith("st") && !it.endsWith("th") && !it.endsWith("nd") && !it.endsWith("rd") }
+        .sortedByDescending { it.length }.joinToString("|")
+    private val DAY_WORD = Regex("\\b(starting|beginning)((?: on| from)?(?: the| le)? )(${DAY_NUMBERS.keys.sortedByDescending { it.length }.joinToString("|")})\\b(?! (?:week|$D))") // l10n: not text (a pattern)
+    private val M_WORD = Regex("\\b$M\\b") // l10n: not text (a pattern)
+    private val YEAR = Regex("\\b(?:19|20)\\d\\d\\b") // l10n: not text (a pattern)
+
+    /**
+     * fix-calendar-start-143: the [day] of a month a series starts on: this month's or next month's still to come, or one
+     * just passed, at most [back] days (one repeat) back: "starting the 13th" said on the 14th is yesterday, "starting the 1st"
+     * of a weekly one is next month's; of these, the nearest that [fits] the repeat's days, else the nearest (which the caller
+     * says isn't one). Null (fix-calendar-143-rc2-b): this month has no such day and none is in reach back; Robot asks, never
+     * moves it to another month.
+     */
+    private fun nearestMonthDay(day: Int, today: LocalDate, back: Long, fits: (LocalDate) -> Boolean): LocalDate? {
+        val month = today.withDayOfMonth(1)
+        // review-143-rc2 Low 5: this month's day, gone, when next month has none (the 29th on 31 Jan 2027): this month has it,
+        // so null ("This month has no day …") is only for a day this month lacks.
+        val next = if (day > month.lengthOfMonth()) null
+        else month.withDayOfMonth(day).let { mine -> mine.takeIf { !it.isBefore(today) } ?: month.plusMonths(1).takeIf { day <= it.lengthOfMonth() }?.withDayOfMonth(day) ?: mine }
+        val last = (1L..back).map { today.minusDays(it) }.firstOrNull { it.dayOfMonth == day }
+        val near = listOfNotNull(last, next).sortedBy { kotlin.math.abs(ChronoUnit.DAYS.between(today, it)) }
+        return near.firstOrNull(fits) ?: near.firstOrNull()
+    }
+
+    /** fix-calendar-143-rc2: a whole day said, and the words that join a start to its repeat. */
+    private val ALL_DAY = Regex("\\b(?:all day|all-day|whole day|toute la journee|journee complete)\\b") // l10n: not text (a pattern)
+    private val THEN = Regex("\\b(?:then|puis|ensuite)\\b|\\b(?:after|apres) (?:that|ca|cela)\\b") // l10n: not text (a pattern)
+
+    /**
+     * fix-calendar-143-rc2-b (the main session's call 1, replacing fix-143-rc1's flat 7 days): how far back a series' start
+     * is kept as said, one repeat (7 days weekly, 14 every second week, a month monthly), so it keeps the person's rhythm;
+     * beyond, the next such date.
+     */
+    private fun oneRepeatBack(r: Repeat, today: LocalDate): Long = when (r.freq) {
+        Repeat.Freq.DAILY -> r.interval.toLong()
+        Repeat.Freq.WEEKLY -> 7L * r.interval
+        Repeat.Freq.MONTHLY -> ChronoUnit.DAYS.between(today.minusMonths(r.interval.toLong()), today)
+        Repeat.Freq.YEARLY -> ChronoUnit.DAYS.between(today.minusYears(r.interval.toLong()), today)
+    }
+
+    /** fix-calendar-start-143: "starting last Friday", « à partir de vendredi dernier »: the one before today. */
+    private val YESTERDAY = Regex("\\b(?:from)?(?:yesterday|hier)\\b") // l10n: not text (a pattern)
+    private val LAST_DAY = Regex("\\blast $D\\b|\\b$D dernier\\b") // l10n: not text (a pattern)
 
     /**
      * fix-calendar-repeat-b: the add_event's status for [r]: a repeat Robot can't write ends the turn on Robot's own line
      * (FAILED settles it, ActionOutcome.settles); words the model may put right stay INVALID.
      */
-    fun status(r: Read.Unreadable): ActionStatus = if (r.detail == ToolStrings.repeatUnsupported().en()) ActionStatus.FAILED else ActionStatus.INVALID
+    fun status(r: Read.Unreadable): ActionStatus =
+        if (r.detail == ToolStrings.repeatUnsupported().en() || r.detail == InfoStrings.timePassed().en()) ActionStatus.FAILED
+        else ActionStatus.INVALID
 
     private fun valid(r: Repeat): Boolean = r.interval in 1..52 && r.monthDay?.let { it in 1..31 } != false &&
         (r.month == null || r.monthDay!! <= java.time.Month.of(r.month).maxLength())
@@ -277,44 +423,131 @@ object RepeatWords {
         var time: LocalTime? = null
         var length: Duration? = null
         // fix-calendar-repeat-b: "starting the 20th" names the first date; "starting next Friday" leaves the date to WhenParser.
-        var rest = found.rest
+        var rest = DAY_WORD.replace(found.rest) { m -> "${m.groupValues[1]}${m.groupValues[2]}${DAY_NUMBERS.getValue(m.groupValues[3])}" }
+        // fix-calendar-start-143: a start said by its date, which the repeat's days must hold (said, never moved).
+        var named = false
+        // fix-calendar-143-rc2 (cal-143-09): a start said in words ("starting today at 9") is the first day even when its time is gone.
+        var said = false
+        // fix-calendar-143-rc2 (cal-143-01): "then … after that", « puis … après ça » join the start to the repeat: not a time.
+        rest = rest.replace(THEN, " ").replace(Spaces.RUN, " ").trim()
         START_DAY.find(rest)?.let { m ->
-            anchor = m.groupValues[1].toInt().takeIf { it in 1..31 }?.let { nextMonthDay(it, today) } ?: return Read.Unreadable(ToolStrings.repeatUnsupported())
+            val day = m.groupValues[1].toInt().takeIf { it in 1..31 } ?: return Read.Unreadable(ToolStrings.repeatUnsupported())
+            anchor = nearestMonthDay(day, today, oneRepeatBack(found.repeat, today)) { d -> found.repeat.resolve(d).matches(d) }
+                ?: return Read.Unreadable(ToolStrings.repeatNoSuchDay("day" to day.toString()))
+            rest = rest.removeRange(m.range)
+            named = true
+            said = true
+        }
+        YESTERDAY.find(rest)?.let { m -> anchor = today.minusDays(1); rest = rest.removeRange(m.range); said = true }
+        LAST_DAY.find(rest)?.let { m ->
+            said = true
+            anchor = today.minusDays(1).with(TemporalAdjusters.previousOrSame(day(m.groupValues[1].ifEmpty { m.groupValues[2] })))
             rest = rest.removeRange(m.range)
         }
-        rest = rest.replace(START, " ").replace(Regex("\\s+"), " ").trim()
+        rest = rest.replace(START, " ").replace(Spaces.RUN, " ").trim()
         if (rest.split(' ').any { it.isNotEmpty() && it !in FILLER }) {
             val s = when (val r = WhenParser.parse(rest, now, lang)) {
                 is Read.Unreadable -> return r
                 is Read.Ok -> r.value
             }
-            if (WhenParser.find(rest, now, lang).any { it.dated }) anchor = s.start.toLocalDate()
+            if (WhenParser.find(rest, now, lang).any { it.dated }) {
+                anchor = s.start.toLocalDate()
+                said = true
+                named = named || rest.any { it.isDigit() }
+                // fix-calendar-start-143: "starting November 13" said on the 14th is this year's, not next year's (WhenParser's for a one-off);
+                // fix-143-rc1: only when just passed, so "starting June 1" said in November is next June.
+                val lastYear = anchor.minusYears(1)
+                if (M_WORD.containsMatchIn(rest) && !YEAR.containsMatchIn(rest) && lastYear.dayOfMonth == anchor.dayOfMonth &&
+                    ChronoUnit.DAYS.between(lastYear, today) in 1..oneRepeatBack(found.repeat, today)) anchor = lastYear
+            }
             if (!s.allDay) {
                 time = s.start.toLocalTime()
                 length = s.end?.let { Duration.between(s.start, it) }
             }
         }
-        if (anchor.isBefore(today)) return Read.Unreadable(InfoStrings.timePassed())
+        // fix-calendar-start-143: a start already gone is fine for a series: it fixes which days (13 Nov, 27 Nov, …).
         val repeat = found.repeat.resolve(anchor)
-        val passed = time != null && anchor == today && now.toLocalDate().atTime(time).atZone(now.zone).isBefore(now.truncatedTo(ChronoUnit.MINUTES))
+        val passed = !said && time != null && anchor == today && now.toLocalDate().atTime(time).atZone(now.zone).isBefore(now.truncatedTo(ChronoUnit.MINUTES))
         val first = repeat.first(anchor, passed) ?: return Read.Unreadable(ToolStrings.repeatUnsupported())
+        // polish-rem-4 (R-4.2): an end is the last day the series falls on within it, so it stops there (never COUNT=N for N days or weeks).
+        val ended = found.end?.let { e ->
+            val limit = when (e) {
+                is End.For -> first.plus(e.n, e.unit).minusDays(1)
+                is End.Times -> null
+                is End.On -> runCatching { LocalDate.of(e.year ?: today.year, e.month, e.day) }.getOrNull()?.let { if (e.year == null && it.isBefore(today)) it.plusYears(1) else it }
+                    ?: return Read.Unreadable(ToolStrings.repeatUnsupported())
+            }
+            val days = repeat.occurrences(first)
+            val last = (if (e is End.Times) days.take(e.n) else days.takeWhile { !it.isAfter(limit!!) }).lastOrNull()
+                ?: return Read.Unreadable(ToolStrings.repeatEndsFirst("end" to EventText.dayText(limit!!, today.year), "first" to EventText.dayText(first, today.year)))
+            repeat.copy(until = last, untilZone = if (time == null) null else now.zone)
+        } ?: repeat
         val start = if (time == null) first.atStartOfDay(now.zone) else ZonedDateTime.of(first, time, now.zone)
         val end = if (time == null) first.plusDays(1).atStartOfDay(now.zone)
         else start.plus(length ?: Duration.ofMinutes((minutes ?: defaultMinutes).toLong()))
-        return Read.Ok(Repeating(WhenSpan(start, end, time == null), repeat))
+        val moved = if (named && first != anchor) ToolStrings.repeatStartOff("day" to EventText.dayText(anchor, today.year), "first" to EventText.dayText(first, today.year)) else null
+        val note = listOfNotNull(moved, nextNote(start, time == null, ended, now)).let { if (it.size > 1) Phrase.Join(it) else it.firstOrNull() }
+        return Read.Ok(Repeating(WhenSpan(start, end, time == null), ended, note))
     }
+
+    /**
+     * fix-calendar-143-rc2-c (the main session's call 5): a series starting at [start] whose first occurrence is before [now]
+     * (a whole day: before today): its next one to come; null when the first is still to come.
+     */
+    fun nextAfter(start: ZonedDateTime, allDay: Boolean, repeat: Repeat, now: ZonedDateTime): LocalDate? {
+        fun gone(d: LocalDate) = if (allDay) d.isBefore(now.toLocalDate()) else ZonedDateTime.of(d, start.toLocalTime(), start.zone).isBefore(now)
+        if (!gone(start.toLocalDate())) return null
+        return repeat.occurrences(start.toLocalDate()).firstOrNull { !gone(it) }
+    }
+
+    /** fix-calendar-143-rc2-c: the card's and the reply's line for [nextAfter]: the first date and the next; null as it is. */
+    fun nextNote(start: ZonedDateTime, allDay: Boolean, repeat: Repeat, now: ZonedDateTime): Phrase? =
+        nextAfter(start, allDay, repeat, now)?.let {
+            ToolStrings.repeatNext("first" to EventText.dayText(start.toLocalDate(), now.year), "next" to EventText.dayText(it, now.year))
+        }
 
     /**
      * fix-calendar-repeat-c: an add_event's first span and its repeat (null: once), as ToolExecutor.prepareEvent writes it:
      * a repeat in the words as [plan] reads it, else [Events.times]. [Read.Unreadable]: [status] gives the add's status.
      */
-    fun eventTimes(a: Action.AddEvent, now: ZonedDateTime, defaultMinutes: Int, lang: Lang): Read<EventTimes> =
-        when (val r = plan(a.whenText, a.minutes, now, defaultMinutes, lang)) {
-            null -> when (val t = Events.times(a, now, defaultMinutes, lang)) {
+    fun eventTimes(said: Action.AddEvent, now: ZonedDateTime, defaultMinutes: Int, lang: Lang): Read<EventTimes> {
+        // polish-rem-1-d (question 163.13): in a French reminder (an alert) « 5 h » is as said, 05:00, with a day or a repeat too,
+        // unless a part of the day says otherwise; an appointment's is read as spoken (17:00). The words kept are as said.
+        // polish-rem-4 (R-4.2): an end said last stays apart, so « à 9 h, 10 fois » isn't read as 9:10.
+        val a = if (said.alert && lang == Lang.FR) said.copy(whenText = endLast(said.whenText)?.let { (h, e) -> asSaid(h, now) + ", " + e } ?: asSaid(said.whenText, now)) else said
+        return when (val r = plan(a.whenText, a.minutes, now, defaultMinutes, lang)) {
+            // polish-rem-4 (R-4.3): a reminder for a part of the day alone ("tonight", « ce soir ») asks what time, never a guessed one.
+            null -> if (a.alert && WhenParser.reads(a.whenText, now, lang)?.let { it.period && !it.clock } == true)
+                Read.Unreadable(app.heyrobot.core.i18n.SkillStrings.askTime())
+            else when (val t = Events.times(a, now, defaultMinutes, lang)) {
                 is Read.Unreadable -> t
                 is Read.Ok -> Read.Ok(EventTimes(t.value, null))
             }
             is Read.Unreadable -> r
-            is Read.Ok -> Read.Ok(EventTimes(r.value.span, r.value.repeat))
+            // fix-calendar-143-rc2 (CAL-1): a daily or weekly series with no time asks for it, as a one-off with no day does; a
+            // whole day only when said ("all day"). A monthly or yearly one (rent, a birthday) stays a whole day. [plan] still reads it.
+            // polish-rem-4 (R-4.1): a reminder's (an alert) is a whole day's, its alert at the default hour, as a one-off reminder's is.
+            is Read.Ok -> if (!a.alert && r.value.span.allDay && r.value.repeat.freq.let { it == Repeat.Freq.DAILY || it == Repeat.Freq.WEEKLY } &&
+                !ALL_DAY.containsMatchIn(normalize(a.whenText))) Read.Unreadable(ToolStrings.repeatAskTime())
+            else Read.Ok(EventTimes(r.value.span, r.value.repeat, r.value.moved))
         }
+    }
+
+    /** polish-rem-1-d: a French clock as said, « 5 h », « 6 h 30 », « 5 heures ». */
+    private val FR_CLOCK = Regex("\\b(\\d{1,2})\\s*h(?:eures?)?(?:\\s*(\\d{2}))?\\b", RegexOption.IGNORE_CASE) // l10n: not text (words Robot hears)
+
+    /** [w] with each clock WhenParser would read as spoken written as said (« 5 h » as 05:00), unless a part of the day is said. */
+    private fun asSaid(w: String, now: ZonedDateTime): String {
+        val found = WhenParser.find(w, now, Lang.FR)
+        if (found.any { it.part }) return w
+        // polish-rem-1-e (the main session's call, 27 Nov): a clock for a day whose as-said hour has gone ("aujourd'hui à 5 h" at
+        // 14:00) is the one still ahead, as spoken (17:00); « demain à 5 h », or today's still ahead, stays as said.
+        fun gone(m: Mention) = m.dated && FR_CLOCK.find(m.said)?.let { c ->
+            val h = c.groupValues[1].toInt()
+            h <= 23 && !m.span.start.toLocalDate().atTime(h, c.groupValues[2].ifEmpty { "0" }.toInt() % 60).atZone(now.zone).isAfter(now)
+        } == true
+        return found.filter { it.clock && !it.marked && !gone(it) }.fold(w) { acc, m ->
+            acc.replace(m.said, FR_CLOCK.replace(m.said) { c -> "%02d:%02d".format(c.groupValues[1].toInt(), c.groupValues[2].ifEmpty { "0" }.toInt()) }) // l10n: not text (words WhenParser reads)
+        }
+    }
 }

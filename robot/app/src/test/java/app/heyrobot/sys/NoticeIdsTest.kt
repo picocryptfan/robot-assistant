@@ -1,5 +1,6 @@
 package app.heyrobot.sys
 
+import app.heyrobot.Repo
 import app.heyrobot.assistant.LinkNotices
 import app.heyrobot.core.link.DeskNoticeKind
 import org.junit.Assert.assertTrue
@@ -36,6 +37,7 @@ class NoticeIdsTest {
     private val calls = listOf<Call>(
         Call("Assistant", "code", "request", "BootCheck.arm: REQ_ALARM, REQ_DROP"),
         Call("BackupReminders", "notice", "OLD_ID", "8,701 cancelled once after an update, only on its own channel"),
+        Call("CallerNameService", "notice", "app", "CallerNotice.cancel at each ring and when a screened call is over (CallerCallEnd's one cancel): CallerNotice.ID, 8,773 (listed below)"),
         Call("CarNotices", "notice", "id", "START_ID, LEGACY_PARKED_ID"),
         Call("CarNotices", "code", "8_442", "the car notice's open"),
         Call("CarNotices", "code", "8_443", "the car notice's stop"),
@@ -68,6 +70,11 @@ class NoticeIdsTest {
         Call("LockShade", "notice", "READY_ANSWER_BASE + slot", "ready answers' slots, READY_ANSWER_SLOTS of them"),
         Call("LockShade", "notice", "SILENT_BASE + slot", "the quiet runs' slots, SILENT_SLOTS of them"),
         Call("LockShade", "notice", "n.tag", "cancel(tag, id): MOMENT_ID's notices, one per tag"),
+        Call("LockShade", "notice", "o.tag", "back(): a moment's notice put back by its tag under MOMENT_ID when the lock ends"),
+        Call("OwnAlerts", "code", "event.toInt()", "the alert's alarm: its identifier names the event"),
+        Call("OwnAlerts", "code", "e.event.toInt()", "the alert notice's open: its own action, its identifier names the event"),
+        Call("OwnAlerts", "notice", "intent(ctx, e.event)", "AlarmManager.cancel, not a notice"),
+        Call("OwnAlerts", "notice", "TAG", "notify(tag, id, n): robot_own_alert, the id is the next argument (e.event.toInt())"),
         Call("OwnTimerRing", "notice", "OwnTimerIntents.NOTE_BASE + it", "an own timer's notice: NOTE_BASE plus its id"),
         Call("OwnTimerRing", "notice", "OwnTimerIntents.NOTE_BASE + t.id", "an own timer's notice: NOTE_BASE plus its id"),
         Call("OwnTimerRing", "code", "OwnTimerIntents.NOTE_BASE + t.id", "an own timer's stop, its notice's id"),
@@ -125,6 +132,7 @@ class NoticeIdsTest {
         "MessageWire.REQ_REPLY_LANG" to "the messages helper's request kinds",
         "MessageWire.REQ_MISSED" to "the messages helper's request kinds",
         "MessageWire.REQ_HOLD" to "the messages helper's request kinds",
+        "MessageWire.REQ_DIRECTIONS" to "the messages helper's request kinds",
         "MessageWire.REQ_UNREAD" to "the messages helper's request kinds",
     )
 
@@ -207,6 +215,8 @@ class NoticeIdsTest {
             one("$a.LinkNotices", "LIST_FULL_ID"),
             one("app.heyrobot.update.BackupReminders", "ID"),
             one("app.heyrobot.people.HoldTap", "ID"),
+            one("app.heyrobot.sys.PairHoldService", "HOLD_ID"),
+            one("app.heyrobot.sys.PairHoldService", "MOVED_ID"), // also posted by LinkNotices (S6, on the hold's id)
             one("$a.read.ReadingService", "NOTICE_ID"),
             one("app.heyrobot.calls.CallerNotice", "ID", "CallerNameService"),
             span("app.heyrobot.sys.OwnTimerIntents", "NOTE_BASE", 1_000, "OwnTimerStore"), // plus the timer's id, 1 to 999
@@ -264,7 +274,7 @@ class NoticeIdsTest {
     }
 
     @Test fun lockShadeHidesEachOfItsIds() {
-        val hide = File("src/main/java/app/heyrobot/sys/LockShade.kt").readText().substringAfter("fun hide(")
+        val hide = File(Repo.root, "app/src/main/java/app/heyrobot/sys/LockShade.kt").readText().substringAfter("fun hide(")
         assertTrue(lockShade.size >= 7)
         val missed = lockShade.filter { u -> !Regex("\\b${u.field}\\b").containsMatchIn(hide) }
         assertTrue("LockShade.hide doesn't cancel: $missed", missed.isEmpty())

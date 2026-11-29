@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.dp
 import app.heyrobot.core.InterruptSensitivity
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -50,7 +50,7 @@ class InterruptSliderTest {
         }
         val slider = rule.onNodeWithContentDescription("Interrupt sensitivity")
         slider.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Medium"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
 
         slider.performTouchInput { click(Offset(width * 0.9f, height / 2f)) }
         rule.waitForIdle()

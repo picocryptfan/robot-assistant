@@ -41,6 +41,7 @@ import app.heyrobot.core.pause.AppToday
 import app.heyrobot.core.pause.PauseCount
 import app.heyrobot.core.pause.PauseWait
 import app.heyrobot.core.lock.LockGate
+import app.heyrobot.sys.AppLabels
 import app.heyrobot.ui.theme.RobotTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -90,7 +91,7 @@ class PauseCoverActivity : ComponentActivity() {
         val pkg = i?.getStringExtra(AppPauseWatch.EXTRA_APP)
         if (pkg == null || pkg == packageName || pkg in LockGate.SYSTEM) { finish(); return false }
         app = pkg
-        label = try { packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Throwable) { pkg }
+        label = AppLabels.of(this, pkg) ?: pkg
         val ctx = applicationContext
         wait = AppPauseWatch.settings(ctx).waitSeconds
         Thread({

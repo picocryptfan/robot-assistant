@@ -4,11 +4,16 @@ package app.heyrobot.assistant
 import android.os.Handler
 import android.os.Looper
 import app.heyrobot.core.ActionStatus
+import app.heyrobot.core.Action
 import app.heyrobot.core.AskWhy
+import app.heyrobot.core.CardAnswer
 import app.heyrobot.core.Cue
 import app.heyrobot.core.RobotSettings
 import app.heyrobot.core.ShowSource
+import app.heyrobot.core.TextTarget
+import app.heyrobot.core.TextVia
 import app.heyrobot.core.TurnRole
+import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.i18n.Langs
 import app.heyrobot.core.i18n.PanelStrings
 import app.heyrobot.core.i18n.Phrase
@@ -42,18 +47,6 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PanelCardVoiceTest {
-    /** The speech recognizer: each start's listener and whether it was a short answer; cancels counted. */
-    private class FakeStt : SpeechToText {
-        override var available = true
-        val starts = mutableListOf<Pair<SpeechToText.Listener, Boolean>>()
-        var cancels = 0
-        val last: SpeechToText.Listener get() = starts.last().first
-        override fun start(listener: SpeechToText.Listener, shortAnswer: Boolean) { starts += listener to shortAnswer }
-        override fun stop() {}
-        override fun cancel() { cancels++ }
-        override fun release() {}
-    }
-
     private val scope = MainScope()
     private val looper = shadowOf(Looper.getMainLooper())
     private val state = MutableStateFlow(PanelState("c"))
@@ -641,6 +634,34 @@ class PanelCardVoiceTest {
         assertTrue(voice.ownWordsAloud)
         carQuiet = false; carTrusted = false
         assertTrue(voice.ownWordsAloud)
+    }
+
+    /**
+     * fix-143-tim-l (check-fix-143-tim-k 1): a text card's words are its contact's name only, never its summary's "in", « dans »
+     * or app: with a text card to Sam waiting, a new ask runs (the card declined) and a question about Sam or the text waits.
+     */
+    @Test fun aTextCardsWordsAreItsContactsNameOnly() {
+        val wake = RobotSettings().wakeTexts
+        val fr = Langs(Lang.FR, Lang.FR, Lang.FR)
+        val sam = TextTarget("Sam", "+15555550142", "+1 555-0142", "Messages", TextVia.SMS)
+        fun made(langs: Langs, target: TextTarget): UiAction {
+            val a = Action.SendText(target.name ?: "555-0142", "On my way", target)
+            val c = app.heyrobot.core.Card("t", a.tool, a.summary().render(langs), ActionStatus.PENDING, null, a, body = a.message)
+            // As PanelController's card() makes it.
+            return UiAction(c.id, c.tool, c.summary, c.status, c.detail, body = c.body, name = c.name)
+        }
+        val en = made(Langs.EN, sam)
+        val enFr = made(fr, sam)
+        for (q in listOf("Read me the weather in Halifax", "Hey Robot, read me the weather in Halifax"))
+            assertTrue("runs: $q", CardAnswer.newAsk(q, wake, PanelCardVoice.cardWords(en)))
+        for (q in listOf("Lis-moi la météo dans ma ville", "Hey Robot, lis-moi la météo dans ma ville"))
+            assertTrue("runs: $q", CardAnswer.newAsk(q, wake, PanelCardVoice.cardWords(enFr)))
+        for (q in listOf("What did you write to Sam?", "Hey Robot, what did you write to Sam?"))
+            assertFalse("waits: $q", CardAnswer.newAsk(q, wake, PanelCardVoice.cardWords(en)))
+        for (q in listOf("Qu'est-ce que t'as écrit à Sam ?", "Hey Robot, qu'est-ce que t'as écrit à Sam ?"))
+            assertFalse("waits: $q", CardAnswer.newAsk(q, wake, PanelCardVoice.cardWords(enFr)))
+        val number = made(Langs.EN, TextTarget(null, "+15555550142", "+1 555-0142", "Messages", TextVia.SMS))
+        assertEquals("a number only: the number, never the app", listOf("555-0142"), PanelCardVoice.cardWords(number))
     }
 
     @Test fun car_thePanelTapLineInFrench() {

@@ -2,8 +2,6 @@
 package app.heyrobot.ui
 
 import androidx.compose.ui.semantics.contentDescription
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -59,6 +57,7 @@ import app.heyrobot.BuildConfig
 import app.heyrobot.R
 import androidx.compose.ui.res.stringResource
 import app.heyrobot.core.i18n.UiStrings
+import app.heyrobot.sys.Clips
 import app.heyrobot.ui.theme.str
 import app.heyrobot.ui.theme.LocalLangs
 import app.heyrobot.core.i18n.Phrase
@@ -194,6 +193,15 @@ fun WakePhrasesScreen(s: RobotSettings, update: (RobotSettings) -> Unit, a: AppA
             // week-fixes: Battery Saver pauses it (VoiceHub), said here and in a notification.
             if (on && LocalContext.current.getSystemService(android.os.PowerManager::class.java)?.isPowerSaveMode == true)
                 StatusPreference(stringResource(R.string.voice_saver_paused), stringResource(R.string.voice_saver_paused_detail), Mark.WARN)
+            // Idea 28: Home's low-battery card paused it until the next charge (sys/WakePause, VoiceHub); Resume ends it now.
+            val pctx = LocalContext.current
+            var lowPause by remember { mutableStateOf(false) }
+            LaunchedEffect(Unit) { lowPause = withContext(Dispatchers.IO) { app.heyrobot.sys.WakePause.level(pctx) != null } }
+            if (on && lowPause) StatusPreference(stringResource(R.string.voice_paused_low), stringResource(R.string.voice_paused_low_detail), Mark.WARN, action = {
+                TextButton(onClick = { lowPause = false; Thread { app.heyrobot.sys.WakePause.clear(pctx); Cmd.send(pctx, Cmd.SETTINGS) }.start() }) {
+                    Text(stringResource(R.string.voice_resume))
+                }
+            })
         }
         preferenceGroup(groupPhrases, "phrases") {
             if (s.wakePhrases.none { it.enabled }) {
@@ -458,7 +466,7 @@ fun VoiceLogScreen(s: RobotSettings, snackbar: SnackbarHostState, onBack: () -> 
                 IconButton(onClick = {
                     // Wake phrases by number only: what leaves the screen never holds a phrase's words (0.7).
                     val text = VoiceLogText.plain(entries, System.currentTimeMillis(), "Robot ${BuildConfig.VERSION_NAME} voice log") // l10n: not text (the copied log, a diagnostic: English)
-                    ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Robot voice log", text)) // l10n: not text (a clip label)
+                    Clips.copy(ctx, "Robot voice log", text) // l10n: not text (a clip label)
                     copied = true
                 }, enabled = entries.isNotEmpty()) { Icon(RIcons.Copy, stringResource(R.string.voice_log_copy)) }
             }

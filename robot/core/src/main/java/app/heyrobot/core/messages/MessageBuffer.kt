@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.messages
 
-import java.text.Normalizer
+import app.heyrobot.core.Fold
 import java.util.Locale
 
 // Pure. The messages Robot holds, in RAM only: the active notifications are the source of truth. A
@@ -107,7 +107,7 @@ class MessageBuffer(keep: KeepMessages = KeepMessages.UNTIL_GONE, private val ma
     companion object {
         const val MAX_THREADS = 40
 
-        private fun fold(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+        private fun fold(s: String): String = Fold.marks(s)
             .lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
     }
 }

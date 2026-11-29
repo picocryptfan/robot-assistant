@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.feedback
 
-import java.text.Normalizer
+import app.heyrobot.core.Fold
 import java.util.Locale
 
 // Pure (0.7). The panel's feedback phrases, decided by code before anything reaches the model, like ConversationRouter:
@@ -13,7 +13,7 @@ import java.util.Locale
 // The panel never sends anything itself: the page opens and you choose.
 
 /** What the panel was asked: Send feedback with [kind], and [text] said after the phrase (null: nothing). */
-data class FeedbackCommand(val kind: FeedbackKind, val text: String?)
+data class FeedbackCommand(val kind: FeedbackKind, val text: String?, val mark: Boolean = false)
 
 object FeedbackRouter {
     /** Words allowed before a phrase (English and French), as their plain forms ([plain]). */
@@ -67,13 +67,25 @@ object FeedbackRouter {
         p("?une", "demande", "de", "fonctionnalite"),
         p("suggerer|suggere|proposer|propose", "une", "fonctionnalite|idee"),
     )
+    /**
+     * feedback-voice-log: "that didn't work", « ça n'a pas marché ». Only alone (or with [AGAIN] or [TAIL] words), never a
+     * question: it keeps the turn before it and marks the moment for the next report ([FeedbackCommand.mark]), and opens nothing.
+     */
+    private val MARK = listOf(
+        p("that|it|this", "didnt", "work"),
+        p("that|it|this", "did", "not", "work"),
+        p("ca|cela", "?na|a", "?encore", "pas", "marche|fonctionne"),
+    )
+    private val AGAIN = setOf("again", "either", "at", "all", "for", "me", "encore", "non", "plus", "du", "tout", "pantoute")
+    /** fix-feedback-voice-log: words before "that didn't work" only ("No, that didn't work", « Non, ça a pas marché »). */
+    private val MARK_HEAD = setOf("no", "nope", "nah", "oh", "hmm", "well", "non", "ben", "bah", "oups")
     private val OTHER = listOf(
         p("send|give|leave|submit|share", "?some|my|a|the", "feedback"),
         p("envoyer|envoie|envoyez|laisser|laisse|laissez|donner|donne|donnez", "un|des|mon|mes", "commentaire|commentaires|avis"),
     )
 
     /** "Était" → "etait", "j'ai" → "jai": no accents, apostrophes or case. */
-    fun plain(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+    fun plain(s: String): String = Fold.marks(s)
         .lowercase(Locale.ROOT).replace("'", "").replace("’", "")
 
     private class Word(val w: String, val start: Int, val end: Int)
@@ -111,11 +123,24 @@ object FeedbackRouter {
         return go(at, 0)
     }
 
+    /**
+     * fix-feedback-voice-log M1: the last answer in [chat] was the model's (or a helper's): not Robot's own ([localReply], a
+     * command's), not an action's and not a failure. "That didn't work" is then a reply to it, for the model to answer.
+     */
+    fun toAnswer(chat: List<app.heyrobot.core.ChatTurn>, localReply: String?): Boolean =
+        chat.lastOrNull { it.role == app.heyrobot.core.TurnRole.ASSISTANT }?.let { !it.error && it.actions.isEmpty() && it.id != localReply } == true
+
     /** The feedback phrase at the start of [text], or null (anything else is for Robot to answer). */
     fun route(text: String): FeedbackCommand? {
         val ws = words(text)
         val i = head(ws)
         if (i >= ws.size) return null
+        var m = i
+        while (m < ws.size && ws[m].w in MARK_HEAD) m++
+        if (!text.trimEnd().endsWith("?")) for (pattern in MARK) {
+            val e = end(ws, head(ws.drop(m)) + m, pattern)
+            if (e >= 0 && ws.drop(e).all { it.w in TAIL || it.w in AGAIN }) return FeedbackCommand(FeedbackKind.BUG, null, mark = true)
+        }
         for ((kind, list) in listOf(FeedbackKind.BUG to BUG, FeedbackKind.IDEA to IDEA, FeedbackKind.OTHER to OTHER)) {
             for (pattern in list) {
                 val e = end(ws, i, pattern)

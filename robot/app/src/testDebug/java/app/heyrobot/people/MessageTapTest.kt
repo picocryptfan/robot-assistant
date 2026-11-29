@@ -86,7 +86,8 @@ class MessageTapTest {
         .setClassName(ctx.packageName, "example.CheogramService"), PendingIntent.FLAG_MUTABLE)
 
     /** As Cheogram posts a 1:1 chat: MessagingStyle with you as the user, its reply action (no UI) and mark-as-read. */
-    private fun cheogram(pkg: String = "com.cheogram.android", vararg texts: String = arrayOf("Tu viens souper?")): StatusBarNotification {
+    private fun cheogram(pkg: String = "com.cheogram.android", vararg texts: String = arrayOf("Tu viens souper?"),
+                         shortcut: String = "sam@cheogram.com#+15145550101@cheogram.com"): StatusBarNotification {
         val me = Person.Builder().setName("Me").setKey("sam@cheogram.com").build()
         val mom = Person.Builder().setName("Mom Martin").setKey("+15145550101@cheogram.com").build()
         val style = Notification.MessagingStyle(me)
@@ -97,7 +98,7 @@ class MessageTapTest {
         reply.extras.putBoolean("android.support.action.showsUserInterface", false)
         val read = Notification.Action.Builder(null, "Mark as read", replyIntent()).setSemanticAction(Notification.Action.SEMANTIC_ACTION_MARK_AS_READ).build()
         val n = Notification.Builder(ctx, "messages").setSmallIcon(android.R.drawable.sym_def_app_icon).setStyle(style)
-            .setCategory(Notification.CATEGORY_MESSAGE).setShortcutId("sam@cheogram.com#+15145550101@cheogram.com")
+            .setCategory(Notification.CATEGORY_MESSAGE).setShortcutId(shortcut)
             .addAction(reply).addAction(read).build()
         @Suppress("DEPRECATION")
         return StatusBarNotification(pkg, pkg, 1001, null, Process.myUid(), 0, 0, n, Process.myUserHandle(), t0 + texts.size * 60_000L)
@@ -122,6 +123,20 @@ class MessageTapTest {
         assertFalse(snap.toString().contains("souper"))
     }
 
+    @Test fun anOngoingNoticeIsDroppedUnread() {
+        // On before the pins: the first notice read pins the app's signer, so a pin shows whether anything was read.
+        MessagesStore.file(ctx).apply { parentFile?.mkdirs(); writeText("""{"v":1,"on":true,"apps":["CHEOGRAM"]}""") }
+        MessagesStore.reload(ctx)
+        // A call in progress, say: it arrives with Real-time allowed for car directions, and goes before its app is checked.
+        val sbn = cheogram()
+        sbn.notification.flags = sbn.notification.flags or Notification.FLAG_ONGOING_EVENT
+        MessageTap.posted(ctx, sbn)
+        assertEquals(0, MessageTap.buffer.size)
+        assertNull(MessagesStore.current(ctx).pins["com.cheogram.android"])
+        MessageTap.posted(ctx, cheogram())
+        assertEquals(1, MessageTap.buffer.size)
+    }
+
     @Test fun onlyAnAppYouTurnedOnAndOnlyWhileOn() {
         MessageTap.posted(ctx, cheogram())
         assertEquals(0, MessageTap.buffer.size)
@@ -136,6 +151,28 @@ class MessageTapTest {
         // Its notification goes: so does the conversation (Keep messages for: until the notification goes).
         MessageTap.removed(cheogram())
         assertEquals(0, MessageTap.buffer.size)
+    }
+
+    /**
+     * Security 1.4 round 6: the held chat's notification (its key) re-posted by its app for another chat. Marking the
+     * held chat read never fires the other chat's action: false, so Robot says it couldn't; the same chat still is.
+     */
+    @Test fun markReadKeepsToTheHeldConversation() {
+        turnOn()
+        MessageTap.posted(ctx, cheogram())
+        val held = MessageTap.buffer.threads(System.currentTimeMillis()).single()
+        val shadow = shadowOf(ApplicationProvider.getApplicationContext<android.app.Application>())
+        val allow = MessageAllowlist(setOf(MessageApp.CHEOGRAM))
+        val other = cheogram(shortcut = "sam@cheogram.com#+15145550199@cheogram.com")
+        val moved = (NotificationParsing.parse(MessageTap.snapshot(other), allow) as Parsed.Thread).thread
+        assertEquals(held.notificationKey, moved.notificationKey)
+        assertFalse(held.key == moved.key)
+        assertFalse(MessageTap.markFrom(ctx, held, other, moved))
+        assertNull(shadow.nextStartedService)
+        val same = cheogram()
+        val fresh = (NotificationParsing.parse(MessageTap.snapshot(same), allow) as Parsed.Thread).thread
+        assertTrue(MessageTap.markFrom(ctx, held, same, fresh))
+        assertEquals("eu.siacs.conversations.action.REPLY_TO_CONVERSATION", shadow.nextStartedService.action)
     }
 
     @Test fun aReplyFiresTheAppsOwnActionWithYourWords() {

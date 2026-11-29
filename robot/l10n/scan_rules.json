@@ -436,6 +436,10 @@
   ],
   [
    "panel",
+   "^core/src/main/java/app/heyrobot/core/ClaimGuard\\.kt$"
+  ],
+  [
+   "panel",
    "^core/src/main/java/app/heyrobot/core/Thinking\\.kt$"
   ],
   [
@@ -704,7 +708,7 @@
   ],
   [
    "files",
-   "^app/src/main/java/app/heyrobot/assistant/(PanelFileAnswer|PanelFileRead|PanelFileTools|FilingWork|FilingNotices)\\.kt$"
+   "^app/src/main/java/app/heyrobot/assistant/(PanelFileAnswer|PanelFileRead|PanelFileSend|PanelFileTools|FilingWork|FilingNotices)\\.kt$"
   ],
   [
    "files",

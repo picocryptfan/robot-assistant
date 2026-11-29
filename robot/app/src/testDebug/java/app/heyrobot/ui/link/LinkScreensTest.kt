@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.link
 
+import app.heyrobot.ui.testing.waitForText
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -78,18 +79,40 @@ class LinkScreensTest {
         var ready = false
         var vault: Int? = null
         var holds = false
+        // r2r-pair-walkthrough's tests (PairWalkTest, T2 to T7): what :link and the other phone did, set by a test; the builder
+        // wires codeEnd and the maps to the walk's new port methods.
+        /** The text the next code made reads (a second code reads differently). */
+        @Volatile var codeText = "ROBOT-PAIR-AbCdEf"
+        /** What using a code answers. */
+        @Volatile var used = UsedCodeReply(UseCodeResult.EXPIRED, null)
+        /** The next this many pairings() read nothing, as a client still reconnecting to :link does. */
+        val nullPairings = java.util.concurrent.atomic.AtomicInteger(0)
+        /** Why the code made closed unused while codeState says CLOSED: "expired" or "cancelled" (null: not said). */
+        @Volatile var codeEnd: String? = null
+        /** This phone's stored walk per pairing, as :link keeps it: its role ("C" showed the code, "U" used it) and step (the plan's states). */
+        val walks = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
+        /** The other phone's last step per pairing (the plan's states), as its pair.step brings it. */
+        val theirStep = java.util.concurrent.ConcurrentHashMap<String, String>()
+        /** The other phone's compare answer per pairing: "match", "later" or "no match". */
+        val theirAnswer = java.util.concurrent.ConcurrentHashMap<String, String>()
+        /** When (epoch seconds) the other phone's Robot switched a pairing to Anonymous. */
+        val switched = java.util.concurrent.ConcurrentHashMap<String, Long>()
         override fun holdsState() = holds
         override fun settings() = settings
         override fun saveSettings(change: (LinkSettings) -> LinkSettings): Boolean { settings = change(settings); calls += "save"; return true }
         override fun status() = LinkStatus(vault ?: if (ready) LinkIpcProtocol.VAULT_READY else LinkIpcProtocol.VAULT_OFF, settings.on, true, views.size, 0, 0, 0)
         override fun setUp(): Boolean { calls += "setUp"; ready = true; return true }
         override fun startOver(): Boolean { calls += "startOver"; return true }
-        override fun pairings() = views
+        override fun codeEnd(id: String) = codeEnd
+        override fun walks() = walks.mapValues { (k, w) -> app.heyrobot.core.link.PairWalk(w.first, w.second, null, theirStep[k], theirAnswer[k]) }
+        override fun setWalk(pairing: String, step: String, answer: String?): Boolean { calls += "setWalk $step"; walks[pairing]?.let { walks[pairing] = it.first to step }; return true }
+        override fun switched() = switched.toMap()
+        override fun pairings() = if (nullPairings.getAndUpdate { maxOf(0, it - 1) } > 0) null else views
         override fun blocked() = listOf(BlockedView(LinkIds.newId(), "Bob", 1_790_000_000L))
         override fun people() = people
         override fun addPerson(name: String): Person? = Person(UUID.randomUUID().toString(), name).also { people = people + it; calls += "addPerson" }
-        override fun makeCode(mode: LinkMode, inPerson: Boolean): MadeCodeReply { calls += "makeCode $mode $inPerson"; return MadeCodeReply(MakeCodeResult.OK, CODE_ID, "ROBOT-PAIR-AbCdEf") }
-        override fun useCode(text: String, form: PairCodeForm, mode: LinkMode): UsedCodeReply { calls += "useCode $form"; return UsedCodeReply(UseCodeResult.EXPIRED, null) }
+        override fun makeCode(mode: LinkMode, inPerson: Boolean): MadeCodeReply { calls += "makeCode $mode $inPerson"; return MadeCodeReply(MakeCodeResult.OK, CODE_ID, codeText) }
+        override fun useCode(text: String, form: PairCodeForm, mode: LinkMode): UsedCodeReply { calls += "useCode $form"; return used }
         override fun codeState(id: String) = codeState
         override fun cancelCode(id: String): Boolean { calls += "cancelCode"; return true }
         override fun cancelCodes(): Boolean { calls += "cancelCodes"; return true }
@@ -113,12 +136,7 @@ class LinkScreensTest {
         override fun close() {}
     }
 
-    private fun view(id: String = LinkIds.newId(), phase: PairingPhase = PairingPhase.ACTIVE, verified: Verified = Verified.NO, person: String? = null,
-        claimed: String = "Sam", mode: LinkMode = LinkMode.PRIVATE, preset: LinkPreset? = null, lowerOffered: Boolean = false) =
-        PairingView(id, phase, mode, 1_790_000_000L, claimed, person, verified, if (verified == Verified.NO) 0 else 1_790_000_100L, preset,
-            LinkLevels.of(preset ?: LinkPreset.SOMEONE_ELSE), false, lowerOffered, 0, if (phase == PairingPhase.MOVED) "Sam" else "", if (phase == PairingPhase.ACTIVE) 0 else 1_790_000_500L)
-
-    private fun waitFor(text: String) = rule.waitUntil(5_000) { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String) = rule.waitForText(text, substring = true)
 
     /** F59: a state that won't read shows its warning, not an empty healthy page, and Start over says no one is told. */
     @Test fun damagedStateWarnsAndStartOverSaysNoOneIsTold() {
@@ -203,6 +221,22 @@ class LinkScreensTest {
         rule.scrollToText("Pair with someone")
         rule.onRow("Pair with someone").performClick()
         assertTrue(log.contains("openPage ${Page.Settings(LinkRoutes.PAIR)}"))
+    }
+
+    /** Review MF2: turning the brief's line off here starts Robot to Robot's skip count again, as Settings › Routines does. */
+    @Test fun turningTheBriefOffStartsItsCountAgain() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val routines = app.heyrobot.sys.RoutineFiles.store(ctx)
+        val link = app.heyrobot.core.BriefItem.LINK
+        repeat(4) { routines.editSkips { it.heard(setOf(app.heyrobot.core.BriefItem.WEATHER, link), setOf(link)) } }
+        assertTrue(routines.skips().skips(link) > 0)
+        val port = FakePort(LinkSettings(on = true, name = "Matt")).apply { ready = true }
+        rule.show { LinkSettingsScreen(port, log.actions, SnackbarHostState()) {} }
+        waitFor("Matt")
+        rule.scrollToText("Show in morning brief")
+        rule.onRow("Show in morning brief").performClick()
+        rule.waitUntil(5_000) { !port.settings.brief }
+        assertEquals(0, routines.skips().skips(link))
     }
 
     @Test fun torBridgesAreOffUntilYouChoose() {
@@ -409,6 +443,7 @@ class LinkScreensTest {
         assertTrue("makeCode PRIVATE false" in port.calls)
         // Someone used it: their claim is shown as what it says, and picks nobody.
         port.views = listOf(view(id))
+        port.walks[id] = "C" to "WHO" // :link starts the walk when the hello is taken, as helloCame does
         port.codeState = CodeState.USED to id
         waitFor("They call themselves “Sam”.")
         rule.onRow("Sam Tremblay").performClick()
@@ -418,11 +453,25 @@ class LinkScreensTest {
         waitFor("Family or friend")
         assertTrue("verify" !in port.calls)
         rule.onNode(hasText("Family or friend") and hasClickAction()).performClick()
-        rule.waitUntil(5_000) { "setPreset FAMILY_OR_FRIEND" in port.calls && back }
-        assertTrue(log.contains("openPage ${Page.Settings(LinkRoutes.permissions(id))}"))
+        rule.waitUntil(5_000) { "setPreset FAMILY_OR_FRIEND" in port.calls }
+        // T4 (r2r-pair-walkthrough): a preset no longer closes the page. Done says not verified yet and waits for Sam's
+        // Robot, then Done opens Sam's page.
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("not verified yet", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Waiting for", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        port.theirStep[id] = "DONE"
+        rule.waitUntil(10_000) { rule.onAllNodes(hasText("Waiting for", substring = true)).fetchSemanticsNodes().isEmpty() }
+        rule.onNode(hasText("Done") and hasClickAction()).performClick()
+        rule.waitUntil(5_000) { log.contains("openPage ${Page.Settings(LinkRoutes.pairing(id))}") }
+        assertTrue("the page stays open until Done", !back)
     }
 
-    private companion object {
-        val CODE_ID: String = LinkIds.newId()
+    companion object {
+        private val CODE_ID: String = LinkIds.newId()
+
+        /** A pairing as the Link screens list it; the French test builds its own from here. */
+        internal fun view(id: String = LinkIds.newId(), phase: PairingPhase = PairingPhase.ACTIVE, verified: Verified = Verified.NO, person: String? = null,
+            claimed: String = "Sam", mode: LinkMode = LinkMode.PRIVATE, preset: LinkPreset? = null, lowerOffered: Boolean = false) =
+            PairingView(id, phase, mode, 1_790_000_000L, claimed, person, verified, if (verified == Verified.NO) 0 else 1_790_000_100L, preset,
+                LinkLevels.of(preset ?: LinkPreset.SOMEONE_ELSE), false, lowerOffered, 0, if (phase == PairingPhase.MOVED) "Sam" else "", if (phase == PairingPhase.ACTIVE) 0 else 1_790_000_500L)
     }
 }

@@ -31,6 +31,7 @@ class RoutineStore(private val dir: File) {
     private val remindersFile get() = File(dir, REMINDERS)
     private val momentsFile get() = File(dir, MOMENTS)
     private val stateFile get() = File(dir, STATE)
+    private val skipsFile get() = File(dir, SKIPS)
 
     /** What routines.json holds now: no file is no routines. */
     fun file(): RoutineFile {
@@ -118,6 +119,12 @@ class RoutineStore(private val dir: File) {
 
     fun editReady(change: (List<ReadyCard>) -> List<ReadyCard>): List<ReadyCard>? = update({ ReadyCards.decode(forUpdate(readyFile)) }, change) { writeAtomic(readyFile, ReadyCards.encode(it)) }
 
+    /** Idea 33: the brief's skips counted, and the parts you left out (brief_skips.json). */
+    fun skips(): BriefSkips = BriefSkips.decode(read(skipsFile))
+
+    fun editSkips(change: (BriefSkips) -> BriefSkips): BriefSkips? =
+        update({ BriefSkips.decode(forUpdate(skipsFile)) }, change) { writeAtomic(skipsFile, BriefSkips.encode(it)) }
+
     fun reminders(): List<BriefReminder> = BriefReminders.decode(read(remindersFile))
 
     fun editReminders(change: (List<BriefReminder>) -> List<BriefReminder>): List<BriefReminder>? =
@@ -185,6 +192,8 @@ class RoutineStore(private val dir: File) {
         const val REMINDERS = "reminders.json"
         const val MOMENTS = "moments.json"
         const val STATE = "state.json"
+        /** Idea 33: the brief's skips and the parts you left out ([BriefSkips]). */
+        const val SKIPS = "brief_skips.json"
         const val LOCK_FILE = "routines.lock"
         private val LOCK = Any()
         private val HELD = ThreadLocal.withInitial { HashSet<String>() }
@@ -212,6 +221,7 @@ object RoutineSettingsCodec {
             put("trigger", RoutineCodec.trigger(s.briefTrigger))
             s.briefTriggerBefore?.let { put("trigger_before", RoutineCodec.trigger(it)) }
             put("items", JSONArray().apply { for (i in s.briefItems) put(i.id) })
+            if (s.briefLeftOut.isNotEmpty()) put("left_out", JSONArray().apply { for (i in BriefItem.entries) if (i in s.briefLeftOut) put(i.id) })
             put("lock", s.briefLock.id)
             put("finish_on_unlock", s.finishOnUnlock)
             s.briefLang?.let { put("lang", it.id) }
@@ -237,6 +247,7 @@ object RoutineSettingsCodec {
             online = RoutineCodec.bool(o, "online") ?: d.online,
             briefEnabled = RoutineCodec.bool(b, "enabled") ?: d.briefEnabled,
             briefItems = items,
+            briefLeftOut = b.optJSONArray("left_out")?.let { a -> (0 until a.length()).mapNotNull { BriefItem.of(a.opt(it) as? String) }.toSet() - BriefSkips.NEVER_LEFT_OUT } ?: d.briefLeftOut,
             briefLock = if (b.has("lock")) BriefLock.of(RoutineCodec.str(b, "lock")) else d.briefLock,
             finishOnUnlock = RoutineCodec.bool(b, "finish_on_unlock") ?: d.finishOnUnlock,
             briefLang = RoutineCodec.str(b, "lang")?.let { l -> Lang.entries.firstOrNull { it.id == l } },

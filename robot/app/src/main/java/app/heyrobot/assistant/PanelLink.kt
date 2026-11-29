@@ -110,7 +110,9 @@ object PanelLink {
             val view = views.firstOrNull { it.id == card.pairing }
             val name = LinkNames.of(view, people)
             val sofar = LinkRest.remindersToday(desk.lines.map { it.entry }.filter { it.id != card.id }, card.pairing, now)
-            val a = cardAction(card, name, langs, zone, LinkRest.waitsForLimit(card.type, view?.levels?.get(LinkCapability.REMINDERS), sofar))
+            val a = cardAction(card, name, langs, zone, LinkRest.waitsForLimit(card.type, view?.levels?.get(LinkCapability.REMINDERS), sofar),
+                // polish-r2r-4-e: a plan Robot can't add says why (Allow is in Requests: the panel can't ask for a permission).
+                LinkCardText.calendarLine(card.yes, card.request, app.heyrobot.link.LinkCalendar.access(ctx)) { app.heyrobot.link.LinkCalendar.target(ctx) }) { app.heyrobot.link.LinkCalendar(ctx).canAlert() }
             out += a
             translate(a.id, card.request, card.pairing)
             pairings += card.pairing
@@ -192,14 +194,15 @@ object PanelLink {
 
     private val worker by lazy { java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "robot-link-panel").apply { isDaemon = true } } } // l10n: not text (a thread's name)
 
-    private fun cardAction(card: DeskCard, name: app.heyrobot.core.i18n.Phrase, langs: Langs, zone: ZoneId, limit: Boolean = false): UiAction {
+    private fun cardAction(card: DeskCard, name: app.heyrobot.core.i18n.Phrase, langs: Langs, zone: ZoneId, limit: Boolean = false,
+                           line: app.heyrobot.core.i18n.Phrase? = null, alert: () -> Boolean = { false }): UiAction {
         val id = token(CARD)
         synchronized(this) { held[id] = Held(card, null) }
         val words = LinkCardText.theirWords(card.request)
-        val yes = LinkCardText.yes(card.yes)
+        val yes = LinkCardText.yes(card.yes, card.request, zone, System.currentTimeMillis() / 1000, alert)
         // A spoken yes only where §4.2 allows it (free/busy, events, reminders, ETA), only for a card with a yes, never Add to People.
         val voice = yes != null && LinkPolicy.spokenYes(card.type, card.yes, panelOpen = true, locked = false)
-        val summary = LinkCardText.summary(card.request, name, zone).render(langs)
+        val summary = LinkCardText.summary(card.request, name, zone).render(langs).let { s -> line?.let { LinkStrings.twoLines("first" to s, "second" to it.render(langs)).render(langs) } ?: s }
         return UiAction(id, null, if (limit) summary + " " + LinkStrings.remindersLimit("name" to name).render(langs) else summary, ActionStatus.PENDING,
             if (words.isEmpty()) (if (yes == null) LinkStrings.onlyDecline().render(langs) else null) else LinkStrings.theirWords("name" to name).render(langs),
             body = words.joinToString("\n").ifEmpty { null },
@@ -234,11 +237,13 @@ object PanelLink {
         if (yes && opensRequests(card.yes)) return Tapped.OpenRequests
         // F144: asked before the yes, since the answer's only word back is that it went. Unreadable People: as any answer.
         val nobody = yes && (card.request.body as? app.heyrobot.core.link.requests.CardOffer)?.card?.let { app.heyrobot.core.link.LinkRest.addsNobody(it, PeopleFiles.store(ctx).list()) } == true
-        val ok = c.answer(card.id, if (yes) DeskChoice.YES else DeskChoice.DECLINE)
+        val how = c.answerHow(card.id, if (yes) DeskChoice.YES else DeskChoice.DECLINE)
+        val ok = how != app.heyrobot.core.link.DeskAnswer.NOT
         VoiceLog.add(VoiceEvent.LINK_CARD, (if (!ok) LinkCardCode.FAILED else if (yes) LinkCardCode.YES else LinkCardCode.DECLINE).id, card.type.code)
         if (!ok) return Tapped.Done(ActionStatus.FAILED, LinkStrings.couldntAnswer().render(langs))
         synchronized(this) { held.remove(actionId) }
-        return Tapped.Done(if (yes) ActionStatus.DONE else ActionStatus.DECLINED, (if (nobody) LinkStrings.alreadyHave() else if (yes) LinkStrings.answered() else LinkStrings.declined()).render(langs))
+        return Tapped.Done(if (yes) ActionStatus.DONE else ActionStatus.DECLINED, (if (nobody) LinkStrings.alreadyHave() else if (how == app.heyrobot.core.link.DeskAnswer.NO_CALENDAR) LinkStrings.acceptedNoCalendar()
+            else if (yes) LinkStrings.answered() else LinkStrings.declined()).render(langs))
     }
 
     private fun token(prefix: String): String = prefix + ByteArray(8).also(random::nextBytes).joinToString("") { "%02x".format(it) } // l10n: not text (a random id)

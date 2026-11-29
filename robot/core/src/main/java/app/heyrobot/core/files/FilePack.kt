@@ -44,7 +44,7 @@ object FilePack {
     fun belongs(e: FileEntry, kind: PackKind): Boolean {
         if (e.kind == FileKind.DANGEROUS) return false
         return when (kind) {
-            PackKind.TAX -> e.kind == FileKind.TAX_SLIP || FileTags.TAX in e.tags || e.drawer == Drawers.TAXES
+            PackKind.TAX -> FileCleanup.tax(e)
             PackKind.EXPENSES -> FileTags.BUSINESS in e.tags
         }
     }
@@ -63,7 +63,8 @@ object FilePack {
     /** [kind]'s pack for [year] from [idx] (a travel-mode view leaves hidden drawers out: TravelMode.shown). */
     fun of(idx: FileIndex, kind: PackKind, year: Int, zone: ZoneId = ZoneId.systemDefault()): Pack {
         val all = idx.entries.filter { belongs(it, kind) && yearOf(it, zone) == year }
-        val ok = all.filter { !it.damaged }.sortedWith(compareBy<FileEntry> { FileViews.day(it, zone) }.thenBy { it.from.at })
+        val ok = all.filter { !it.damaged }.map { it to FileViews.day(it, zone) }
+            .sortedWith(compareBy<Pair<FileEntry, LocalDate>> { it.second }.thenBy { it.first.from.at }).map { it.first }
         return Pack(kind, year, ok, all.size - ok.size)
     }
 

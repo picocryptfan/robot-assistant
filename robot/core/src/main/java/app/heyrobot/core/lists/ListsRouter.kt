@@ -78,9 +78,12 @@ sealed class ListsCommand {
         override fun toString(): String = "Check($list, $lang)" // l10n: not text (never your words in a log)
     }
 
-    /** Tick [words] off [list]. Voice never deletes an item (D8, Q4): "remove eggs from the list" ticks too. */
-    data class Tick(val words: String, val list: ListRef, override val lang: Lang) : ListsCommand() {
-        override fun toString(): String = "Tick($list, $lang)" // l10n: not text (never your words in a log)
+    /**
+     * Tick [words] off [list], or with [delete] delete them (lists-delete-143, question 127: "remove", "take … off", "delete",
+     * « enlève », « retire », « ôte », « supprime », « efface » delete, with Undo; "tick off", "cross off", "got", "bought" tick).
+     */
+    data class Tick(val words: String, val list: ListRef, override val lang: Lang, val delete: Boolean = false) : ListsCommand() {
+        override fun toString(): String = "Tick($list, $lang, delete=$delete)" // l10n: not text (never your words in a log)
     }
 
     /** Put [words] back on [list] (untick, or add when it isn't there). */
@@ -110,6 +113,11 @@ sealed class ListsCommand {
         override fun toString(): String = "Recipe(dish=${dish != null}, drops=${drops.size}, recipe=${recipe != null}, $lang)" // l10n: not text (never your words in a log)
     }
 
+    /** fix-followups-143-b: "remove it" after an add of several [items]: which one (nothing changes). */
+    data class Which(val items: List<String>, override val lang: Lang, val delete: Boolean = false) : ListsCommand() {
+        override fun toString(): String = "Which(${items.size}, $lang)" // l10n: not text (never your words in a log)
+    }
+
     /** recipe-list: untick [words] on the open recipe card ("not the oil"). */
     data class Drop(val words: List<String>, override val lang: Lang) : ListsCommand() {
         override fun toString(): String = "Drop(${words.size}, $lang)" // l10n: not text (never your words in a log)
@@ -129,6 +137,10 @@ class ListsHeard(
     val undo: Boolean = false,
     val seen: ListsSeen? = null,
     val lastTurn: Boolean = false,
+    /** fix-followups-143: what the list turn just before this one added (each item as kept), for "remove it". */
+    val added: List<String> = emptyList(),
+    /** fix-wiki-review-143 (8): the "which one should I remove?" Robot just asked, for your answer ("eggs", "the eggs"). */
+    val which: ListsCommand.Which? = null,
 )
 
 object ListsRouter {
@@ -141,8 +153,40 @@ object ListsRouter {
     /** What [text] asks of your lists, or null when it isn't about them. */
     fun route(text: String, heard: ListsHeard = ListsHeard()): ListsCommand? {
         val s = said(text) ?: return null
+        // fix-followups-143 (phone-142-everyday-c 1-2): "actually remove it", « en fait, enlève-le » right after an add reached
+        // the model; "it" is the one item that turn added, ticked as "remove oat milk" is (D8, Q4; question 127 open).
+        if (heard.lastTurn && heard.added.size == 1) removesIt(text)?.let { return ListsCommand.Tick(heard.added[0], ListRef.It, it, deletesIt(text)) }
+        // fix-followups-143-b: after "add milk and eggs", "it" is one of several: Robot asks which, never the model unclaimed.
+        if (heard.lastTurn && heard.added.size > 1) removesIt(text)?.let { return ListsCommand.Which(heard.added, it, deletesIt(text)) }
+        // fix-wiki-review-143 (8): the answer to "Which one should I remove: milk or eggs?" ticks the one you named.
+        if (heard.lastTurn && heard.which != null) picked(text, heard.which)?.let { return ListsCommand.Tick(it, ListRef.It, heard.which.lang, heard.which.delete) }
         return english(s, heard) ?: french(s, heard)
     }
+
+    private val PICK_LEAD = Regex("^(?:(?:remove|delete|take off|take|cross off|tick off|the|enleve|retire|supprime|efface|ote|raye|le|la|les|l|du|des)\\s+)+") // l10n: not text (a pattern)
+    private val PICK_END = Regex("\\s+(?:please|one|stp|svp|s il te plait)$") // l10n: not text (a pattern)
+
+    private fun pick(s: String) = PICK_END.replace(PICK_LEAD.replace(MemoryText.fold(app.heyrobot.core.LightFollowUp.norm(s)), ""), "").trim()
+
+    /** Which of [w]'s items [text] names, as said alone or after "the", "remove the", « les »; null for none or both. */
+    fun picked(text: String, w: ListsCommand.Which): String? {
+        val t = pick(text)
+        if (t.isEmpty()) return null
+        // fix-review-143-rc2 (6): the items lose the same words ("La Croix", "take-out boxes").
+        val hits = w.items.filter { MemoryText.fold(app.heyrobot.core.LightFollowUp.norm(it)) == t || pick(it) == t }
+        return hits.singleOrNull()
+    }
+
+    private val REMOVE_IT_EN = Regex("""^(?:(?:actually|oh|no|wait|sorry|oops|hmm|never mind|nevermind)\s+)*(?:please |can you |could you )?(?:(?:remove|delete) (?:it|that|that one)(?: from (?:the|my) list)?|(?:take|cross|tick|scratch|knock) (?:it|that|that one) off(?: the list| my list)?)(?: please)?$""") // l10n: not text (a pattern)
+    private val REMOVE_IT_FR = Regex("""^(?:(?:en fait|finalement|non|oups|ah|attends|laisse faire)\s+)*(?:peux tu |tu peux )?(?:enleve|retire|supprime|efface|ote|raye|biffe) (?:le|la|ca)(?: de la liste| de ma liste)?(?: stp| svp| s il te plait)?$""") // l10n: not text (a pattern)
+
+    private val TICKS_IT = Regex("""\b(?:cross|tick|scratch|knock|raye|biffe)\b""") // l10n: not text (a pattern)
+
+    /** lists-delete-143: whether the "remove it" in [text] deletes ("remove it", « enlève-le ») rather than ticks ("cross it off"). */
+    fun deletesIt(text: String): Boolean = !TICKS_IT.containsMatchIn(app.heyrobot.core.LightFollowUp.norm(text))
+
+    /** The language of "remove it" in [text] ("actually remove it", « en fait, enlève-le »), or null. */
+    fun removesIt(text: String): Lang? = app.heyrobot.core.LightFollowUp.norm(text).let { t -> if (REMOVE_IT_EN.matches(t)) Lang.EN else if (REMOVE_IT_FR.matches(t)) Lang.FR else null }
 
     /**
      * LS4: the list add_to_list's `list` names (the model's words: "Shopping", "the grocery list", « liste d'épicerie »,
@@ -163,7 +207,9 @@ object ListsRouter {
     // ------------------------------------------------------------------ words
 
     private val LEAD = listOf("hey robot", "robot", "ok robot", "okay robot", "please", "can you", "could you", "would you", "will you", "ok", "okay", // l10n: not text (words Robot hears)
-        "s'il te plait", "stp", "peux-tu", "peux tu", "est-ce que tu peux", "tu peux", "pourrais-tu", "veux-tu") // l10n: not text (words Robot hears)
+        "s'il te plait", "stp", "peux-tu", "peux tu", "est-ce que tu peux", "tu peux", "pourrais-tu", "veux-tu", // l10n: not text (words Robot hears)
+        // fix-followups-143 (followups.tsv cv-lst1.3): "actually remove the eggs", « en fait, enlève le lait ».
+        "actually", "oh", "oops", "sorry", "wait", "en fait", "finalement", "oups") // l10n: not text (words Robot hears)
     private val TAIL = listOf("please", "for me", "thanks", "thank you", "s'il te plait", "stp", "pour moi", "merci") // l10n: not text (words Robot hears)
 
     /**
@@ -536,7 +582,7 @@ object ListsRouter {
         if (end <= start) return null
         val items = s.words.subList(start, end).joinToString(" ")
         if (!ownItems(items) || !takesIt(items, heard, Lang.EN)) return null
-        return ListsCommand.Tick(items, ListRef.It, Lang.EN)
+        return ListsCommand.Tick(items, ListRef.It, Lang.EN, delete = f[0] in REMOVE_EN)
     }
 
     /**
@@ -578,23 +624,24 @@ object ListsRouter {
         val en = Lang.EN
         if (f.size < 2) return null
         val v = f[0]
+        val del = v in REMOVE_EN // lists-delete-143: "take eggs off" deletes; "cross bread off" ticks.
         if (v in TICK_VERB_EN) {
             // "take eggs off (the list)", "cross bread off my grocery list"
             val off = f.indexOf("off")
             if (off > 1) {
                 val items = s.words.subList(1, off).joinToString(" ")
                 if (!ownItems(items)) return null
-                if (off == f.size - 1) return bare(items, done = false, heard, en)?.let { ListsCommand.Tick(items, it, en) }
+                if (off == f.size - 1) return bare(items, done = false, heard, en)?.let { ListsCommand.Tick(items, it, en, del) }
                 var from = off + 1
                 if (f[from] in setOf("of", "from", "on")) from++ // l10n: not text (words Robot hears)
-                return whole(s, from, fr = false, heard)?.let { ListsCommand.Tick(items, it.ref, en) }
+                return whole(s, from, fr = false, heard)?.let { ListsCommand.Tick(items, it.ref, en, del) }
             }
             // "cross off bread (from the shopping list)", "check off sunscreen"
             if (off == 1 && f.size > 2) {
-                split(s, 2, setOf("from", "on", "off"), fr = false, heard)?.let { (items, r) -> return if (ownItems(items)) ListsCommand.Tick(items, r.ref, en) else null }
+                split(s, 2, setOf("from", "on", "off"), fr = false, heard)?.let { (items, r) -> return if (ownItems(items)) ListsCommand.Tick(items, r.ref, en, del) else null }
                 val items = s.words.subList(2, f.size).joinToString(" ")
                 if (!ownItems(items)) return null
-                return bare(items, done = false, heard, en)?.let { ListsCommand.Tick(items, it, en) }
+                return bare(items, done = false, heard, en)?.let { ListsCommand.Tick(items, it, en, del) }
             }
             // "mark eggs as done (on the shopping list)"
             if (v == "mark") {
@@ -613,13 +660,19 @@ object ListsRouter {
                 }
             }
         }
-        // "remove eggs from the shopping list": a tick, never a delete (D8).
-        if (v in REMOVE_EN) split(s, 1, setOf("from"), fr = false, heard)?.let { (items, r) -> return if (ownItems(items)) ListsCommand.Tick(items, r.ref, en) else null }
+        // "remove eggs from the shopping list": a delete, with Undo (lists-delete-143; it ticked from D8 to 1.4.2).
+        if (v in REMOVE_EN) split(s, 1, setOf("from"), fr = false, heard)?.let { (items, r) -> return if (ownItems(items)) ListsCommand.Tick(items, r.ref, en, true) else null }
         // fix-list-remove-142: a bare "remove milk": a tick only when an item you can see (unlocked, or "Hear and tick on the
         // lock screen" on) has those words; never the list in focus alone, so "remove the alarm" keeps its own route, locked too.
         if (v in REMOVE_EN && v != "take") {
             val items = s.words.drop(1).joinToString(" ")
-            if (ownItems(items) && heard.seen?.has(items, en) == true) return ListsCommand.Tick(items, ListRef.Unnamed, en)
+            if (ownItems(items) && heard.seen?.anywhere(items, en) == true) return ListsCommand.Tick(items, ListRef.Unnamed, en, true)
+        }
+        // lists-delete-143: "got eggs", "I bought eggs": a tick, only for an item you can see on your lists, as a bare "remove milk".
+        val g = if (v == "i" && f.size > 2) 1 else 0
+        if (f[g] in setOf("got", "bought")) { // l10n: not text (words Robot hears)
+            val items = s.words.drop(g + 1).joinToString(" ")
+            if (ownItems(items) && heard.seen?.anywhere(items, en) == true) return ListsCommand.Tick(items, ListRef.Unnamed, en)
         }
         return null
     }
@@ -693,9 +746,17 @@ object ListsRouter {
      * says so), when it does; else nothing (it goes on down the chain). [done]: which way, for the reply only.
      */
     private fun bare(items: String, done: Boolean, heard: ListsHeard, lang: Lang): ListRef? {
-        val seen = heard.seen ?: return if (heard.focus) ListRef.Unnamed else null
-        return if (seen.has(items, lang)) ListRef.Unnamed else null
+        // fix-lows-143 (review-fix-list-remove-142-b, Low 4): unseen (locked), the list in focus never for another tool's
+        // thing, so "take my alarm off" or « enlève l'alarme » keeps the alarm's route.
+        val seen = heard.seen ?: return if (heard.focus && !othersThing(items)) ListRef.Unnamed else null
+        // fix-lows-143-b (review-142 item 3): on two lists with none in focus, the panel asks which (Found.Which).
+        return if (seen.anywhere(items, lang)) ListRef.Unnamed else null
     }
+
+    private fun othersThing(items: String): Boolean = items.lowercase().split(Regex("[^\\p{L}]+")).any { it in OTHERS_THING }
+    private val OTHERS_THING = setOf("alarm", "alarms", "alarme", "alarmes", "timer", "timers", "minuterie", "minuteries", "minuteur", "minuteurs", // l10n: not text (words Robot hears)
+        "reminder", "reminders", "rappel", "rappels", "réveil", "réveils", "event", "events", "événement", "événements", "evenement", "evenements", // l10n: not text (words Robot hears)
+        "appointment", "appointments", "rendez", "notification", "notifications", "note", "notes", "reveil", "reveils") // l10n: not text (words Robot hears)
 
     private fun make(s: Said, n: Int, fr: Boolean): ListsCommand? {
         val f = s.folded
@@ -785,6 +846,8 @@ object ListsRouter {
     private val TU = setOf("tu", "il", "elle", "ils", "elles") // l10n: not text (words Robot hears)
     /** « de la » and « de ma » as Québec says them before « liste »: « enlève le pain d'la liste ». */
     private val OFF_FR = setOf("de", "sur", "dans", "des", "du", "d'la", "d'ma") // l10n: not text (words Robot hears)
+    private val DELETE_FR = setOf("enleve", "enlever", "retire", "retirer", "ote", "oter") // l10n: not text (words Robot hears)
+    private val ERASE_FR = setOf("supprime", "supprimer", "efface", "effacer") // l10n: not text (words Robot hears)
     private val TICK_FR = setOf("enleve", "enlever", "retire", "retirer", "raye", "rayer", "coche", "cocher", "ote", "oter", "biffe", "barre") // l10n: not text (words Robot hears)
     private val PUT_BACK_FR = setOf("remets", "remet", "remettre", "decoche", "decocher") // l10n: not text (words Robot hears)
     private val MAKE_FR = listOf("fais", "fais-moi", "fait", "faire", "cree", "creer", "cree-moi", "commence", "commencer", "demarre", "part", "nouvelle", "fais moi") // l10n: not text (words Robot hears)
@@ -848,17 +911,29 @@ object ListsRouter {
 
         // « enlève les œufs de la liste d'épicerie », « raye le pain », « coche la crème solaire »
         val f = s.folded
+        val del = f.size >= 2 && f[0] in DELETE_FR // lists-delete-143: « enlève les œufs » deletes; « raye le pain » ticks.
         if (f.size >= 2 && f[0] in TICK_FR) {
             // fix-list-it: « enlève le lait de celle-là », « retire le pain de là », « ôte les œufs de dessus »: the list in focus.
             IT_OFF_FR.firstOrNull { e -> f.size > e.size + 1 && f.takeLast(e.size) == e }?.let { e ->
                 val items = s.words.subList(1, f.size - e.size).joinToString(" ")
-                return if (ownItems(items) && takesIt(items, heard, fr)) ListsCommand.Tick(items, ListRef.It, fr) else null
+                return if (ownItems(items) && takesIt(items, heard, fr)) ListsCommand.Tick(items, ListRef.It, fr, del) else null
             }
             // « enlève les œufs d'la liste » too (LS8).
-            split(s, 1, OFF_FR, fr = true, heard)?.let { (items, r) -> return if (ownItems(items)) ListsCommand.Tick(items, r.ref, fr) else null }
+            split(s, 1, OFF_FR, fr = true, heard)?.let { (items, r) -> return if (ownItems(items)) ListsCommand.Tick(items, r.ref, fr, del) else null }
             val items = s.words.drop(1).joinToString(" ")
             if (!ownItems(items)) return null
-            return bare(items, done = false, heard, fr)?.let { ListsCommand.Tick(items, it, fr) }
+            return bare(items, done = false, heard, fr)?.let { ListsCommand.Tick(items, it, fr, del) }
+        }
+        // lists-delete-143: « supprime les œufs (de la liste) », « efface le lait »: a delete; bare, only for an item you can see.
+        if (f.size >= 2 && f[0] in ERASE_FR) {
+            split(s, 1, OFF_FR, fr = true, heard)?.let { (items, r) -> return if (ownItems(items)) ListsCommand.Tick(items, r.ref, fr, true) else null }
+            val items = s.words.drop(1).joinToString(" ")
+            if (ownItems(items) && heard.seen?.anywhere(items, fr) == true) return ListsCommand.Tick(items, ListRef.Unnamed, fr, true)
+        }
+        // lists-delete-143: « j'ai acheté les œufs », « j'ai pris le lait »: a tick, only for an item you can see.
+        if (f.size >= 3 && f[0] == "j'ai" && f[1] in setOf("achete", "pris")) { // l10n: not text (words Robot hears)
+            val items = s.words.drop(2).joinToString(" ")
+            if (ownItems(items) && heard.seen?.anywhere(items, fr) == true) return ListsCommand.Tick(items, ListRef.Unnamed, fr)
         }
         // « remets les œufs sur la liste », « décoche le pain »
         if (f.size >= 2 && f[0] in PUT_BACK_FR) {

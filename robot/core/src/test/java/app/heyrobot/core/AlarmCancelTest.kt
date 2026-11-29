@@ -110,4 +110,52 @@ class AlarmCancelTest {
         assertFalse(AlarmCancel.readBack(100L, pause = {}, read = { reads++; 100L }))
         assertEquals(9, reads)
     }
+
+    // fix-cr-14-rem-3-b break 1 (check-fix-cr-14-rem-3): « 7h 30 », « h » joined and the minutes their own word, is 07:30, as
+    // « 7h30 » and « 7 h 30 » are. Fails on c3cb44ad9, which reads hour 7, no minute, exact: a 07:00 or 06:00 next alarm goes
+    // off unasked and the one said still rings. Guards in the list (pass on the base): « 7h30 », « 7 h 30 », « 7h » alone 07:00 exact.
+    @Test fun aJoinedHourThenItsMinutesIsThatAlarm() {
+        val early = LocalTime.of(5, 45)
+        val seven = LocalTime.of(7, 0)
+        fun off(h: Int, m: Int, isNext: Boolean = false) = AlarmCancel.Plan.Dismiss(LocalTime.of(h, m), isNext)
+        val cases = listOf(
+            Triple("annule mon alarme de 7h 30", early, off(7, 30)),
+            Triple("annule mon alarme de 7h 30", seven, off(7, 30)),
+            Triple("annule mon alarme de 7h 30", LocalTime.of(7, 30), off(7, 30, true)),
+            Triple("Annule mon alarme de 7H 30", early, off(7, 30)),
+            Triple("annule l'alarme de 7h 05", early, off(7, 5)),
+            Triple("supprime mon réveil de 18h 45", early, off(18, 45)),
+            Triple("désactive mon cadran de 6h 15", LocalTime.of(6, 0), off(6, 15)),
+            Triple("cancel my 7h 30 alarm", seven, off(7, 30)),
+            Triple("cancel my alarm at 7h 30", early, off(7, 30)),
+            // Guards.
+            Triple("annule mon alarme de 7h30", seven, off(7, 30)),
+            Triple("annule mon alarme de 7 h 30", seven, off(7, 30)),
+            Triple("annule mon alarme de 7h", early, off(7, 0)),
+            Triple("annule mon alarme de 7h", LocalTime.of(19, 0), off(7, 0)),
+            Triple("annule mon alarme de 7h", seven, off(7, 0, true)))
+        val wrong = cases.mapNotNull { (t, seen, want) ->
+            val got = (RoutineRouter.route(t, now) as? RoutineCommand.CantCancel)?.let { AlarmCancel.plan(it, seen) }
+            if (got == want) null else "$t (next $seen) → $got"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    // fix-cr-14-rem-3-b break 4 (check-fix-cr-14-rem-3): a cancel in the vous form is the same cancel as in the tu form. Fails on
+    // c3cb44ad9, whose cancel verbs are tu forms and infinitives only: « annulez mon alarme de 6h30 » is no cancel at all.
+    @Test fun aCancelInTheVousFormIsACancel() {
+        val early = LocalTime.of(5, 45)
+        val cases = listOf(
+            Triple("annulez mon alarme de 6h30", early, AlarmCancel.Plan.Dismiss(LocalTime.of(6, 30), false)),
+            Triple("Annulez mon alarme de 6 h 30", early, AlarmCancel.Plan.Dismiss(LocalTime.of(6, 30), false)),
+            Triple("supprimez mon réveil de 7h", LocalTime.of(19, 0), AlarmCancel.Plan.Dismiss(LocalTime.of(7, 0), false)),
+            Triple("désactivez mon cadran de 6h15", LocalTime.of(6, 15), AlarmCancel.Plan.Dismiss(LocalTime.of(6, 15), true)),
+            Triple("annulez mon alarme", early, AlarmCancel.Plan.Ask(early)),
+            Triple("arrêtez toutes mes alarmes", early, AlarmCancel.Plan.Open(none = false)))
+        val wrong = cases.mapNotNull { (t, seen, want) ->
+            val got = (RoutineRouter.route(t, now) as? RoutineCommand.CantCancel)?.let { AlarmCancel.plan(it, seen) }
+            if (got == want) null else "$t (next $seen) → $got"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
 }

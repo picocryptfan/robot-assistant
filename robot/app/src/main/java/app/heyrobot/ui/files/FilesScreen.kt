@@ -30,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import app.heyrobot.sys.AppLabels
 import app.heyrobot.ui.common.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -535,6 +536,13 @@ fun FilesScreen(
         FilesRequests.pack.value = null
         app.heyrobot.sys.AppPages.filesPack(r)?.let { (k, y) -> PackKind.entries.firstOrNull { it.name.lowercase() == k }?.let { stack = listOf(FilesView.Pack(it, y)) } }
     }
+    // files-1.5-link job 4: a file from a person's page in People.
+    val wanted by FilesRequests.file.collectAsState()
+    LaunchedEffect(wanted) {
+        val id = wanted ?: return@LaunchedEffect
+        FilesRequests.file.value = null
+        stack = listOf(FilesView.File(id))
+    }
 
     SecureWindow()
     val view = stack.lastOrNull() ?: FilesView.Home
@@ -973,7 +981,14 @@ private fun FilePage(
     val dates = remember(e, today) { app.heyrobot.core.files.FileDates.of(e).filter { !it.date.isBefore(today) } }
     val remindersOn by produceState(true) { value = withContext(Dispatchers.IO) { port.settings().reminders != app.heyrobot.core.files.FileReminders.OFF } }
     val people by produceState(emptyList<Pair<String, String>>(), e.people) { value = withContext(Dispatchers.IO) { port.people() } }
-    val robots by produceState(emptyList<Pair<String, app.heyrobot.core.i18n.Phrase>>(), e.id) { value = withContext(Dispatchers.IO) { port.robots() } }
+    // review-files-link-asks L3: one read of who's paired and their modes, taken again when the send dialog opens; the dialog
+    // shows its Robots only once its own read lands, never the older one (review-files-link-fixes L3).
+    var robotsRead by remember { mutableStateOf(0) }
+    val pairedRead by produceState(-1 to emptyList<PairedRobot>(), e.id, robotsRead) { val n = robotsRead; value = n to withContext(Dispatchers.IO) { port.pairedRobots() } }
+    val paired = pairedRead.second
+    val robots = remember(paired) { paired.map { it.id to it.name } }
+    val robotModes = remember(paired) { paired.associate { it.id to it.mode } }
+    val pageScope = rememberCoroutineScope()
     val robotAsk by FilesRequests.robotAsk.collectAsState()
     var pickRobot by remember { mutableStateOf(false) }
     val folders by produceState(emptyList<app.heyrobot.core.link.FolderRec>(), e.id) { value = withContext(Dispatchers.IO) { port.folders().filter { it.state == app.heyrobot.core.link.FolderState.JOINED } } }
@@ -1063,8 +1078,16 @@ private fun FilePage(
             // L8: to a Robot you're paired with (a request's Robot alone while you pick the file it asked for).
             if (robots.isNotEmpty()) {
                 val only = robotAsk?.let { (ask, who) -> ask.pairing to who }
-                PreferenceItem((if (only != null) LinkStrings.sendToNamed("name" to only.second) else LinkStrings.sendToRobot()).str(), null, RIcons.Share,
-                    onClick = { if (only != null) onToRobot(only) else pickRobot = true })
+                PreferenceItem((if (only != null) LinkStrings.sendToNamed("name" to only.second) else LinkStrings.sendToRobot()).str(),
+                    only?.let { robotModes[it.first] }?.let(FilePeer::sendNote)?.str(), RIcons.Share,
+                    onClick = {
+                        if (only == null) { robotsRead++; pickRobot = true }
+                        // review-files-link-fixes L3: the mode read again on tap; changed or gone, it shows first and nothing goes.
+                        else { val shown = robotModes[only.first]; pageScope.launch {
+                            val now = withContext(Dispatchers.IO) { port.pairedRobots() }.firstOrNull { it.id == only.first }
+                            if (now != null && now.mode == shown) onToRobot(only) else robotsRead++
+                        } }
+                    })
             }
             if (folders.isNotEmpty() && robotAsk == null && e.kind != FileKind.DANGEROUS) PreferenceItem(LinkStrings.addToFolder().str(), null, RIcons.Folder, onClick = { pickFolder = true })
             PreferenceItem(stringResource(R.string.files_share), null, RIcons.Share, onClick = onShare)
@@ -1094,7 +1117,9 @@ private fun FilePage(
             }) {}
         }
     }
-    if (pickRobot) PickDialog(LinkStrings.sendToWhom("file" to e.name).str(), robots, { it.second.str() }, onDismiss = { pickRobot = false }) { to ->
+    // review-files-link-fixes L3: the dialog waits for its own read; the page's older one never shows in it.
+    if (pickRobot && pairedRead.first == robotsRead) PickDialog(LinkStrings.sendToWhom("file" to e.name).str(), robots, { it.second.str() }, onDismiss = { pickRobot = false },
+        detail = { r -> robotModes[r.first]?.let(FilePeer::sendNote)?.str() }) { to ->
         pickRobot = false
         onToRobot(to)
     }
@@ -1199,7 +1224,7 @@ private fun Provenance(e: FileEntry, robotName: app.heyrobot.core.i18n.Phrase? =
     val p = e.from
     val appLabel by produceState<String?>(null, p.app) {
         value = p.app?.let { pkg -> withContext(Dispatchers.IO) {
-            try { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }
+            AppLabels.of(ctx, pkg) ?: pkg
         } }
     }
     val source = when (p.source) {
@@ -1297,7 +1322,8 @@ private fun SecureAlert(title: String, text: String?, confirm: String, onDismiss
 
 /** One choice of [entries] (a detail to add, a person); a pick closes it. */
 @Composable
-private fun <T> PickDialog(title: String, entries: List<T>, label: @Composable (T) -> String, onDismiss: () -> Unit, onPick: (T) -> Unit) {
+private fun <T> PickDialog(title: String, entries: List<T>, label: @Composable (T) -> String, onDismiss: () -> Unit,
+                          detail: @Composable (T) -> String? = { null }, onPick: (T) -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         properties = SecureDialog,
@@ -1307,7 +1333,10 @@ private fun <T> PickDialog(title: String, entries: List<T>, label: @Composable (
                 for (e in entries) {
                     Row(Modifier.fillMaxWidth().heightIn(min = RobotTokens.choiceRowHeight).clip(MaterialTheme.shapes.small)
                         .clickable(role = Role.Button) { onPick(e) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(label(e), style = MaterialTheme.typography.bodyLarge)
+                        Column {
+                            Text(label(e), style = MaterialTheme.typography.bodyLarge)
+                            detail(e)?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        }
                     }
                 }
             }

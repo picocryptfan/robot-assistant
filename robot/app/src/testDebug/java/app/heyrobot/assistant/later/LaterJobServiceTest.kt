@@ -23,6 +23,54 @@ class LaterJobServiceTest {
 
     @After fun restore() {
         LaterJobService.runner = saved
+        LaterJobService.fresh = savedFresh
+        LaterJobService.kept = false
+    }
+
+    private val savedFresh = LaterJobService.fresh
+
+    // fix-143-lows (review-fix-142-lows-b L1): a question kept during a run gets a fresh job, not the 10-minute backoff.
+    @Test fun aKeptQuestionGetsAFreshJob() {
+        val fresh = LinkedBlockingQueue<Unit>()
+        LaterJobService.fresh = { fresh.put(Unit); true }
+        LaterJobService.runner = { _, _, _, _ -> LaterJobService.kept = true; false }
+        val finished = LinkedBlockingQueue<Boolean>()
+        assertTrue(Robolectric.setupService(LaterJobService::class.java).start(null) { finished.put(it) })
+        assertEquals(false, finished.poll(5, SECONDS))
+        assertEquals(Unit, fresh.poll(5, SECONDS))
+        assertFalse(LaterJobService.kept)
+    }
+
+    // fix-143-lows-b (review-fix-143-lows nit): a run that asks to run again clears kept and leaves it to the backoff job.
+    @Test fun aKeptQuestionInARunThatRunsAgainGetsNoFreshJob() {
+        val fresh = LinkedBlockingQueue<Unit>()
+        LaterJobService.fresh = { fresh.put(Unit); true }
+        LaterJobService.runner = { _, _, _, _ -> LaterJobService.kept = true; true }
+        val finished = LinkedBlockingQueue<Boolean>()
+        assertTrue(Robolectric.setupService(LaterJobService::class.java).start(null) { finished.put(it) })
+        assertEquals(true, finished.poll(5, SECONDS))
+        synchronized(LaterJobService.ends) {}
+        assertFalse(LaterJobService.kept)
+        assertTrue(fresh.isEmpty())
+    }
+
+    // fix-143-lows: a stopped run clears kept too, and leaves the rest to Android's own reschedule.
+    @Test fun aStoppedRunClearsKept() {
+        val fresh = LinkedBlockingQueue<Unit>()
+        LaterJobService.fresh = { fresh.put(Unit); true }
+        val go = CountDownLatch(1)
+        val began = CountDownLatch(1)
+        LaterJobService.runner = { _, _, _, _ -> LaterJobService.kept = true; began.countDown(); go.await(5, SECONDS); false }
+        val finished = LinkedBlockingQueue<Boolean>()
+        val s = Robolectric.setupService(LaterJobService::class.java)
+        assertTrue(s.start(null) { finished.put(it) })
+        assertTrue(began.await(5, SECONDS))
+        s.stopNow()
+        go.countDown()
+        assertEquals(false, finished.poll(5, SECONDS))
+        synchronized(LaterJobService.ends) {}
+        assertFalse(LaterJobService.kept)
+        assertTrue(fresh.isEmpty())
     }
 
     @Test fun aStopReachesOnlyItsOwnStart() {

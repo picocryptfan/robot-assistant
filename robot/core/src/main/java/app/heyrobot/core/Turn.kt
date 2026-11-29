@@ -247,6 +247,9 @@ interface TurnActions {
 
 enum class TurnPhase { THINKING, CONFIRMING }
 
+/** fix-143-tim-l: the contact a text card is for, its target's name, else its `to` (a number only); empty for any other card. */
+fun cardContact(a: Action?): String = (a as? Action.SendText)?.let { it.target?.name ?: it.to }.orEmpty()
+
 /**
  * One action card in the reply. [action] is set for a card about a valid action (the panel shows an app's icon and
  * the action's button). [body]: the full message, email or note, or what a read tool found. [choices]: the people or
@@ -272,6 +275,8 @@ data class Card(
     val cancel: String? = null,
     /** An app the card offers to open ([Executed.handOff]). */
     val handOff: String? = null,
+    /** fix-143-tim-l: the contact a text card is for, its words while it waits (CardAnswer.newAsk); empty: no contact. */
+    val name: String = cardContact(action),
     /** The tick box next to [choices] that remembers the one tapped ("Always use this for “mom”"); null: none. */
     val remember: String? = null,
     /** While it waits, the card also offers to allow reading the contacts ([Prepared.Ready.allowContacts]). */
@@ -464,6 +469,11 @@ class TurnRunner(
      * rings. Null: not checked (the panel's own calls, a routine's step, a skill, a helper).
      */
     private val heard: TurnWords? = null,
+    /**
+     * fix-clock-timer-it-b: a timer was handed to the Clock app ([TimerAsk.clockTimerKnown]): a set_timer call with no length
+     * says Robot can't see the Clock app's timers, rather than asking how long.
+     */
+    private val clockTimer: Boolean = false,
     /**
      * auto-open-plan §2: the apps (package names) a routine's or skill's save card let open without asking, for its own
      * open steps only. Never set for a skill made from content.
@@ -760,7 +770,9 @@ class TurnRunner(
     }
 
     /** A helper's call checked first: one of the tools offered to it, its input fitting the schema; then the usual reading. */
-    private fun parse(raw: RawToolCall): ParsedCall {
+    private fun parse(call: RawToolCall): ParsedCall {
+        // A router's kind (ask_robot's file kinds) is the panel's own: a model's or a helper's call never carries one.
+        val raw = if (model.appCalls || call.routed == null) call else call.copy(routed = null)
         // A tool the model is never told about stays out of its reach (0.8's call tool: "call Mom" is the panel's, not the model's).
         if (!model.appCalls && ToolName.of(raw.name)?.forModel == false) return ParsedCall.Invalid(raw.name.take(40), ToolStrings.unknownTool())
         if (!remote) return ToolCalls.parse(raw)
@@ -807,7 +819,14 @@ class TurnRunner(
             budget--
             tried += raw
             when (parsed) {
-                is ParsedCall.Invalid -> {
+                // fix-clock-timer-it-b: set_timer with no length, after your own words (as an alarm's time; "cancel it" after a Clock app timer reached the model): no
+                // "Couldn't do 'Timers'" card. The turn ends with one plain line: how long, or that the Clock app's timers aren't Robot's to see.
+                is ParsedCall.Invalid -> if (heard != null && !remote && !model.appCalls && parsed.tool == ToolName.SET_TIMER.id && parsed.reason == ToolStrings.timerLength().en()) {
+                    askBack = if (clockTimer && !TimerAsk.asksNew(heard.words)) TurnStrings.clockTimersUnseen() else TurnStrings.timerHowLong()
+                    val o = Outcome(ToolName.SET_TIMER, ActionStatus.INVALID, parsed.reason, text = parsed.why)
+                    out += raw.name to ActionOutcome.forModel(ActionStatus.INVALID.toolResponse(parsed.reason), o)
+                    record(o)
+                } else {
                     // The card in the reply language; the model reads the reason as it was written, English.
                     view.card(Card(newId(), ToolName.of(parsed.tool), couldntDo(parsed.tool).render(langs), ActionStatus.INVALID,
                         parsed.why.orEn(parsed.reason, langs), remote = remote))
@@ -868,11 +887,20 @@ class TurnRunner(
     /** What a refusal for the lock says: during a phone lock, that the lock closes it (unlocking wouldn't help, §6). */
     private fun unlockText(t: ToolName): Phrase = if (actions.phoneLock) app.heyrobot.core.i18n.LockStrings.closedNow() else ApprovalGate.unlockText(t)
 
+    /** polish-rem-2-b R-2.3: an event this turn got the alert a remind turn asked for. */
+    private var remindAlertSet = false
+
     private suspend fun decideAndRun(called: Action, speak: Boolean): Pair<Pair<String, Map<String, Any?>>, Boolean> {
-        // 1.1.2: an event's end is the one you said when the call names none (core AlarmWords.saidEnd).
+        // 1.1.2: an event's end is the one you said when the call names none (core AlarmWords.saidEnd); polish-rem-2 R-2.3:
+        // a "remind me" turn's event gets its alert (AlarmWords.remindAlert).
         // everyday-1.2.2-a bug 6: a note you dictated is saved in your words (core NoteDictation).
-        val asked = if (called is Action.AddEvent && heard != null && !remote) AlarmWords.saidEnd(called, heard)
-            else if (called is Action.AddNote && heard != null && !remote && !untrusted) NoteDictation.keep(called, heard.words) else called
+        // fix-known-fail-143-b: a timer the model set keeps the name you gave it (core OwnTimerPhrases.keep).
+        val asked = if (called is Action.AddEvent && heard != null && !remote) AlarmWords.saidEnd(AlarmWords.remindAlert(called, heard), heard)
+            else if (called is Action.AddNote && heard != null && !remote && !untrusted) NoteDictation.keep(called, heard.words)
+            else if (called is Action.SetTimer && heard != null) OwnTimerPhrases.keep(called, heard.words) else called
+        // polish-rem-2-b R-2.3: a remind turn's event that gets no alert (its time isn't one you said), unless one this turn did.
+        if (asked is Action.AddEvent && asked.alert) remindAlertSet = true
+        val unsaidRemind = asked is Action.AddEvent && !asked.alert && heard != null && !remote && !remindAlertSet && AlarmWords.reminds(heard)
         val id = newId()
         /** The card as it ended ([detail]: its line, in the reply language) and what the model is told ([model], English). */
         fun done(a: Action, status: ActionStatus, detail: String?, launched: Boolean = false, r: Executed? = null, model: String? = detail,
@@ -969,6 +997,9 @@ class TurnRunner(
             asked = a.action.tool in this.asked, remote = remote, online = a.action.online, trusted = trusted, messages = messages.active,
             saidLocked = messages.saidLocked, named = named).let { if ((unnamed || ((unsaid || (ticksOnly && open != null)) && !named) || (open != null && !actions.openNamed)) && it == GateDecision.RUN) GateDecision.CONFIRM else it }
             .let { if (emergency && (it == GateDecision.NEEDS_UNLOCK || it == GateDecision.DISABLED)) GateDecision.RUN else it }
+            // Q113 (review-fix-files-voice-send open 1): a file sent or asked for by voice always shows its card, whatever ask_robot's level;
+            // so do an ETA, a reminder and a contact card (voice-words-paired, Q120: "tell", "remind", "send" to someone paired).
+            .let { if (it == GateDecision.RUN && (a.action as? Action.AskRobot)?.ready?.kind in ALWAYS_CARD) GateDecision.CONFIRM else it }
         if (messages.active && decision == GateDecision.CONFIRM) VoiceLog.add(VoiceEvent.MSG_GUARD,
             if (fromMessage.isEmpty()) app.heyrobot.core.messages.GuardCode.ASKED else app.heyrobot.core.messages.GuardCode.TAP_REQUIRED)
         val chosen = when (decision) {
@@ -983,9 +1014,16 @@ class TurnRunner(
         if (!emergency && ApprovalGate.lockedOut(chosen, actions.locked, actions.settings)) {
             return done(chosen, ActionStatus.NEEDS_UNLOCK, unlockText(chosen.tool))
         }
+        /** polish-rem-2-b R-2.3: [unsaidRemind]'s event, added with no alert: Robot's line says so and how to get one. */
+        fun noAlertWord(e: Executed): Executed {
+            val line = e.spokenText ?: e.spoken?.let(Phrase::plain)
+            if (!unsaidRemind || e.status != ActionStatus.DONE || line == null || (chosen as? Action.AddEvent)?.alert != false) return e
+            val p = Phrase.join(line, app.heyrobot.core.i18n.ToolStrings.remindNoAlert())
+            return e.copy(spoken = p.en(), spokenText = p)
+        }
         fun finish(ran: Executed): Pair<Pair<String, Map<String, Any?>>, Boolean> {
             // W4: a helper's web search answers the helper (its results as the call's result); only Gemma's ends the turn.
-            val r0 = if (remote) HelperTools.forHelper(ran) else ran
+            val r0 = noAlertWord(if (remote) HelperTools.forHelper(ran) else ran)
             // review-auto-open 6: the first app that opened with no card says, on its card, where that is turned off (once).
             // The card shows text only when its English is the detail (orEn), so both change; the model still gets r0's detail.
             val r = if (named && decision == GateDecision.RUN && r0.status.succeeded && actions.firstOpenWithoutCard())
@@ -1048,4 +1086,8 @@ class TurnRunner(
             else -> choices.getOrNull(pick)?.action
         }
     }
+
+/** ask_robot's kinds that show their card at any level (Q113, Q120). */
+private val ALWAYS_CARD = setOf(app.heyrobot.core.link.LinkAskKind.FILE_SEND, app.heyrobot.core.link.LinkAskKind.FILE_ASK,
+    app.heyrobot.core.link.LinkAskKind.ETA, app.heyrobot.core.link.LinkAskKind.REMINDER, app.heyrobot.core.link.LinkAskKind.CONTACT)
 }

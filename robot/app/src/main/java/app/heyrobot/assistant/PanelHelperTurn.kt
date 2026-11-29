@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant
 
+import app.heyrobot.sys.AppLabels
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.currentCoroutineContext
@@ -226,10 +227,7 @@ internal class PanelHelperTurn(
     private fun closedByLock(h: HelperConfig): Boolean = port.locked() && (!h.locked || port.someoneElse())
 
     private fun appLabel(pkg: String?): String? = pkg?.let {
-        try {
-            val pm = port.ctx.packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(it, 0)).toString().trim().takeIf { l -> l.isNotEmpty() && l != it }
-        } catch (_: Exception) { null }
+        AppLabels.of(port.ctx, it)?.trim()?.takeIf { l -> l.isNotEmpty() && l != it }
     }
 
     /**

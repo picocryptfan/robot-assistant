@@ -6,6 +6,10 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
+    <!-- The car screen is dark by default (polish-car-1-f, F4): dark before its first frame too, whatever the phone's theme. -->
+    <style name="Theme.Robot.Car" parent="Theme.Robot">
+        <item name="android:windowBackground">@android:color/system_surface_dark</item>
+    </style>
     <style name="Theme.Robot.Translucent" parent="android:Theme.Translucent.NoTitleBar">
         <item name="android:windowAnimationStyle">@null</item>
     </style>

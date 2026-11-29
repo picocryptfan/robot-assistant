@@ -38,13 +38,12 @@ import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.update.UpdateInstaller
 import app.heyrobot.update.Updater
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
+import app.heyrobot.ui.testing.ResumedOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.robolectric.RuntimeEnvironment
 import org.junit.Assert.assertEquals
@@ -78,7 +77,7 @@ class UpdatesSettingsTest {
         rule.onNodeWithText("Check now").assert(hasText("Last checked today at 14:05. You're up to date.")).performClick()
         assertEquals(1, checks)
         rule.onNodeWithText("Download").assertDoesNotExist()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun anUpdateOffersDownloadSkipAndGitHubAndAsksForInstallAccess() {
@@ -96,7 +95,7 @@ class UpdatesSettingsTest {
         rule.onNode(hasScrollAction()).performScrollToNode(hasText("Allow Robot to install updates"))
         rule.onNodeWithText("Open").performClick()
         assertEquals(listOf("download", "skip", "github", "allow"), taps)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun aCheckedDownloadOffersInstall() {
@@ -150,7 +149,7 @@ class UpdatesSettingsTest {
         switch("Download updates on Wi-Fi").assertIsNotEnabled()
         assertEquals(listOf(UpdateSettings(testBuilds = true), UpdateSettings(testBuilds = true, installWithoutAsking = true),
             UpdateSettings(autoCheck = false, testBuilds = true, installWithoutAsking = true)), seen)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     // Phone, 5 Nov 2026: "Android's own window then asks you to confirm." showed with Install updates without asking on.
@@ -182,10 +181,7 @@ class UpdatesSettingsTest {
                 }
             }
         }
-        val life = object : LifecycleOwner {
-            val reg = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
-            override val lifecycle: Lifecycle get() = reg
-        }
+        val life = ResumedOwner()
         var reads = 0
         var open: ((Intent) -> Boolean)? = null
         rule.show {
@@ -201,7 +197,7 @@ class UpdatesSettingsTest {
         rule.runOnIdle { assertEquals(true, open!!(page)) }
         assertEquals(listOf(page), opened)
         assertEquals(shown + 1, rule.runOnIdle { reads })
-        rule.runOnIdle { life.reg.currentState = Lifecycle.State.CREATED; life.reg.currentState = Lifecycle.State.RESUMED }
+        rule.runOnIdle { life.registry.currentState = Lifecycle.State.CREATED; life.registry.currentState = Lifecycle.State.RESUMED }
         assertEquals(shown + 2, rule.runOnIdle { reads })
     }
 
@@ -246,7 +242,7 @@ class UpdatesSettingsTest {
         assertEquals(emptyList<UpdateSettings>(), seen)
         rule.onNodeWithText("Use Robot's own repository").assert(hasText("picocryptfan/robot-assistant")).performClick()
         assertEquals(listOf(UpdateSettings()), seen)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp-mdpi")
@@ -278,7 +274,7 @@ class UpdatesSettingsTest {
         rule.onNode(hasScrollAction()).performScrollToNode(hasText("Access token"))
         rule.onNodeWithText("github_pat_…WXYZ").assertExists()
         rule.onNode(isDialog()).assertDoesNotExist()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNode(hasScrollAction()).performScrollToNode(hasText("Remove the access token"))
         rule.onNodeWithText("Remove the access token").performClick()
         rule.onNodeWithText("Remove the access token?").assertExists()
@@ -300,7 +296,7 @@ class UpdatesSettingsTest {
         rule.waitUntil(5_000) { rule.onAllNodes(hasText("Checks once a day")).fetchSemanticsNodes().isNotEmpty() }
         rule.onRow("Updates").assert(hasText("Checks once a day")).performClick()
         assertEquals(listOf("openPage ${Page.Settings(SettingsRoutes.UPDATES)}"), log)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     /** 0.7: only an update error offers "Report this", which opens Send feedback with the updater's codes. */
@@ -319,7 +315,7 @@ class UpdatesSettingsTest {
         }
         rule.onRow("Report this").assert(hasText("Send the developer a bug report with the updater's codes", substring = true)).performClick()
         assertEquals(1, reports)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun light() {
@@ -342,7 +338,7 @@ class UpdatesSettingsTest {
         rule.onNodeWithText("Skip this version").assertExists()
         rule.onNodeWithText("Remove the access token").assertExists()
         rule.onNode(isDialog()).assertDoesNotExist()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("updates_font200")
     }
 
@@ -360,7 +356,7 @@ class UpdatesSettingsTest {
         rule.onNodeWithText("Robot can't tell you when an update is available", substring = true).assertExists()
         rule.onNodeWithText("Open").performClick()
         assertEquals(1, taps)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun notificationsOnOrNoDailyCheckSayNothing() {

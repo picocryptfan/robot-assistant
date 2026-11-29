@@ -4,7 +4,6 @@ package app.heyrobot.ui.settings
 import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -39,6 +38,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import app.heyrobot.R
 import app.heyrobot.core.RoutineCards
+import app.heyrobot.core.RoutineDraftCodec
 import app.heyrobot.core.TimeWindow
 import app.heyrobot.core.i18n.LockStrings
 import app.heyrobot.core.lock.AppMode
@@ -132,10 +132,10 @@ fun PhoneLockEditScreen(initial: PhoneLock, isNew: Boolean, d: PhoneLockData, ac
     fun dayset() = days.map { DayOfWeek.of(it) }.toSet()
     fun draft(): PhoneLock? {
         val rule = when (kind) {
-            LockRule.KIND_TIME -> LockRule.Time(TimeWindow(time(from) ?: return null, time(to) ?: return null), dayset())
-            LockRule.KIND_ALARM -> LockRule.Alarm(TimeWindow(time(from) ?: return null, time(to) ?: return null), alarmMin, dayset())
-            else -> if (limit) LockRule.App(AppMode.LIMIT, app, limitMin = limitMin, until = time(until) ?: return null)
-                else LockRule.App(AppMode.FIRST, app, if (startAlarm) AppStart.Alarm else AppStart.At(time(at) ?: return null, dayset()), minutes = appMin, latestMin = latest)
+            LockRule.KIND_TIME -> LockRule.Time(TimeWindow(RoutineDraftCodec.time(from) ?: return null, RoutineDraftCodec.time(to) ?: return null), dayset())
+            LockRule.KIND_ALARM -> LockRule.Alarm(TimeWindow(RoutineDraftCodec.time(from) ?: return null, RoutineDraftCodec.time(to) ?: return null), alarmMin, dayset())
+            else -> if (limit) LockRule.App(AppMode.LIMIT, app, limitMin = limitMin, until = RoutineDraftCodec.time(until) ?: return null)
+                else LockRule.App(AppMode.FIRST, app, if (startAlarm) AppStart.Alarm else AppStart.At(RoutineDraftCodec.time(at) ?: return null, dayset()), minutes = appMin, latestMin = latest)
         }
         return initial.copy(name = LockLimits.name(name) ?: name, on = on, rule = rule,
             extras = LockExtras(people = people, maps = maps, music = music, apps = apps))
@@ -164,7 +164,7 @@ fun PhoneLockEditScreen(initial: PhoneLock, isNew: Boolean, d: PhoneLockData, ac
         // seal-people-fix 5: the call list follows the lock's People: act.edit rewrites it (PhoneLockSettings).
         if (!ok || full) scope.launch { snackbar.showSnackbar(if (full) tooMany else notSaved) } else onBack()
     }
-    val labels = remember(apps, music, app) { (apps + listOfNotNull(music, app.takeIf { it.isNotEmpty() })).associateWith { appLabel(ctx, it) } }
+    val labels = remember(apps, music, app) { (apps + listOfNotNull(music, app.takeIf { it.isNotEmpty() })).associateWith { PhoneInfo.labelOr(ctx, it) } }
     // seal-people: opened off the main thread (People is sealed, and its lock may be held by a merge).
     // seal-people-fix 3: null until People has opened (and while it can't be): the row waits, so Save never drops anyone.
     // seal-people-fix-b 1: and why not, when only Start over or an update helps.
@@ -346,16 +346,11 @@ internal object LockPeople {
     fun kept(picked: List<String>, everyone: List<app.heyrobot.core.Person>?): List<String>? = everyone?.let { e -> picked.filter { p -> e.any { it.id == p } } }
 }
 
-private val HM = Regex("([01]?[0-9]|2[0-3]):[0-5][0-9]")
-
-/** "22:00" or "7:30" as a time, or null. */
-private fun time(s: String): LocalTime? = s.trim().takeIf { HM.matches(it) }?.let { LocalTime.parse(it.padStart(5, '0')) }
-
 @Composable
 private fun TimePref(title: String, value: String, problem: String, onSave: (String) -> Unit) {
     TextPreference(title, value, "", title, stringResource(R.string.lock_time_hint), RIcons.Timer,
         keyboard = KeyboardOptions(keyboardType = KeyboardType.Text, autoCorrectEnabled = false),
-        validate = { if (time(it) == null) problem else null }) { t -> time(t)?.let { onSave(LockCodec.hm(it)) } }
+        validate = { if (RoutineDraftCodec.time(it) == null) problem else null }) { t -> RoutineDraftCodec.time(t)?.let { onSave(LockCodec.hm(it)) } }
 }
 
 @Composable
@@ -418,21 +413,10 @@ private fun AppsDialog(title: String, apps: List<String>, max: Int, music: Boole
     )
 }
 
-private fun launcherApps(ctx: Context, music: Boolean = false): List<Pair<String, String>> = try {
-    val pm = ctx.packageManager
+private fun launcherApps(ctx: Context, music: Boolean = false): List<Pair<String, String>> {
+    val keep: (String) -> Boolean = { it != ctx.packageName && it !in LockGate.NEVER_OPEN && LockLimits.validPackage(it) }
     // Music: the apps that say they are one (CATEGORY_APP_MUSIC, in <queries>), else every launcher app.
-    val musicApps = if (!music) emptyList() else pm.queryIntentActivities(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC), PackageManager.MATCH_ALL)
-        .map { it.activityInfo.packageName }
-    (musicApps.ifEmpty { pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_ALL).map { it.activityInfo.packageName } })
-        .distinct()
-        .filter { it != ctx.packageName && it !in LockGate.NEVER_OPEN && LockLimits.validPackage(it) }
-        .map { it to appLabel(ctx, it) }.sortedBy { it.second.lowercase() }
-} catch (_: Throwable) {
-    emptyList()
-}
-
-private fun appLabel(ctx: Context, pkg: String): String = try {
-    ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
-} catch (_: Throwable) {
-    pkg
+    val musicApps = if (!music) emptyList()
+        else PhoneInfo.launcherApps(ctx, keep, query = Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC))
+    return musicApps.ifEmpty { PhoneInfo.launcherApps(ctx, keep) }
 }

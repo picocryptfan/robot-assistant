@@ -45,13 +45,16 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.RobolectricTestRunner
 import java.time.LocalDate
@@ -99,13 +102,13 @@ class RoutinesSettingsTest {
     fun inFrench() {
         rule.show { RoutinesScreen(data(), RobotSettings(), facts(), actions(), log.actions, SnackbarHostState(), onBack = {}, now = now) }
         rule.onNodeWithText("Tes routines").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("routines_fr")
     }
 
     @Test fun theRoutinesPageListsTheBriefYourRoutinesAndWhatWaits() {
         rule.show { RoutinesScreen(data(), RobotSettings(), facts(), actions(), log.actions, SnackbarHostState(), onBack = {}, now = now) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Every weekday at 17:00 · 2 steps\nLast run: yesterday 17:00 · a time · 2 steps, 1 ready").assertExists()
         rule.shot("routines_light")
         // The brief's switch: its card first (Open-Meteo listed), then on.
@@ -133,7 +136,7 @@ class RoutinesSettingsTest {
         // What routines need: the calendar and the weather's place aren't allowed here; Allow asks in the app.
         rule.scrollToText("Calendar")
         rule.onAllNodes(hasText("Allow") and androidx.compose.ui.test.hasClickAction()).assertCountEquals(2)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun warningsSayWhyRoutinesWontRun() {
@@ -150,9 +153,30 @@ class RoutinesSettingsTest {
         assertEquals("openSetup", log.last())
     }
 
+    // polish-rem-3-c M1: "Reminders" muted, the permission granted: Allow opens Android's notification page for Robot, where
+    // the channel is. Fails on a0d6fb81a: Allow asks for both permissions again, already granted, so nothing happens.
+    @Test fun allowWithThePermissionGrantedOpensAndroidsNotificationPage() {
+        var granted by mutableStateOf(true)
+        // Calendar and location granted, so the notifications row's Allow is the page's only one.
+        rule.show { RoutinesScreen(data().copy(facts = allFacts.copy(notifications = false, calendar = true, location = true)), RobotSettings(), facts(notificationsGranted = granted), actions(),
+            log.actions, SnackbarHostState(), onBack = {}, now = now) }
+        rule.scrollToText("Allow")
+        rule.onNodeWithText("Allow").performClick()
+        val app = RuntimeEnvironment.getApplication()
+        val opened = Shadows.shadowOf(app).nextStartedActivity
+        assertEquals(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS, opened?.action)
+        assertEquals(app.packageName, opened.getStringExtra(android.provider.Settings.EXTRA_APP_PACKAGE))
+        assertFalse("Allow asked for permissions already granted: $log", "askPermissions" in log)
+        // Not granted: Android's own dialog asks, as before.
+        granted = false
+        rule.waitForIdle()
+        rule.onNodeWithText("Allow").performClick()
+        assertEquals("askPermissions", log.last())
+    }
+
     @Test fun theBriefsPageLooksLikeSettings() {
         rule.show { BriefSettingsScreen(data(RoutineSettings(briefEnabled = true, briefOnline = true)), RoutineActions(), SnackbarHostState(), onBack = {}) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("routines_brief")
     }
 
@@ -212,7 +236,7 @@ class RoutinesSettingsTest {
     @Test fun anAlarmStartWithoutClockSaysSoOnItsPage() {
         rule.show { RoutineEditScreen(wakeUp, false, data().copy(facts = noClock), actions(), SnackbarHostState(), onBack = {}, now = now) }
         rule.onNodeWithText("Needs a Clock app, and there's none on this phone: turning off an alarm won't start anything.").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("routine_edit_no_clock")
     }
 
@@ -225,7 +249,7 @@ class RoutinesSettingsTest {
         rule.onNodeWithText("Clock app").assertExists()
         rule.onNodeWithText("Clock doesn't tell other apps when an alarm ends").assertExists()
         rule.onNodeWithText("Start at a set time instead").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun grapheneOsClockByDefaultSaysNothingMore() {
@@ -252,7 +276,7 @@ class RoutinesSettingsTest {
     @Test fun theBriefsPageWithoutClockSaysSo() {
         rule.show { BriefSettingsScreen(data(RoutineSettings(briefEnabled = true, briefOnline = true)).copy(facts = noClock), RoutineActions(), SnackbarHostState(), onBack = {}) }
         rule.onNodeWithText("Needs a Clock app", substring = true).assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("routines_brief_no_clock")
     }
 
@@ -272,10 +296,10 @@ class RoutinesSettingsTest {
 
     @Test fun aRoutinesPageLooksLikeSettings() {
         rule.show { RoutineEditScreen(leaving, false, data(), actions(), SnackbarHostState(), onBack = {}, now = now) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("routine_edit")
         rule.scrollToText("Delete")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp-mdpi")
@@ -283,7 +307,7 @@ class RoutinesSettingsTest {
         var back = 0
         rule.show { RoutineEditScreen(Routine("r-9", "", RoutineTrigger.At(LocalTime.of(7, 0), RoutineWords.WEEKDAYS), emptyList(), created = 0), true,
             data(), actions(), SnackbarHostState(), onBack = { back++ }, now = now) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         // Nothing to save yet: it says what is missing.
         rule.onNodeWithText("Save").performClick()
         rule.inDialog("Give the routine a name.", substring = true).assertExists()

@@ -9,19 +9,7 @@
 # The libsherpa-onnx-jni.so it installs is sherpa-onnx's own release, for the unit tests: an APK needs tools/build_sherpa.sh.
 # Usage: tools/fetch_third_party.sh [--install]
 set -euo pipefail
-# A copy goes to a new file renamed into place, never written into the old one: a hard link to the old file elsewhere
-# (a worktree made by wt-local.sh) keeps its bytes, and a failed copy leaves the old file. cp_new SRC... DEST (a file, or
-# a folder that exists).
-cp_new() {
-  local d="${!#}" s t tmp
-  for s in "${@:1:$#-1}"; do
-    t=$d; [ -d "$d" ] && t="$d/${s##*/}"
-    # A hidden name (.NAME.new.PID): one left by a run cut short is never packaged (AGP skips dotfiles).
-    [[ $t == */* ]] && tmp="${t%/*}/.${t##*/}.new.$$" || tmp=".$t.new.$$"
-    cp -- "$s" "$tmp" || { rm -f -- "$tmp"; return 1; }
-    mv -f -- "$tmp" "$t" || return 1
-  done
-}
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 VOICE="$HERE/voice/src/main"
 TMP="$(mktemp -d)"

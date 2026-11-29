@@ -32,6 +32,9 @@ data class SpendQuery(val category: String? = null, val merchant: String? = null
 data class Spending(val byCurrency: Map<String?, Long>, val files: Int, val check: Int, val kinds: Set<FileKind>, val refunds: Int = 0)
 
 object FileSpending {
+    private val NON_WORD = Regex("[^\\p{L}\\d]+") // l10n: not text (a parser's pattern)
+    private val NON_WORD_APOS = Regex("[^\\p{L}\\d'’]+") // l10n: not text (a parser's pattern)
+
     /** The kinds a question adds up: receipts; bills too when the words say bills or the spending is on utilities (billed). */
     fun kinds(q: SpendQuery): Set<FileKind> = when {
         q.bills -> setOf(FileKind.BILL)
@@ -136,7 +139,7 @@ object FileSpending {
     /** F86: where a merchant's name may match: the whole name run together ("walmart", "Wal-Mart") and each word, with and without what follows an apostrophe ("Tim Horton's", « L'Épicerie »): "Gap" isn't in Singapore. */
     private fun starts(name: String): List<String> {
         val f = FileFields.fold(name)
-        val words = f.split(Regex("[^\\p{L}\\d]+")) + f.split(Regex("[^\\p{L}\\d'’]+")).map(::key) // l10n: not text (a parser's pattern)
+        val words = f.split(NON_WORD) + f.split(NON_WORD_APOS).map(::key) // l10n: not text (a parser's pattern)
         return (words + key(name)).filter { it.isNotEmpty() }
     }
 }
@@ -173,14 +176,15 @@ object FileDates {
     }
 
     /**
-     * What is coming up in [idx] from [today]: filed files' dates of [kinds], each until [to] (null: its kind's [AHEAD]),
-     * soonest first. Never a damaged file's, nor one waiting for a delete's Undo ([hidden]).
+     * What is coming up in [idx] from [today]: filed files' dates of [kinds], from [from] (a span's first day,
+     * FileMoneyText.from) each until [to] (null: its kind's [AHEAD]), soonest first. Never a damaged file's, nor one
+     * waiting for a delete's Undo ([hidden]).
      */
     fun upcoming(idx: FileIndex, today: LocalDate, kinds: Set<DateKind> = DateKind.entries.toSet(), to: LocalDate? = null,
-        hidden: Set<FileId> = emptySet()): List<FileDate> =
+        hidden: Set<FileId> = emptySet(), from: LocalDate = today): List<FileDate> =
         idx.entries.asSequence().filter { it.state == FileState.FILED && !it.damaged && it.id !in hidden }
             .flatMap { of(it).asSequence() }
-            .filter { d -> d.kind in kinds && !d.date.isBefore(today) && !d.date.isAfter(to ?: today.plusDays(AHEAD.getValue(d.kind))) }
+            .filter { d -> d.kind in kinds && !d.date.isBefore(from) && !d.date.isAfter(to ?: today.plusDays(AHEAD.getValue(d.kind))) }
             .sortedWith(compareBy<FileDate> { it.date }.thenBy { it.kind.ordinal })
             .toList()
 
@@ -237,6 +241,25 @@ object FileRemind {
         return put(idx, e, encode(now - kind), e.fields[FIELD]?.by ?: FieldBy.YOU)
     }
 
+    /**
+     * [e] after you set its date field [key]: that date's reminder moved to [FileDates.remindOn] its new date, or dropped
+     * when the date is gone or has passed (m20-1). Its other reminders stay; [e] as it was when that date had none.
+     */
+    fun follow(e: FileEntry, key: String, nextBrief: LocalDate): FileEntry {
+        val kind = DateKind.entries.firstOrNull { it.field == key } ?: return e
+        val set = of(e)
+        if (kind !in set) return e
+        val on = FileDates.of(e).firstOrNull { it.kind == kind }?.let { FileDates.remindOn(it, nextBrief) }
+        val value = encode(if (on == null) set - kind else LinkedHashMap(set).apply { put(kind, on) })
+        val fields = LinkedHashMap(e.fields)
+        if (value.isEmpty()) fields.remove(FIELD) else fields[FIELD] = FileField(value, e.fields.getValue(FIELD).by)
+        return e.copy(fields = fields)
+    }
+
+    /** The day [d]'s reminder set for [on] is said from: [on], or its date's lead day when [on] is after the date (m20-1). */
+    private fun saidFrom(d: FileDate, on: LocalDate): LocalDate =
+        if (on.isAfter(d.date)) d.date.minusDays(FileDates.LEAD.getValue(d.kind)) else on
+
     private fun put(idx: FileIndex, e: FileEntry, value: String, by: FieldBy): FileIndex? {
         val fields = LinkedHashMap(e.fields)
         if (value.isEmpty()) fields.remove(FIELD) else fields[FIELD] = FileField(value, by)
@@ -250,12 +273,12 @@ object FileRemind {
     fun due(idx: FileIndex, today: LocalDate, hidden: Set<FileId> = emptySet()): List<FileDate> =
         idx.entries.asSequence().filter { it.state == FileState.FILED && !it.damaged && it.id !in hidden }.flatMap { e ->
             val set = of(e)
-            FileDates.of(e).asSequence().filter { d -> set[d.kind]?.let { on -> !on.isAfter(today) } == true && !d.date.isBefore(today) }
+            FileDates.of(e).asSequence().filter { d -> set[d.kind]?.let { on -> !saidFrom(d, on).isAfter(today) } == true && !d.date.isBefore(today) }
         }.sortedWith(compareBy<FileDate> { it.date }.thenBy { it.kind.ordinal }).toList()
 
     /**
      * "Add to my brief on its own" (Settings › Files' Reminders from files): [ids] (files just filed) with a reminder set,
-     * by Robot, for each of their dates coming up ([FileDates.AHEAD]); the brief says each from [FileDates.remindOn].
+     * by Robot, for each of their dates still to come, however far (fix-cr-14-rem-12, l13-1); the brief says each from [FileDates.remindOn].
      * Only ever a brief reminder: never the calendar (D11).
      */
     fun autoAdd(idx: FileIndex, ids: Collection<FileId>, now: ZonedDateTime): FileIndex {
@@ -266,7 +289,7 @@ object FileRemind {
             val e = out.entry(id) ?: continue
             if (e.state != FileState.FILED || e.damaged) continue
             for (d in FileDates.of(e)) {
-                if (d.date.isBefore(today) || d.date.isAfter(today.plusDays(FileDates.AHEAD.getValue(d.kind)))) continue
+                if (d.date.isBefore(today)) continue
                 val on = FileDates.remindOn(d, next) ?: continue
                 set(out, d, on, FieldBy.READ)?.let { out = it }
             }
@@ -324,10 +347,11 @@ object FileSubscriptions {
         for ((_, group) in bills.groupBy { b -> b.fields["merchant"]?.value?.let { FileFields.fold(it).filter(Char::isLetterOrDigit) }.orEmpty() }) {
             val merchantKey = group.firstOrNull()?.fields?.get("merchant")?.value ?: continue
             if (merchantKey.isBlank()) continue
-            val byMonth = group.groupBy { YearMonth.from(FileViews.day(it, zone)) }
+            // A bill in a month to come (an undated bill counts in its due month) counts in this one (m20-3).
+            val byMonth = group.groupBy { YearMonth.from(FileViews.day(it, zone)).let { m -> if (m.isAfter(now)) now else m } }
             val months = byMonth.keys.sortedDescending()
             val last = months.first()
-            if (last.isBefore(now.minusMonths(RECENT_MONTHS)) || last.isAfter(now)) continue
+            if (last.isBefore(now.minusMonths(RECENT_MONTHS))) continue
             var run = 1
             while (run < months.size && months[run] == last.minusMonths(run.toLong())) run++
             if (run < MIN_MONTHS) continue
@@ -409,7 +433,8 @@ object FileCleanup {
             } ?: continue
             out[e.id] = Cleanup(e, why)
         }
-        return out.values.sortedWith(compareBy<Cleanup> { it.why.ordinal }.thenBy { FileViews.day(it.entry, zone) })
+        return out.values.map { it to FileViews.day(it.entry, zone) }
+            .sortedWith(compareBy<Pair<Cleanup, LocalDate>> { it.first.why.ordinal }.thenBy { it.second }).map { it.first }
     }
 
     /** The copy that stays: one you named, else the first that came in. */

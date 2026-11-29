@@ -74,8 +74,8 @@ class CallTargetTest {
         assertTrue(plan("Mom", listOf(momMobile, momWork, momHome)) is CallPlan.Choose)
         val twins = plan("Mom", listOf(momMobile, momMobile.copy(number = "+1 514 555 0999"))) as CallPlan.Choose
         assertEquals(listOf("Martine Martin, mobile, ending 0101", "Martine Martin, mobile, ending 0999"), twins.card.options.map { it.label })
-        // More than three: the call tool's card on the screen, as a typed "call Mom".
-        assertEquals(CallPlan.OnScreen("Several people match. Pick one on the screen.", CallOnScreen.TOO_MANY),
+        // More than three numbers for one person: the call tool's card on the screen, with a line naming them (polish-car-8 C-8.1).
+        assertEquals(CallPlan.OnScreen("Martine Martin has more than three numbers. Pick one on the screen, or say which kind, like mobile or work.", CallOnScreen.TOO_MANY),
             plan("Mom", listOf(momMobile, momWork, momHome, momHome.copy(number = "5145550404"))))
     }
 
@@ -262,27 +262,45 @@ class DrivingTest {
     @Test fun navigation() {
         val home = SavedPlace.of("Maison", 45.5, -73.6)!!
         val s = CarSettings(home = home)
-        val here = 45.52 to -73.58
-        val r = CarNavigate.plan(NavDestination.Home, s, here, locked = false, trusted = false, lang = EN) as NavPlan.Route
-        assertEquals("om://route?sll=45.520000,-73.580000&saddr=Here&dll=45.500000,-73.600000&daddr=Maison&type=vehicle", r.uri)
-        assertEquals("Route ready in your maps app. Tap Start to go.", r.say)
-        assertEquals("L’itinéraire est prêt dans ton appli de cartes. Touche Démarrer pour partir.",
-            CarNavigate.plan(NavDestination.Home, s, here, false, false, FR).say)
+        val r = CarNavigate.plan(NavDestination.Home, s, locked = false, trusted = false, lang = EN) as NavPlan.Route
+        assertEquals("geo:45.500000,-73.600000?q=45.500000,-73.600000(Maison)", r.uri) // M-3.1: no start point
+        assertEquals("Opened in your maps app.", r.say) // M-3.2
+        assertEquals("C’est ouvert dans ton appli de cartes.",
+            CarNavigate.plan(NavDestination.Home, s, false, false, FR).say)
         assertEquals(NavKind.HOME, r.kind)
-        // Without a position: the place itself.
-        assertTrue((CarNavigate.plan(NavDestination.Home, s, null, false, false, EN) as NavPlan.Route).uri.startsWith("geo:45.500000,-73.600000"))
-        assertEquals(NavPlan.NoPlace("Save your work address in Settings › Car mode first."), CarNavigate.plan(NavDestination.Work, s, here, false, false, EN))
-        assertEquals("Enregistre d’abord l’adresse de ton domicile dans Réglages, Mode auto.", CarNavigate.plan(NavDestination.Home, CarSettings(), here, false, false, FR).say)
+        // Where the phone is plays no part: the place itself (M-3.1).
+        assertTrue((CarNavigate.plan(NavDestination.Home, s, false, false, EN) as NavPlan.Route).uri.startsWith("geo:45.500000,-73.600000"))
+        assertEquals(NavPlan.NoPlace("Save your workplace in Settings › Car mode first."), CarNavigate.plan(NavDestination.Work, s, false, false, EN))
+        assertEquals("Enregistre d’abord ton domicile dans Réglages, Mode auto.", CarNavigate.plan(NavDestination.Home, CarSettings(), false, false, FR).say)
         // Locked: a saved place in a trusted session; otherwise unlock.
-        assertEquals(NavPlan.Unlock("Unlock to start the route."), CarNavigate.plan(NavDestination.Home, s, here, true, false, EN))
-        assertEquals(CarNavigate.ROUTE_LOCKED.en, CarNavigate.plan(NavDestination.Home, s, here, true, true, EN).say)
-        assertEquals(NavPlan.Unlock("Unlock to start the route."), CarNavigate.plan(NavDestination.Other("airport"), s, here, true, true, EN))
-        assertEquals(NavPlan.Search("airport", "Pick it in your maps app."), CarNavigate.plan(NavDestination.Other("airport"), s, here, false, false, EN))
+        assertEquals(NavPlan.Unlock("Unlock to start the route."), CarNavigate.plan(NavDestination.Home, s, true, false, EN))
+        assertEquals(CarNavigate.ROUTE_LOCKED.en, CarNavigate.plan(NavDestination.Home, s, true, true, EN).say)
+        assertEquals(NavPlan.Unlock("Unlock to start the route."), CarNavigate.plan(NavDestination.Other("airport"), s, true, true, EN))
+        assertEquals(NavPlan.Search("airport", "Pick it in your maps app."), CarNavigate.plan(NavDestination.Other("airport"), s, false, false, EN))
         // Nothing waits for when you're stopped.
         for (l in listOf(CarNavigate.ROUTE_READY, CarNavigate.ROUTE_LOCKED, CarNavigate.PICK_IN_MAPS)) {
             assertFalse(l.en, l.en.contains("stopped") || l.fr.contains("arrêté"))
         }
-        assertTrue(CarNavigate.plan(NavDestination.Nearest("gas station"), s, here, false, false, EN) is NavPlan.Nearest)
+        assertTrue(CarNavigate.plan(NavDestination.Nearest("gas station"), s, false, false, EN) is NavPlan.Nearest)
+    }
+
+    // M-3.2 (polish-mkt-3, docs/plans/2.0-marketable.md): what Robot says when your maps app opens a saved place is true
+    // for every link it opens. Organic Maps now shows the place (Route to, then Start), Google Maps its own route, other
+    // apps the place: so no "Route ready" and no Start before there is one. No home or work saved: save the place, not
+    // "an address". Fails on a1fc86f0b at its first line ("Route ready in your maps app. Tap Start to go.").
+    @Test fun theRouteLinesClaimNoRouteBeforeThereIsOne() {
+        assertEquals("Opened in your maps app.", CarNavigate.ROUTE_READY.get(EN))
+        assertEquals("C’est ouvert dans ton appli de cartes.", CarNavigate.ROUTE_READY.get(FR))
+        assertEquals("Opened in your maps app. Unlock to see it.", CarNavigate.ROUTE_LOCKED.get(EN))
+        assertEquals("C’est ouvert dans ton appli de cartes. Déverrouille pour voir.", CarNavigate.ROUTE_LOCKED.get(FR))
+        for (l in listOf(CarNavigate.ROUTE_READY, CarNavigate.ROUTE_LOCKED)) {
+            assertFalse(l.en, l.get(EN).contains("Start") || l.get(EN).contains("Route"))
+            assertFalse(l.fr, l.get(FR).contains("Démarr") || l.get(FR).contains("itinéraire"))
+        }
+        assertEquals("Save your home in Settings › Car mode first.", CarNavigate.noPlace(true, EN))
+        assertEquals("Save your workplace in Settings › Car mode first.", CarNavigate.noPlace(false, EN))
+        assertEquals("Enregistre d’abord ton domicile dans Réglages, Mode auto.", CarNavigate.noPlace(true, FR))
+        assertEquals("Enregistre d’abord ton lieu de travail dans Réglages, Mode auto.", CarNavigate.noPlace(false, FR))
     }
 
     @Test fun theDriveBrief() {

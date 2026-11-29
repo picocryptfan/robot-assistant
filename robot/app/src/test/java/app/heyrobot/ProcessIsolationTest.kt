@@ -11,6 +11,7 @@ import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.AfterClass
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
@@ -30,7 +31,7 @@ import org.w3c.dom.Element
  * token goes to api.github.com only.
  */
 class ProcessIsolationTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val ns = "http://schemas.android.com/apk/res/android"
 
     private fun main(module: String) = File(root, "$module/src/main")
@@ -39,15 +40,14 @@ class ProcessIsolationTest {
     private fun sources(dir: File) = dir.walkTopDown().filter { it.isFile && (it.name.endsWith(".kt") || it.name.endsWith(".java")) }.toList()
     private val modules = listOf("core", "brain", "voice", "helpers", "mt", "link", "wiki", "app")
     /** Our code (not the copied sherpa-onnx API), as "module/relative/path.kt". */
-    private val ours: Map<String, File> by lazy {
-        modules.flatMap { m -> sources(File(java(m), "app/heyrobot")).map { "$m/${it.relativeTo(File(java(m), "app/heyrobot")).path}" to it } }.toMap()
-    }
+    private val ours: Map<String, File>
+        get() = oursOnce ?: modules.flatMap { m -> sources(File(java(m), "app/heyrobot")).map { "$m/${it.relativeTo(File(java(m), "app/heyrobot")).path}" to it } }.toMap().also { oursOnce = it }
 
     /** Source (Kotlin or Java) without comments and string literals, so only real code references count. */
-    private fun code(f: File): String = Source.strip(f.readText(), keepStrings = false, kotlin = f.name.endsWith(".kt"))
+    private fun code(f: File): String = codeOf.getOrPut(f) { Source.strip(f.readText(), keepStrings = false, kotlin = f.name.endsWith(".kt")) }
 
     /** Source without comments, string literals kept (a URL in a string is one the code may use). */
-    private fun withoutComments(f: File): String = Source.strip(f.readText(), keepStrings = true, kotlin = f.name.endsWith(".kt"))
+    private fun withoutComments(f: File): String = textOf.getOrPut(f) { Source.strip(f.readText(), keepStrings = true, kotlin = f.name.endsWith(".kt")) }
 
     private fun usersOf(pattern: Regex, files: Map<String, File> = ours) = files.filter { pattern.containsMatchIn(code(it.value)) }.keys.sorted()
 
@@ -142,7 +142,8 @@ class ProcessIsolationTest {
         // (0.8: routines' speaking service starts itself the same way; 1.2.4: the app's Car mode button starts it in :voice.)
         // (Read it to me's reading service starts itself in :voice the same way.)
         assertEquals(listOf("app/assistant/TermuxResultReceiver.kt", "app/assistant/conversation/ConversationService.kt", "app/assistant/read/ReadingService.kt",
-            "app/assistant/routines/RoutineSpeakingService.kt", "app/ui/car/CarButton.kt"),
+            "app/assistant/routines/RoutineSpeakingService.kt",
+            "app/sys/PairHoldService.kt", "app/ui/car/CarButton.kt"),
             usersOf(Regex("""\bstartForegroundService\(""")))
         assertEquals(listOf("app/assistant/TermuxResultReceiver.kt", "app/assistant/TermuxTool.kt"), usersOf(Regex("""\bTermuxSend\b""")))
         // The result PendingIntent: explicit to the receiver, one-shot and mutable (Termux fills the result in), made there only.
@@ -395,7 +396,11 @@ class ProcessIsolationTest {
         // 1.5 (§5.4): nor Robot to Robot's :link side: the link module, libsignal, the app's link package and its vault; L3: the
         // push connector, Tor's and the carriers' classes and LinkService's internals (main binds it by its name in core's
         // LinkIpcProtocol), and :linkparse's service (L4).
-        assertEquals(emptyList<String>(), usersOf(Regex("""\bapp\.heyrobot\.(r2r|link|linkparse)\b|\borg\.signal\b|\borg\.unifiedpush\b|\bcom\.google\.crypto\.tink\b|\b(LinkVault|LinkStores|KeystoreLinkKeys|KeystoreInboxKeys|LinkNode|LinkRuntime|LinkJobService|LinkPushReceiver|TorRuntime|TorControl|LinkParseService)\b"""), mainFiles))
+        val linkRx = Regex("""\bapp\.heyrobot\.(r2r|link|linkparse)\b|\borg\.signal\b|\borg\.unifiedpush\b|\bcom\.google\.crypto\.tink\b|\b(LinkVault|LinkStores|KeystoreLinkKeys|KeystoreInboxKeys|LinkNode|LinkRuntime|LinkJobService|LinkPushReceiver|TorRuntime|TorControl|LinkParseService)\b""")
+        // r2r-msg-2-d F2: RobotApp names exactly one thing of :link's, once: its process entry, which does nothing outside :link.
+        val linkEntry = "app.heyrobot.link.LinkProcessStart.start(p)"
+        assertTrue("RobotApp starts :link's process entry", linkEntry in code(mainFiles.getValue("app/RobotApp.kt")))
+        assertEquals(emptyList<String>(), mainFiles.filter { (k, f) -> linkRx.containsMatchIn(code(f).let { if (k == "app/RobotApp.kt") it.replaceFirst(linkEntry, "") else it }) }.keys.sorted())
         // And the :voice code must not load LiteRT or the fast translation engine either (it binds :brain and :mt by class name).
         assertEquals(emptyList<String>(), usersOf(Regex("""litertlm|\bGemmaEngine\b|\bBrainService\b|\bapp\.heyrobot\.mt\b|\b(MtService|BergamotEngine|Slimt)\b"""),
             ours.filterKeys { it.startsWith("app/assistant/") || it.startsWith("voice/") }))
@@ -523,6 +528,13 @@ class ProcessIsolationTest {
         assertFalse(Regex("""\bRLog\b|\bVoiceLog\b|\bLog\.[a-z]+\(|\bprintln\(""").containsMatchIn(code(ours.getValue(activity))))
         // Under a phone lock the tile names only what it leaves open.
         assertInOrder(a.body("private suspend fun showMusic("), "CarSessions.read(", "PanelMusic.carMayShow(it.pkg)", "CarSessions.shown(")
+        // fix-car-resume-143-b: the tile's app reaches car mode's kept store as a package name only, through CarResume.encode.
+        assertHas(a.body("private suspend fun showMusic("), "CarModeController.tileNow(onTile ?: opens, music.playing, pinned?.pkg)")
+        val c = flatCode(kt("app", "assistant/car/CarModeController.kt"))
+        assertHas(c, "fun tileNow(pkg: String?, playing: Boolean, pinned: String?)")
+        assertHas(c.body("fun tileNow("), "pkg?.takeIf { it in playedThisDrive || it == pinned }")
+        assertHas(c.body("private fun write("), "putString(RESUME_PREF + car, CarResume.encode(s))")
+        assertEquals(1, c.count("putString(RESUME_PREF"))
         // Android asks for notification access; without it a failure means no sessions, and no prompt.
         val r = flatCode(kt("app", "assistant/car/CarSessions.kt"))
         assertHas(r.body("internal fun guarded("), "catch (_: Exception) { emptyList() }")
@@ -565,7 +577,7 @@ class ProcessIsolationTest {
         assertEquals("\${applicationId}.car", car.getAttributeNS(ns, "taskAffinity"))
         val a = flatCode(kt("app", "assistant/car/CarModeActivity.kt"))
         assertHas(a.body("override fun onCreate("), "setTaskDescription(", "HandsFreeStrings.carMode()", "R.mipmap.ic_launcher")
-        assertHas(a.body("private fun refresh("), "finishAndRemoveTask()", "setRecentsScreenshotEnabled(CarRecents.picture(messages.lines.isNotEmpty(), turn != null, trusted, widget))", "slotNow(isInMultiWindowMode, off")
+        assertHas(a.body("private fun refresh("), "finishAndRemoveTask()", "setRecentsScreenshotEnabled(CarRecents.picture(messages.lines.isNotEmpty(), turn != null, trusted, widget || nextTurn != null || directionsNow.line != null))", "slotNow(isInMultiWindowMode, off")
         assertHasNot(a.body("override fun onDestroy("), "CarModeController.end(")
         assertFalse(code(ours.getValue("app/assistant/car/CarModeActivity.kt")).contains(" finish()"))
     }
@@ -634,7 +646,7 @@ class ProcessIsolationTest {
         assertInOrder(a.body("private fun openSettings("), "closed(CarOpen.settings(HandsFreeHub.phone().locked))", "startActivity(")
         // The whole list comes through the launcher query the manifest already has: no new <queries> entry and no overlay.
         assertHas(flatCode(kt("app", "ui/settings/CarLayoutSettings.kt")).body("internal fun launcherApps("), "Intent.CATEGORY_LAUNCHER")
-        assertFalse(java.io.File("src/main/AndroidManifest.xml").readText().contains("SYSTEM_ALERT_WINDOW"))
+        assertFalse(java.io.File(Repo.root, "app/src/main/AndroidManifest.xml").readText().contains("SYSTEM_ALERT_WINDOW"))
     }
 
     /** Every screen that explains notification access says the car tile uses it too (the review of the merge, 30 Oct 2026). */
@@ -749,6 +761,8 @@ class ProcessIsolationTest {
             "app.heyrobot.assistant.backup.BackupActivity",
             // 1.1: a skill's "Continue" tap, where its one-time token is kept (skillsStayOnThePhone).
             "app.heyrobot.assistant.skills.SkillContinueReceiver",
+            // Skills 1.2: a skill's home-screen shortcut, whose one-time token the panel takes in :voice (aSkillShortcutShowsOnlyACard).
+            "app.heyrobot.assistant.skills.SkillShortcutActivity",
             // 1.2: the setup guide's GPU self-test, run by BrainKeeper, the only client of :brain (theSelfTestStaysOnThePhone).
             "app.heyrobot.assistant.GpuCheckService",
             // Skills connections (C3): a connection's window, where its key is pasted and Test runs (connectionsStayBehindTheirChecks).
@@ -764,10 +778,14 @@ class ProcessIsolationTest {
             // Signal later: the job that runs a kept web search, beside web search and its gate (webSearchStaysInTheVoiceProcessBehindItsChecks).
             "app.heyrobot.assistant.later.LaterJobService",
             // Ask about your screenshots: the charging pass, beside the model's one-shot client (theFileOneShotsAreToolFreeFramedAndSendOnlyAJpeg).
-            "app.heyrobot.assistant.shots.ShotsJobService")
+            "app.heyrobot.assistant.shots.ShotsJobService",
+            // polish-rem-alerts: Robot's own reminder alert, beside the timers' receiver (OwnAlerts).
+            "app.heyrobot.sys.OwnAlertReceiver")
         for (n in voice) assertEquals(n, ":voice", proc(n))
         assertEquals("false", exported("app.heyrobot.assistant.PanelLaunchActivity"))
         assertEquals(0, c("app.heyrobot.assistant.PanelLaunchActivity").getElementsByTagName("intent-filter").length)
+        assertEquals("false", exported("app.heyrobot.assistant.skills.SkillShortcutActivity"))
+        assertEquals(0, c("app.heyrobot.assistant.skills.SkillShortcutActivity").getElementsByTagName("intent-filter").length)
         // The everyday set's Ask Robot (everyday-set-plan.md §7.2, D19; E7, deliberately): Robot's second exported component
         // that takes content from any app, in :voice. Exported only because the text menu and the share sheet must reach it;
         // two filters, exactly PROCESS_TEXT of text/plain and SEND of text/plain, image/* and audio/* (several files are
@@ -852,11 +870,13 @@ class ProcessIsolationTest {
         assertEquals(":mt", proc("app.heyrobot.mt.MtService"))
         assertEquals("false", exported("app.heyrobot.mt.MtService"))
         assertEquals("ai.robot_app.permission.INTERNAL", perm("app.heyrobot.mt.MtService"))
-        val main = listOf("app.heyrobot.ui.MainActivity", "app.heyrobot.boot.BootReceiver", "app.heyrobot.boot.BootCheckReceiver",
+        val main = listOf("app.heyrobot.ui.MainActivity", "app.heyrobot.sys.PairHoldService", "app.heyrobot.boot.BootReceiver", "app.heyrobot.boot.BootCheckReceiver",
             "app.heyrobot.people.CheogramListener", "app.heyrobot.sys.ExportProvider", "app.heyrobot.boot.UpdatedReceiver", "app.heyrobot.update.UpdateJobService",
             "app.heyrobot.update.InstallStatusReceiver",
             // 0.7: the panel's way to your messages, beside the listener that holds them.
             "app.heyrobot.people.MessagesBridge",
+            // car-directions: the car screen's way to your next turn, beside the listener that reads it.
+            "app.heyrobot.people.DirectionsBridge",
             // Caller name: the call screening service, beside the messages' buffer it reads.
             "app.heyrobot.calls.CallerNameService",
             // 1.4, Robot Files: the share target and scanning's camera hand-off (theShareTargetOnlyCopies); F7: the copies
@@ -896,6 +916,14 @@ class ProcessIsolationTest {
         assertEquals("ai.robot_app.permission.INTERNAL", perm("app.heyrobot.link.LinkService"))
         assertEquals(0, linkSvc.getElementsByTagName("intent-filter").length)
         for (a in listOf("isolatedProcess", "foregroundServiceType", "directBootAware")) assertEquals(a, "", linkSvc.getAttributeNS(ns, a))
+        // r2r-pair-walkthrough F3 (deliberately): the pairing hold binds LinkService from main for 3 minutes at most, so the
+        // freezer can't stop :link mid-pairing: a shortService (no permission of its own), not exported, no intent filter.
+        val hold = c("app.heyrobot.sys.PairHoldService")
+        assertEquals("", proc("app.heyrobot.sys.PairHoldService"))
+        assertEquals("false", exported("app.heyrobot.sys.PairHoldService"))
+        assertEquals("shortService", hold.getAttributeNS(ns, "foregroundServiceType"))
+        assertEquals(0, hold.getElementsByTagName("intent-filter").length)
+        for (a in listOf("isolatedProcess", "permission", "directBootAware")) assertEquals(a, "", hold.getAttributeNS(ns, a))
         assertEquals(":link", proc("app.heyrobot.link.LinkJobService"))
         assertEquals("false", exported("app.heyrobot.link.LinkJobService"))
         assertEquals("android.permission.BIND_JOB_SERVICE", perm("app.heyrobot.link.LinkJobService"))
@@ -954,7 +982,7 @@ class ProcessIsolationTest {
             "app.heyrobot.assistant.GpuCheckService", "app.heyrobot.sys.ScanProvider", "app.heyrobot.sys.FilesOutProvider",
             "app.heyrobot.ui.lists.ListsTickReceiver", "app.heyrobot.assistant.connect.ConnectionWindow", "app.heyrobot.sys.FilesOutExpiry",
             "app.heyrobot.ui.today.TodayRefresh", "app.heyrobot.people.HoldEnd", "app.heyrobot.sys.ReportExpiry",
-            "app.heyrobot.sys.ReportPicked"))
+            "app.heyrobot.sys.ReportPicked", "app.heyrobot.sys.OwnAlertReceiver"))
             assertEquals(n, "false", exported(n))
         // Today H9 (home-design §6.3, deliberately): its widget's provider is exported as a widget provider must be, with
         // exactly the APPWIDGET_UPDATE filter and its meta-data, the system's broadcasts only (BIND_APPWIDGET, today-fix-c 8);
@@ -1071,6 +1099,11 @@ class ProcessIsolationTest {
         assertEquals(setOf("android.intent.action.BOOT_COMPLETED", "android.intent.action.TIME_SET", "android.intent.action.TIMEZONE_CHANGED",
             "android.intent.action.MY_PACKAGE_REPLACED"), routineActions)
         assertEquals("", c("app.heyrobot.assistant.routines.RoutineAlarmReceiver").getAttributeNS(ns, "directBootAware"))
+        // polish-rem-alerts: Robot's own reminder alert hears only boot, updates and clock or zone changes (its alarm comes
+        // by class name).
+        assertEquals(setOf("android.intent.action.BOOT_COMPLETED", "android.intent.action.MY_PACKAGE_REPLACED",
+            "android.intent.action.TIME_SET", "android.intent.action.TIMEZONE_CHANGED"),
+            c("app.heyrobot.sys.OwnAlertReceiver").getElementsByTagName("action").let { nl -> (0 until nl.length).map { (nl.item(it) as Element).getAttributeNS(ns, "name") } }.toSet())
         // 0.5.0: the session is a microphone foreground service; the tile only the system binds.
         assertEquals("microphone", c("app.heyrobot.assistant.conversation.ConversationService").getAttributeNS(ns, "foregroundServiceType"))
         assertEquals("true", exported("app.heyrobot.assistant.conversation.ConversationTileService"))
@@ -1244,8 +1277,15 @@ class ProcessIsolationTest {
         // LockGate.ROBOT_COVERED, its own task so a pause never joins the lock cover's singleTask task. Step by step's window
         // takes none (fix-step-by-step-b, verify_apk's twelve): in :voice, not exported, out of recents, in
         // LockGate.ROBOT_COVERED, a new task of its own each time (documentLaunchMode always, launchMode standard, as Android
-        // asks) so Stop or the idle end lands on the page it reads, not on Robot's last screen.
-        assertEquals(12, affinities.size)
+        // asks) so Stop or the idle end lands on the page it reads, not on Robot's last screen. Skills 1.2: a skill shortcut's
+        // window (ai.robot_app.shortcut) 13, so its tap's CLEAR_TASK clears only its own task, never Robot's open Settings.
+        // L12: the exact names, not their count, so a wrong one in a right count fails, naming it.
+        val want = listOf("capture", "car", "check", "delete", "headset", "lock", "pause", "pick", "shortcut", "summary",
+            "transcribe", "voiceprint", "widget").map { "ai.robot_app.$it" }
+        val missing = want.toMutableList().apply { affinities.forEach { remove(it) } }
+        val extra = affinities.toMutableList().apply { want.forEach { remove(it) } }
+        assertTrue("task affinities: missing $missing, extra $extra", missing.isEmpty() && extra.isEmpty())
+        assertEquals("ai.robot_app.shortcut", comps.getValue("app.heyrobot.assistant.skills.SkillShortcutActivity").getAttributeNS(ns, "taskAffinity"))
         comps.getValue("app.heyrobot.assistant.steps.StepsActivity").let { s ->
             assertEquals("always", s.getAttributeNS(ns, "documentLaunchMode"))
             for (a in listOf("taskAffinity", "launchMode")) assertEquals(a, "", s.getAttributeNS(ns, a))
@@ -1409,6 +1449,10 @@ class ProcessIsolationTest {
         val queried = queries.getElementsByTagName("action").let { nl -> (0 until nl.length).map { (nl.item(it) as Element).getAttributeNS(ns, "name") } }.toSet()
         assertTrue(queried.containsAll(listOf("android.intent.action.DIAL", "android.intent.action.CALL") + app.heyrobot.core.headset.HeadsetEntry.ACTIONS))
         assertTrue("tel" in schemes)
+        // polish-rem-alerts: who shows calendar alerts (OwnAlerts.appShowsAlerts): EVENT_REMINDER with content: in one <intent>.
+        val alertQueries = queries.getElementsByTagName("intent").let { nl -> (0 until nl.length).map { nl.item(it) as Element } }
+        assertTrue(alertQueries.any { i -> i.getElementsByTagName("action").let { a -> (0 until a.length).any { (a.item(it) as Element).getAttributeNS(ns, "name") == "android.intent.action.EVENT_REMINDER" } } &&
+            i.getElementsByTagName("data").let { d -> (0 until d.length).any { (d.item(it) as Element).getAttributeNS(ns, "scheme") == "content" } } })
     }
 
     /**
@@ -1417,6 +1461,25 @@ class ProcessIsolationTest {
      * voice process only asks which file to load (ModelStore.plan), and :brain reads a model's header (core LiteRtLm, no
      * network) before it loads it.
      */
+    /**
+     * simplify-14 m08-4, m09-4: every download's and import's space check counts every store's downloads under way, through
+     * one sum (sys Downloads.pending), each store leaving out only its own; no store adds the others up by hand.
+     */
+    @Test fun everySpaceCheckCountsEveryDownload() {
+        val sum = flatCode(kt("app", "sys/Downloads.kt"))
+        assertInOrder(sum, "ModelStore.pendingBytes(ctx, except = model)", "VoiceModelStore.pendingBytes(ctx, except = voice)",
+            "MtModelStore.pendingBytes(ctx, except = mt)", "if (search) 0L else SearchModelStore.pendingBytes(ctx)",
+            "WikiStore.pendingBytes(ctx, wiki)", "WikiStore.pendingBytes(ctx)")
+        val stores = mapOf("ModelStore" to 3, "MtModelStore" to 1, "VoiceModelStore" to 1, "SearchModelStore" to 1, "WikiStore" to 1)
+        for ((store, sites) in stores) {
+            val f = flatCode(kt("app", "sys/$store.kt"))
+            assertEquals(store, sites, f.count(Regex("""\bDownloads\.pending\(""")))
+            assertEquals(store, 0, f.count(Regex("""\b(Model|MtModel|VoiceModel|SearchModel|Wiki)Store\.pendingBytes\(""")))
+        }
+        assertEquals(listOf("app/sys/Downloads.kt"), usersOf(Regex("""\b(Model|MtModel|VoiceModel|SearchModel|Wiki)Store\.pendingBytes\(""")))
+        assertEquals(1, flatCode(kt("app", "sys/MtModelStore.kt")).count("val pending = Downloads.pending(ctx, mt = b)"))
+    }
+
     @Test fun modelsDownloadOnlyFromTheMainApp() {
         // The everyday set, deliberately: What went online's writer (sys/NetLog) reads the rows of the downloads the stores
         // started, to record how each ended; it enqueues and removes nothing (everyNetworkPathIsRecorded).
@@ -1799,7 +1862,8 @@ class ProcessIsolationTest {
         // 1.4, RP5: core ReportKey, and the main app's ReportOut (Send's sealed file, sealed by :link) and ReportKeys join the scan.
         // 1.4, RP5: core SentReports (Reports you sent: reference, date, kind, parts) and its page SentReportsSettings join the scan.
         // fix-bug-card-14 L5: ReportPeople (People's names for the hide list, read through PeopleFiles) joins the scan.
-        assertEquals(19, feedback.size)
+        // fix-feedback-voice-log: core ReportMark ("that didn't work"'s mark and the voice log codes copied with it) joins the scan.
+        assertEquals(21, feedback.size)  // fix-voice-log-n6: + core SessionAnswers (no I/O)
         assertEquals(emptyList<String>(), usersOf(Regex("""\bjava\.net\.(URL\b|HttpURLConnection|Socket)|HttpsURLConnection|openConnection|\bokhttp3\b|DownloadManager|""" +
             """\bWebView\b|ConnectivityManager|\bURL\("""), feedback))
         assertEquals(emptyList<String>(), usersOf(Regex("""\bandroid\.util\.Log\b|\bLog\.[a-z]\(|\bprintln\(|System\.(out|err)"""), feedback))
@@ -1836,8 +1900,13 @@ class ProcessIsolationTest {
         assertEquals(listOf("app/assistant/PanelFeedback.kt"), usersOf(Regex("""\bFeedbackFiles\.(prefill|openIntent)\(""")))
         assertEquals(listOf("app/ui/settings/FeedbackSettings.kt"), usersOf(Regex("""\bFeedbackFiles\.takePrefill\(""")))
         val route = flatCode(kt("app", "assistant/PanelFeedback.kt")).body("suspend fun run(replyId: String, c: FeedbackCommand)")
-        assertHas(route, "host?.launch(FeedbackFiles.openIntent(ctx, c.kind, turn))")
+        // fix-feedback-voice-log-d 1: a marked turn reaches the card as its History place only, so the card gets `hand`.
+        assertHas(route, "val hand = if (marked == null) turn else null")
+        assertHas(route, "host?.launch(FeedbackFiles.openIntent(ctx, c.kind, hand))")
         assertHas(flatCode(kt("app", "assistant/PanelFeedback.kt")), "private val host: PanelHost? get() = port.host")
+        // fix-feedback-voice-log-e 6: :voice starts with Car mode off, so it ends a Car mode mark as it starts.
+        assertHas(flatCode(kt("app", "RobotApp.kt")).body("override fun onCreate()"), """if (p.endsWith("")) app.heyrobot.sys.FeedbackFiles.voiceStarted(this)""")
+        assertTrue(File(java("app"), "app/heyrobot/RobotApp.kt").readText().contains("""if (p.endsWith(":voice")) app.heyrobot.sys.FeedbackFiles.voiceStarted(this)"""))
         assertHas(flatCode(kt("app", "assistant/PanelController.kt")), "override val host get() = this@PanelController.host")
         for (bad in listOf("ACTION_SEND", "SENDTO", "Clipboard", "startActivity", "FeedbackSend", "Share")) assertTrue(bad, !route.text.contains(bad))
         // The prefill file is named in core only; the intent carries the kind alone.
@@ -1936,7 +2005,7 @@ class ProcessIsolationTest {
      */
     @Test fun injectionMarksReachThePanel() {
         val panel = flatCode(kt("app", "assistant/PanelController.kt"))
-        assertHas(panel, "actions = records(actions) + if (quoted) listOf(Quoted.record(turnLangs)) else emptyList()",
+        assertHas(panel, "actions = records(actions) + if (quoted) listOf(Quoted.record(turnLangs, source)) else emptyList()",
             "override fun quoted(replyId: String) { synchronized(quotedReplies) { quotedReplies += replyId } }")
         val brief = flatCode(kt("app", "assistant/routines/PanelRoutines.kt")).body("private suspend fun brief(")
         assertInOrder(brief, "host.quoted(replyId)", "RoutineRunner.brief(")
@@ -1976,7 +2045,7 @@ class ProcessIsolationTest {
         // review-develop-14 L2, review-develop-14-b M1: a moment reminder is secret (PRIVATE showed your words under Android's
         // default); while locked a separate public notice says "Reminder" only, no words and no person, gone at the unlock.
         notices.body("fun moment(ctx: Context, r: MomentReminder)").let { m ->
-            assertTrue(m.text, m.has("Notification.Builder(ctx, CHANNEL)") && m.has(".setVisibility(Notification.VISIBILITY_SECRET)") && m.has(".setPublicVersion(publicVersion(ctx, CHANNEL,") && !m.text.contains("VISIBILITY_PRIVATE") && m.has("if (!unlocked(ctx)) lockedMoment(ctx, l)"))
+            assertTrue(m.text, m.has("Notification.Builder(ctx, CHANNEL_REMINDERS)") && m.has(".setVisibility(Notification.VISIBILITY_SECRET)") && m.has(".setPublicVersion(publicVersion(ctx, CHANNEL_REMINDERS,") && !m.text.contains("VISIBILITY_PRIVATE") && m.has("if (!unlocked(ctx)) lockedMoment(ctx, l)"))
         }
         notices.body("private fun lockedMoment(ctx: Context, l: Langs)").let { p ->
             assertTrue(p.text, p.has("notify(ctx, LockShade.MOMENT_LOCKED,") && p.has(".setVisibility(Notification.VISIBILITY_PUBLIC)") && p.has("RoutineStrings.momentPublic().render(l)") && !p.text.contains("r.text") && !p.text.contains("setContentText") && p.has("cancel(app, LockShade.MOMENT_LOCKED)"))
@@ -2813,9 +2882,10 @@ class ProcessIsolationTest {
         // Today H9, deliberately: its widget, the day line again after the unlock (todayOutsideTheApp).
         // Named timers, deliberately: a named ring still up, posted again with its name after the unlock (off at screen off).
         // Signal later, deliberately: in :voice, a question the lock held back goes after the unlock (SignalLater.unlocked).
+        // car-directions-3, deliberately: car mode's turn bridge, a PRIVATE turn held back over the lock screen sent after the unlock.
         assertEquals(listOf("app/assistant/FilingWork.kt", "app/assistant/LinkNotices.kt", "app/assistant/car/CarModeController.kt", "app/assistant/conversation/ConversationActivity.kt",
             "app/assistant/later/SignalLater.kt",
-            "app/assistant/routines/RoutineHub.kt", "app/assistant/routines/RoutineSpeakingService.kt", "app/lock/LockAccessibilityService.kt", "app/sys/FilesVault.kt", "app/sys/ListsVault.kt", "app/sys/OwnTimerRing.kt", "app/sys/ProtectedBroadcasts.kt",
+            "app/assistant/routines/RoutineHub.kt", "app/assistant/routines/RoutineSpeakingService.kt", "app/lock/LockAccessibilityService.kt", "app/people/DirectionsBridge.kt", "app/sys/FilesVault.kt", "app/sys/ListsVault.kt", "app/sys/OwnTimerRing.kt", "app/sys/ProtectedBroadcasts.kt",
             "app/ui/lists/ListsWidget.kt", "app/ui/today/TodayWidget.kt"), present)
         for (f in present) {
             val c = Flat(code(ours.getValue(f)))
@@ -2829,7 +2899,7 @@ class ProcessIsolationTest {
         // named-timers, deliberately: Robot's own timers (OwnTimerAlarms), one exact alarm to the same non-exported :voice
         // receiver by its class name in Robot's own package, immutable, its own request code (8406; 8402 is the moment alarm's).
         // Idea 5: the heads-up in earbuds keeps its own one alarm (sys HeadsUpAlarms), by the same rule.
-        assertEquals(listOf("app/lock/LockAlarmReceiver.kt", "app/people/HoldTap.kt", "app/sys/Assistant.kt", "app/sys/FilesOut.kt", "app/sys/HeadsUpStore.kt", "app/sys/OwnTimerStore.kt", "app/sys/Routines.kt"), usersOf(Regex("""\.setExactAndAllowWhileIdle\(""")))
+        assertEquals(listOf("app/lock/LockAlarmReceiver.kt", "app/people/HoldTap.kt", "app/sys/Assistant.kt", "app/sys/FilesOut.kt", "app/sys/HeadsUpStore.kt", "app/sys/OwnAlerts.kt", "app/sys/OwnTimerStore.kt", "app/sys/Routines.kt"), usersOf(Regex("""\.setExactAndAllowWhileIdle\(""")))
         // The main app and :voice reach :lock's receiver and windows by their class names, which must be the real ones.
         assertHas(flatText(kt("app", "lock/LockSignals.kt")), "\"app.heyrobot.lock.LockAlarmReceiver\"", "\"app.heyrobot.lock.LockCoverActivity\"",
             "\"app.heyrobot.lock.LockCodeActivity\"")
@@ -2862,6 +2932,30 @@ class ProcessIsolationTest {
      * one-time token lives only in assistant/skills/; the screens never name the runner; a skill is saved by voice only after
      * its card's answer, and deleted only after a tap; the logs carry codes, never a skill's name, values or steps.
      */
+    // Skills 1.2 (skills-design §4.6): a home-screen shortcut's tap shows the skill's card and never runs its steps, even at
+    // Just do it. The tap reaches run() once, with shortcut = true, and run() turns a Run into a card when it is set; a
+    // shortcut already pinned is updated in place, since a pin request for its id would keep its old intent.
+    @Test fun aSkillShortcutShowsOnlyACard() {
+        val panel = flatCode(kt("app", "assistant/skills/PanelSkills.kt"))
+        assertHas(panel, "val go = SkillPolicy.decide(s, host.locked, host.phoneLock, host.messages.active, links).let { if (shortcut) SkillPolicy.shortcut(it, host.messages.active) else it }",
+            "private suspend fun run(replyId: String, s: Skill, values: Map<String, String>, host: Host, l: Langs, shortcut: Boolean = false)")
+        val src = code(kt("app", "assistant/skills/PanelSkills.kt")).replace(Regex("\\s+"), "")
+        val tap = src.substringAfter("privatefunshortcut(token:String)", "").substringBefore("privatesuspendfundelete(")
+        assertTrue(tap.isNotEmpty())
+        assertEquals(listOf("run(replyId,s,s.params.associate{it.nametoit.default},host,l,shortcut=true)"),
+            Regex("""(?<![A-Za-z.])run\([^()]*(\([^()]*\))?[^()]*\)""").findAll(tap).map { it.value }.toList())
+        assertFalse(tap, Regex("""SkillRunner|\.steps\b(?!\.size)""").containsMatchIn(tap))
+        val pins = code(kt("app", "sys/SkillPins.kt")).replace(Regex("\\s+"), "")
+        // Review L8: a pinned shortcut is updated, then asked for anyway (SkillPinsTest), so a new home app gets its dialog.
+        assertTrue(pins, pins.contains("place(sm.pinnedShortcuts.any{it.id==info.id},{sm.updateShortcuts(listOf(info))},{sm.requestPinShortcut(info,null)})"))
+        // Review L10: the tap reads skills.json as a SkillFile, so a skill Robot couldn't read is not a deleted one, and the
+        // panel shows the line SkillShortcut found (or expired), never "deleted" by itself.
+        val act = code(kt("app", "assistant/skills/SkillShortcutActivity.kt")).replace(Regex("\\s+"), "")
+        assertTrue(act, act.contains("SkillShortcut.open(store.file(),store.state(),") && !act.contains(".skills()"))
+        assertTrue(tap, tap.contains("valline=openas?SkillShortcut.Open.Line?:SkillShortcut.expired()") && tap.contains("reply(replyId,host,line.why,l)"))
+        assertFalse(tap, tap.contains("gone()"))
+    }
+
     @Test fun skillsStayOnThePhone() {
         val skills = ours.filterKeys { it.startsWith("app/assistant/skills/") || it.startsWith("core/core/skills/") || it == "app/sys/Skills.kt" ||
             it == "app/ui/settings/SkillsSettings.kt" }
@@ -2982,7 +3076,7 @@ class ProcessIsolationTest {
         assertHas(flatCode(kt("app", "lock/LockEngine.kt")).body("private fun readFixed(ctx: Context): Fixed {"), "LockSignals.emergencyDialer(ctx)")
         assertHasNot(flatCode(kt("app", "lock/LockEngine.kt")), "EMERGENCY_DIAL")
         // review-lock 3: a lock starting with the panel open clears what was said before it, and a lock by voice leaves the panel.
-        assertHas(flatCode(kt("app", "assistant/VoiceHub.kt")), "Cmd.PHONE_LOCK -> { ReadingVoice.lockStarted(); PanelController.lockStarted() }")
+        assertHas(flatCode(kt("app", "assistant/VoiceHub.kt")), "Cmd.PHONE_LOCK -> { ReadingVoice.lockStarted(); StepVoice.lockStarted(); PanelController.lockStarted() }")
         assertHas(flatCode(kt("app", "assistant/PanelController.kt")).body("fun lockStarted() {"), "newConversation(locked = true)", "stopGenerating(")
         assertHas(Flat(code(kt("app", "assistant/PanelLock.kt")).substringAfter("LockSignals.startVoice(").substringBefore("private fun refusal")), "host.leave()")
         // review-lock 1: the turn's first check of an emergency number knows where the phone is, not just 112 and 911.
@@ -3233,7 +3327,7 @@ class ProcessIsolationTest {
             "if (!PanelHandsFree.allow(clean) { personal || personalNow(_state.value.turns.lastOrNull()?.id).isNotEmpty() }) return")
         // "What's next" says your calendar: personal too.
         assertHas(flatCode(kt("app", "assistant/handsfree/PanelHandsFree.kt")),
-            "val line = WhatsNext.line(events, now, lang) host.quoted(replyId) host.text(replyId, line) host.say(line, personal = true)")
+            "val line = WhatsNext.line(events, now, lang).let { if (day.privateLocked) it + \"\" + said(BriefStrings.privateLocked()) else it } host.quoted(replyId) host.text(replyId, line) host.say(WhatsNext.said(events, now, lang).let { if (day.privateLocked) it + \"\" + said(BriefStrings.privateLocked()) else it }, personal = true)")
         // A Ready card's tap on the lock screen keeps a card whose step needs the unlock (checked before it is used up).
         assertInOrder(panel.body("private suspend fun ready("),
             "ReadyCards.keptOnTap(c, RoutineGate.decide(c.step, RunOrigin.READY_TAP, host.locked || someoneElse, routine, VoiceHub.settings, rs))",
@@ -3702,13 +3796,15 @@ class ProcessIsolationTest {
         assertEquals(3, w.count(Regex("""\bPendingIntent\.get(Activity|Broadcast|Service)\(""")))
         assertEquals(1, w.count("FLAG_MUTABLE"))
         assertHas(w, "private fun openList(ctx: Context, widget: Int, id: ListsId): PendingIntent = PendingIntent.getActivity(ctx, widget, " +
-            "Intent(ctx, MainActivity::class.java).putExtra(AppPages.EXTRA, AppPages.listRoute(id.hex)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setIdentifier(identity(widget)), " +
+            "Intent(ctx, MainActivity::class.java).putExtra(AppPages.EXTRA, AppPages.listRoute(id.hex)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).identified(widget), " +
             "PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)",
             "private fun pick(ctx: Context, widget: Int): PendingIntent = PendingIntent.getActivity(ctx, widget, " +
-            "Intent(ctx, ListsWidgetSetup::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setIdentifier(identity(widget)), " +
+            "Intent(ctx, ListsWidgetSetup::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).identified(widget), " +
             "PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)",
             // LS10 (L3): an identity of their own, so a widget numbered as a notice's request code never shares its PendingIntent.
             "private fun identity(widget: Int): String = \"\"",
+            // 1.4.3: setIdentifier only from API 29 (minSdk 28); below it, the request code alone.
+            "private fun Intent.identified(widget: Int): Intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setIdentifier(identity(widget)) else this",
             "private fun tickTemplate(ctx: Context, widget: Int): PendingIntent = PendingIntent.getBroadcast(ctx, widget, Intent(ctx, ListsTickReceiver::class.java).setAction(TICK).putExtra(EXTRA_WIDGET, widget), PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)")
         assertEquals(1, w.count("Intent()"))
         assertHas(w, "RemoteViews.RemoteResponse.fromFillInIntent(Intent().putExtra(EXTRA_ITEM, x.id.hex))")
@@ -4012,9 +4108,11 @@ class ProcessIsolationTest {
         // 1.3 point and read (P3), deliberately: PanelFileRead opens the one page Files asked to read, behind the gate.
         // Ready answers (idea 18), deliberately: a ticket's name and date for a draft, in the main process, as travel mode shows
         // them (RobotFiles.shown); its receiver is registered RECEIVER_NOT_EXPORTED.
+        // files-1.5-link.md job 2, deliberately: a file sent by voice, found as travel mode shows it (RobotFiles.shown) and offered
+        // as a stripped copy through FilesToRobot, only unlocked (PanelFileSend; PanelLinkAsk names no Robot Files code).
         assertEquals(listOf("app/RobotApp.kt", "app/assistant/FilingNotices.kt", "app/assistant/FilingWork.kt", "app/assistant/LinkNotices.kt",
             "app/assistant/PanelAttach.kt", "app/assistant/PanelFileAnswer.kt", "app/assistant/PanelFileRead.kt",
-            "app/assistant/PanelFileTools.kt", "app/assistant/PanelFiles.kt", "app/assistant/PanelLastTime.kt", "app/assistant/ToolExecutor.kt", "app/assistant/VoiceHub.kt", "app/assistant/ask/AskRobotActivity.kt",
+            "app/assistant/PanelFileSend.kt", "app/assistant/PanelFileTools.kt", "app/assistant/PanelFiles.kt", "app/assistant/PanelLastTime.kt", "app/assistant/ToolExecutor.kt", "app/assistant/VoiceHub.kt", "app/assistant/ask/AskRobotActivity.kt",
             "app/assistant/backup/BackupJob.kt", "app/assistant/backup/BackupSources.kt", "app/assistant/backup/RestoreWriter.kt", "app/assistant/read/PanelRead.kt", "app/assistant/read/ReadingVoice.kt", "app/assistant/routines/RoutineRunner.kt",
             // Caller name: reads the index (names, fields, text) in the main process to name a caller; nothing leaves the phone.
             "app/calls/CallerNameService.kt",
@@ -4022,6 +4120,25 @@ class ProcessIsolationTest {
             "app/sys/TodaySource.kt", "app/ui/HistoryWatch.kt", "app/ui/TranscriptsScreen.kt", "app/ui/files/FilesPack.kt", "app/ui/files/FilesPort.kt", "app/ui/files/FilesScreen.kt", "app/ui/files/FilesShare.kt", "app/ui/files/Scan.kt",
             "app/ui/settings/FilesSettings.kt", "app/ui/settings/MemorySettings.kt"),
             usersOf(filesCode, ours.filterKeys { it.startsWith("app/") }))
+        val fileSend = flatCode(kt("app", "assistant/PanelFileSend.kt"))
+        assertHas(fileSend, "RobotFiles.shown(ctx)", "RobotFiles.shownLoad(ctx)", "allowOriginal = false, ask = null")
+        // files-1.5-link job 4: a person's page reads Robot Files only through the Files tab's gate (FilesPort's PersonFilesPart:
+        // locked, nothing read); a send is kept on its entry so that page opens it.
+        assertHas(flatCode(kt("app", "ui/files/FilesPort.kt")), "if (!filesOn || app.heyrobot.core.link.PersonTie.tied(personId, views).isEmpty() || locked()) return emptyList()")
+        assertHas(flatCode(kt("app", "ui/link/PairingScreens.kt")), "PersonFilesPart.files(ctx, filesOn, personId, all)")
+        // review-fix-files-people-drawer Low 1: the page builds no port of its own, so nothing there can load the index past the gate.
+        assertEquals(0, flatCode(kt("app", "ui/link/PairingScreens.kt")).count(Regex("""\bPhoneFilesPort\b""")))
+        // review-lows-sweep-dev14: the callers the core tests can't see. The untie rows are told apart among the person's tied
+        // Robots; a pause that no longer counts is dropped and deleted; a word for yourself never names someone on hintedRoute's
+        // card; the wake word drops a stale pause on a battery change, as Home and Settings do.
+        assertHas(flatCode(kt("app", "ui/link/PairingScreens.kt")), "PersonTie.untieLabel(v, shown.tied).str()")
+        assertHas(flatCode(kt("app", "sys/WakePause.kt")), "BatteryHours.pauseLevel(text, System.currentTimeMillis()).also { if (it == null) clear(ctx) }")
+        assertHas(flatCode(kt("app", "assistant/PanelLinkAsk.kt")), "fun named(w: String) = !self(w) && LinkPeople.isNamed(w, k.views, k.people)")
+        assertHas(flatCode(kt("app", "assistant/VoiceHub.kt")),
+            "BatteryLog.record(app, i); if (lowPause != null) { loadLowPause(); if (lowPause == null) applyListening(ListenWhy.POWER) }")
+        assertHas(flatCode(kt("app", "sys/FilesToRobot.kt")), "FilePeer.recordSent(it, e.id, pairing, offered)")
+        assertEquals(0, fileSend.count(Regex("""\bRobotFiles\.use\(|\bFilesVault\b|\bvault\(|\bFilesWrite\w*|\bwriter\b|\bWriter\b""")))
+        assertEquals(0, flatCode(kt("app", "assistant/PanelLinkAsk.kt")).count(Regex("""\bPeerSent\b|\bPhoneFilesPort\b|\bFileDeletes\b|\bFileSend\b""")))
         // F6: filing runs on its own thread, never the main one; never while locked or during a phone lock (FilingRun asks
         // before each file and each step, and the vault refuses anyway); its notifications never show on the lock screen,
         // and their actions need the phone unlocked; an action reaches :voice only as Robot's own Cmd, with a random token.
@@ -4090,7 +4207,7 @@ class ProcessIsolationTest {
         // (anAttachedFileBelongsToItsConversation) and which never reaches Robot Files.
         // Read it to me, deliberately: ReadingVoice asks FilesIntake's gate before a paused File resumes, failing closed.
         assertEquals(listOf("app/assistant/FilingNotices.kt", "app/assistant/FilingWork.kt", "app/assistant/LinkNotices.kt", "app/assistant/PanelAttach.kt", "app/assistant/PanelFileAnswer.kt", "app/assistant/PanelFileRead.kt",
-            "app/assistant/PanelFileTools.kt", "app/assistant/PanelFiles.kt", "app/assistant/PanelLastTime.kt", "app/assistant/ToolExecutor.kt", "app/assistant/VoiceHub.kt",
+            "app/assistant/PanelFileSend.kt", "app/assistant/PanelFileTools.kt", "app/assistant/PanelFiles.kt", "app/assistant/PanelLastTime.kt", "app/assistant/ToolExecutor.kt", "app/assistant/VoiceHub.kt",
             "app/assistant/ask/AskRobotActivity.kt", "app/assistant/backup/BackupJob.kt", "app/assistant/backup/BackupSources.kt", "app/assistant/backup/RestoreWriter.kt", "app/assistant/read/PanelRead.kt", "app/assistant/read/ReadingVoice.kt","app/assistant/routines/RoutineRunner.kt"),
             usersOf(filesCode, ours.filterKeys { it.startsWith("app/assistant/") || it.startsWith("app/lock/") }))
         assertInOrder(flatCode(kt("app", "assistant/backup/BackupJob.kt")).body("fun run(uri: Uri, passphrase: CharSequence, progress: (Progress) -> Unit): Outcome"),
@@ -4522,7 +4639,9 @@ class ProcessIsolationTest {
         assertInOrder(reads.body("private suspend fun file("), "if (keyguard(ctx)) return", "FilesIntake.gateText(FilesIntake.gate(ctx))?.let { return it }", "fileRead(ctx, query)")
         // The lock screen check fails closed (Assistant.keyguard fails open).
         assertHas(reads, "private fun keyguard(ctx: Context): Boolean = try { ctx.getSystemService(KeyguardManager::class.java).isKeyguardLocked } catch (_: Throwable) { true }")
-        assertInOrder(reads.body("private fun fileRead("), "val link = FileParseLink(ctx) try {", "if (!link.start()) return e.id.hex to null", "} finally { bytes.fill(0) link.end(")
+        // fileRead and step by step's file both go through fileOpen, where the file is parsed (fix-sec-14-e gave its make the entry).
+        assertHas(reads, "private fun fileRead(ctx: Context, query: String): Pair<String, ReadText?>? = fileOpen(ctx, query) {")
+        assertInOrder(reads.body("private fun <T> fileOpen("), "val link = FileParseLink(ctx) try {", "if (!link.start()) return e.id.hex to null", "} finally { bytes.fill(0) link.end(")
         val pairPort = flatCode(kt("app", "ui/link/LinkPort.kt"))
         assertEquals(1, pairPort.count("FileParseLink(app)"))
         assertInOrder(pairPort.body("override fun readQr(photo: ByteArray): String?"), "if (!link.start()) null else (link.qr(photo)", "} finally {", "link.end(")
@@ -4588,7 +4707,7 @@ class ProcessIsolationTest {
         assertInOrder(intake.body("fun describe(uri: Uri, refusal: ShareRefusal?): SharedFile"), "if (refusal != null || src == null) return", "copier.within(")
         assertInOrder(intake.body("fun add(f: SharedFile, intake: (FileType) -> FileIntake): IntakeStep"),
             "if (f.refusal != null) return IntakeStep.Failed(IntakeProblem.NOT_ALLOWED)", "copier.within(", "src.open(f.uri, signal)", "copier.copy(opened.input, declared)")
-        assertHas(intake, "private val copier = IntakeCopy({ input, declared -> vault.stage(input, declared) }, vault::discard, times)")
+        assertHas(intake, "private val copier = IntakeCopy({ input, declared -> vault.stage(input, declared) }, vault::discard, times, now)")
         assertEquals(emptyList<String>(), usersOf(Regex("""\bjava\.io\.File\b|\bFileInputStream\b|\bopenInputStream\b|\bopenFileDescriptor\b|\bUri\.fromFile\b"""),
             ours.filterKeys { it == "app/sys/FilesIntake.kt" }))
         assertHas(flatText(kt("app", "sys/FilesIntake.kt")).body("override fun open(uri: Uri, signal: CancellationSignal): SharedSource.Opened"),
@@ -4860,6 +4979,32 @@ class ProcessIsolationTest {
     }
 
     /**
+     * 1.4, car mode's Directions panel: DirectionsPanelTap (main process) keeps one line from your maps app's navigation notification,
+     * only while Robot's own car notice shows, and reads no other app's title or text (core CarDirectionsHoldTest); the car
+     * screen reaches it through the bridge alone. Nothing written, logged or sent.
+     */
+    @Test fun carDirectionsAreRamOnly() {
+        // merge-143-forward: release's DirectionsTap (its turn in RAM only) hands the panel what its gate lets through.
+        assertEquals(listOf("app/people/CheogramListener.kt", "app/people/DirectionsPanelTap.kt", "app/people/DirectionsTap.kt", "app/people/MessagesBridge.kt"), usersOf(Regex("""\bDirectionsPanelTap\b""")))
+        assertEquals(listOf("app/assistant/MessagesLink.kt", "app/people/MessagesBridge.kt"), usersOf(Regex("""\bREQ_DIRECTIONS\b""")).filter { it.startsWith("app/") })
+        val tap = code(kt("app", "people/DirectionsPanelTap.kt"))
+        val hold = code(File(java("core"), "app/heyrobot/core/car/CarDirectionsHold.kt"))
+        for (c in listOf(tap, hold)) {
+            assertFalse(Regex("""FileOutputStream|writeText|writeBytes|openFileOutput|writeAtomic|RLog|Log\.|VoiceLog|URL\(|Socket|SharedPreferences""").containsMatchIn(c))
+        }
+        // Title and text are read only through the hold's lambdas, which it calls for the maps app's navigation notification alone.
+        assertEquals(2, Regex("""EXTRA_(TITLE|TEXT)\b""").findAll(tap).count())
+        assertHas(flatCode(kt("app", "people/DirectionsPanelTap.kt")), "CarDirectionsHold(ctx.packageName, CarNotice.CHANNEL)")
+        assertTrue(hold.contains("if (!carOn || pkg == null || pkg != maps || category != NAVIGATION) return"))
+        // The car screen holds the line in :voice: shown only, never logged or written there either (fix-car-text-directions L3).
+        val act = code(kt("app", "assistant/car/CarModeActivity.kt"))
+        val uses = act.lines().filter { Regex("""\bdirectionsNow\b|\.directions\(|\bdirectionText\b""").containsMatchIn(it) }
+        assertTrue(uses.size >= 5)
+        for (u in uses) assertFalse(u, Regex("""FileOutputStream|writeText|writeBytes|openFileOutput|RLog|Log\.|VoiceLog|SharedPreferences|putExtra""").containsMatchIn(u))
+        assertFalse(Regex("""(RLog|VoiceLog|Log\.)\w*\([^\n]*(directionsNow|CarScreenState|screenState)""").containsMatchIn(act))
+    }
+
+    /**
      * 0.7, messages: the listener's MessageTap and MessagesBridge run in the main process, where the
      * notifications' PendingIntents are; the bridge isn't exported, needs Robot's signature permission and answers Robot's
      * own uid only; the panel reaches it by class name through MessagesLink alone. Message text is never written (no file
@@ -4876,12 +5021,28 @@ class ProcessIsolationTest {
         assertEquals("false", bridge.getAttributeNS(ns, "exported"))
         assertEquals("ai.robot_app.permission.INTERNAL", bridge.getAttributeNS(ns, "permission"))
         assertEquals(0, bridge.getElementsByTagName("intent-filter").length)
-        // The listener asks for conversations, never ongoing notifications (Silent is yours to allow in Android's page).
+        val turns = comps["app.heyrobot.people.DirectionsBridge"] ?: throw AssertionError("DirectionsBridge missing")
+        assertEquals("", turns.getAttributeNS(ns, "process"))
+        assertEquals("false", turns.getAttributeNS(ns, "exported"))
+        assertEquals("ai.robot_app.permission.INTERNAL", turns.getAttributeNS(ns, "permission"))
+        assertEquals(0, turns.getElementsByTagName("intent-filter").length)
+        // The listener asks for conversations (Silent is yours to allow in Android's page) and, since the user's yes to
+        // question 125 (14 Nov 2026), ongoing ones for car mode's Directions only: the gate is the first line of posted and
+        // removed, so an ongoing notification reaches none of HoldTap, MessageTap, MissedTap or name learning, and only your
+        // maps app's turn, with Directions on screen, is kept, in RAM (CheogramListenerGateTest), with the Directions panel's
+        // one line (carDirectionsAreRamOnly).
         val listener = comps.getValue("app.heyrobot.people.CheogramListener")
         val meta = listener.getElementsByTagName("meta-data").let { nl -> (0 until nl.length).associate { (nl.item(it) as Element).let { e ->
             e.getAttributeNS(ns, "name") to e.getAttributeNS(ns, "value") } } }
-        assertEquals("conversations", meta["android.service.notification.default_filter_types"])
-        assertEquals("ongoing", meta["android.service.notification.disabled_filter_types"])
+        assertEquals("conversations|ongoing", meta["android.service.notification.default_filter_types"])
+        assertEquals(null, meta["android.service.notification.disabled_filter_types"])
+        val heard = kt("app", "people/CheogramListener.kt").readText()
+        fun lines(head: String) = heard.substringAfter(head).substringAfter("\n").substringBefore("\n    }\n").lines()
+            .map { it.substringBefore("//").trim() }.filter { it.isNotEmpty() }
+        assertEquals(listOf("val n = sbn ?: return", "if (n.isOngoing) return DirectionsTap.posted(applicationContext, n)"),
+            lines("override fun onNotificationPosted(").take(2))
+        assertEquals(listOf("val n = sbn ?: return", "DirectionsTap.removed(n)", "if (n.isOngoing) return"),
+            lines("override fun onNotificationRemoved(").take(3))
         // Main process only: the tap, the buffer and the bridge; the bridge checks each sender's uid. Ready answers reads the
         // tap's thread for Send (its receiver registered RECEIVER_NOT_EXPORTED). Caller name reads the buffer in the main process
         // too, to name a caller (nothing leaves the phone, nothing is logged).
@@ -4948,7 +5109,13 @@ class ProcessIsolationTest {
         assertInOrder(fire, "if (p.state != ReplyCardState.WAITING && p.state != ReplyCardState.STOP_WINDOW) return", "p.state = ReplyCardState.SENDING")
         assertInOrder(panel, "p.state = ReplyCardState.SENDING", "link().reply(ReplyRequest(")
         // A "reply …" that named no one, with nothing read here, went to the newest conversation: never without a tap or a yes.
-        assertHas(panel, "p.guessed = to == null && lastRead == null", "noCard, sure = !p.guessed)")
+        // fix-sec-14-f: nor one matched by a name alone; its spoken yes only once the card said who it goes to; split on People's names only.
+        assertHas(panel, "p.guessed = to == null && lastRead == null", "noCard, sure = sure(p))",
+            "ReplyWho.of(p.named, p.guessed, p.thread, people, gateway)", "p.named = to",
+            "!ReplyWho.voiceYes(cardWho(p), langs(p.lang), p.readFor.takeIf { p.readOut != null })",
+            "p.readFor = p.readOut?.let { ReplyWho.line(w, langs(lang)) }", "val head = ReplyWho.head(w)",
+            "ReplyWho.headline(cardWho(p), langs(p.lang))", "ReplyWho.said(cardWho(p), langs(p.lang))",
+            "MessagesRouter.split(to, MessagePeople.splitNames(people))")
         // A reply is about messages only after one was read here, or to someone a conversation or People knows (core MessagesRouter.applies).
         assertHas(panel, "knows = { MessagePeople.known(it, threads, people) }")
         // A spoken yes on a card waits 3 seconds after Robot said a message's words; a tap doesn't.
@@ -5062,6 +5229,13 @@ class ProcessIsolationTest {
         // Memory is written in two places only: the panel's MemoryPanel and Settings › Memory.
         assertEquals(listOf("app/assistant/MemoryPanel.kt", "app/ui/settings/MemorySettings.kt"), usersOf(Regex("""\bMemoryEdits\.(add|update|edit)\(""")))
         assertEquals(emptyList<String>(), usersOf(Regex("""\bSuggestions\.(request|accept|userWords|turnsOf)\("""), ours.filterKeys { it.startsWith("app/") }))
+        // So Settings › Memory hides the Suggest setting and the Suggestions list that nothing fills (simplify-14 m26-4).
+        val ms = flatCode(kt("app", "ui/settings/MemorySettings.kt"))
+        assertEquals(1, ms.count("private const val SUGGESTIONS_BUILT = false"))
+        assertEquals(1, ms.count("if (!SUGGESTIONS_BUILT) Unit else if (suggestions.isEmpty())"))
+        assertEquals(1, ms.count("if (SUGGESTIONS_BUILT) ListPreference(stringResource(R.string.memory_suggest),"))
+        assertEquals(1, ms.count("R.string.memory_suggest)"))
+        assertEquals(1, ms.count("SuggestionRow(sg,"))
         val pc = flatCode(kt("app", "assistant/PanelController.kt"))
         // The panel's order: the messages router and its echo check (a message's words heard back, PanelMessages.route)
         // first, then conversation mode, Send feedback's phrases (a message read aloud saying "report a bug: …" is the
@@ -5073,9 +5247,12 @@ class ProcessIsolationTest {
             "val convCmd = if (q.isNotEmpty() && st.draft == null && msgCmd == null) ConversationRouter.route(q, ConversationSession.running) else null",
             // E10, deliberately: a waited-for answer is hands-free's, whatever other router its words would fit.
             "val hfWaits = textWaits || (q.isNotEmpty() && st.draft == null && !_state.value.inHelperMode && PanelHandsFree.waitsForAnswer)",
-            "val fbCmd = if (q.isNotEmpty() && !hfWaits && st.draft == null && msgCmd == null && convCmd == null) FeedbackRouter.route(q) else null",
+            "val fbAsk = if (q.isNotEmpty() && !hfWaits && st.draft == null && msgCmd == null && convCmd == null) FeedbackRouter.route(q) else null",
+            // fix-feedback-voice-log M1: "that didn't work" said to the model's answer is the model's, its mark kept quietly.
+            "val fbCmd = fbAsk.takeUnless { quietMark }",
             "val routineCmd = if (q.isNotEmpty() && !hfWaits && st.draft == null && msgCmd == null && convCmd == null && fbCmd == null && !_state.value.inHelperMode) " +
-                "PanelRoutines.route(q, TurnRules.untrusted(chat), fresh = chat.none { it.role == TurnRole.USER }) else null",
+                "app.heyrobot.core.FollowUps.dropped(q, chat, followSince) ?: PanelRoutines.route((if (PanelLists.claimsIt(q)) null else app.heyrobot.core.FollowUps.said(q, chat, app.heyrobot.core.FollowUps.To.ROUTINES, since = followSince, kept = ::followKept)) ?: q, " +
+                "TurnRules.untrusted(chat), fresh = chat.none { it.role == TurnRole.USER }) else null",
             // 1.1: skills' phrases right after the routines', under their conditions (and after the phone lock's).
             "val skillCmd = if (q.isNotEmpty() && !hfWaits && st.draft == null && msgCmd == null && convCmd == null && fbCmd == null && lockCmd == null && routineCmd == null && " +
                 "!_state.value.inHelperMode) PanelSkills.route(q) else null",
@@ -5083,7 +5260,9 @@ class ProcessIsolationTest {
             // attachment too (it files what the panel holds), and never a helper's conversation's.
             "val fileCmd = if (q.isNotEmpty() && !hfWaits && msgCmd == null && convCmd == null && fbCmd == null && lockCmd == null && routineCmd == null && skillCmd == null && " +
                 "!_state.value.inHelperMode) PanelFiles.route(q) else null",
-            // 1.5 L7: your words to another Robot (LinkRouter, D15) after Robot Files and before headset and car mode.
+            // 1.5 L7: your words to another Robot (LinkRouter, D15) after Robot Files and before headset and car mode. This pins only
+            // where the route call sits and what it waits for; it doesn't prove Files over Robot to Robot is off, since the call no
+            // longer carries a files flag (review-files-link-asks M1): PanelLinkAskFilesOffTest proves PanelLinkAsk.files starts off.
             "val linkCmd = if (q.isNotEmpty() && !hfWaits && st.draft == null && msgCmd == null && convCmd == null && fbCmd == null && lockCmd == null && routineCmd == null && " +
                 "skillCmd == null && fileCmd == null && readCmd == null && listCmd == null && !_state.value.inHelperMode) PanelLinkAsk.route(VoiceHub.app, q) else null",
             // The everyday set (everyday-set-plan.md §2.1, D1), deliberately: music, sums and What went online after Files and before
@@ -5095,7 +5274,8 @@ class ProcessIsolationTest {
             "val onlineCmd = if (everydayOpen && musicCmd == null && sumsCmd == null) app.heyrobot.assistant.online.PanelOnline.route(q) else null",
             "val everydayCmd = musicCmd != null || sumsCmd != null || onlineCmd != null",
             "val handsFreeCmd = if (q.isNotEmpty() && !textWaits && st.draft == null && msgCmd == null && convCmd == null && fbCmd == null && routineCmd == null && skillCmd == null && " +
-                "fileCmd == null && readCmd == null && linkCmd == null && !everydayCmd && !_state.value.inHelperMode) PanelHandsFree.route(q) else null",
+                "fileCmd == null && readCmd == null && linkCmd == null && !everydayCmd && !_state.value.inHelperMode) PanelHandsFree.route(q) " +
+                "else { if (q.isNotEmpty()) PanelHandsFree.notRouted(); null }", // D19-1: a turn that skips route() starts the car's count
             // correct-last: "no, 6:45" must keep the helper choice (first in the when) and "no" declines away, so fixCmd joins.
             "val routineOrHandsFree = routineCmd != null || skillCmd != null || handsFreeCmd != null || fileCmd != null || readCmd != null || listCmd != null || fixCmd != null || linkCmd != null || everydayCmd",
             // W4: "summarize this page" before a search in your browser, and every route after it waits for it.
@@ -5445,13 +5625,18 @@ class ProcessIsolationTest {
      */
     @Test fun linkCalendarAndAskingKeepTheRules() {
         val cal = flatCode(kt("app", "link/LinkCalendar.kt"))
-        assertHas(cal, "val BUSY_PROJECTION = arrayOf(Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.AVAILABILITY, Instances.CALENDAR_ID)",
+        assertHas(cal, "val BUSY_PROJECTION = arrayOf(Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.AVAILABILITY, Instances.CALENDAR_ID, Instances.CALENDAR_ACCESS_LEVEL)",
             "val CALENDAR_PROJECTION = arrayOf(Cal._ID, Cal.ACCOUNT_NAME, Cal.OWNER_ACCOUNT, Cal.IS_PRIMARY)",
             "app.contentResolver.query(uri, BUSY_PROJECTION, BUSY_SELECTION, null, null)",
             "app.contentResolver.query(Cal.CONTENT_URI, CALENDAR_PROJECTION, sel,")
         assertEquals(2, cal.count(".query("))
         assertHasNot(cal, "Instances.TITLE", "Instances.EVENT_LOCATION", "DESCRIPTION", "ORGANIZER", "Attendees.CONTENT_URI", "ATTENDEE_NAME", "ATTENDEE_EMAIL",
-            "CALENDAR_DISPLAY_NAME", "Reminders", "getString(5)", "Events.CONTENT_URI, null")
+            "CALENDAR_DISPLAY_NAME", "getString(5)", "Events.CONTENT_URI, null")
+        // polish-r2r-1 (the user, 21 Nov): one alert row, inserted for the event it just added, by that event's id; Reminders never queried.
+        assertEquals(1, cal.count(Regex("""\bReminders\.CONTENT_URI\b""")))
+        assertHas(cal.body("override fun add(title: String, place: String?, start: Long, minutes: Long): Long?"), "?.also { added = it }")
+        assertInOrder(cal.body("override fun alert(id: Long, start: Long, at: Long): Boolean"), "if (id <= 0 || id != added ||", "added = 0L",
+            "put(Reminders.EVENT_ID, id)", "app.contentResolver.insert(Reminders.CONTENT_URI, r)")
         // Declined and cancelled events are left out by the selection, never read.
         assertHas(flatText(kt("app", "link/LinkCalendar.kt")), "Instances.SELF_ATTENDEE_STATUS", "Attendees.ATTENDEE_STATUS_DECLINED", "Events.STATUS_CANCELED")
         // Only the events Robot added, by id: moved and removed through their own row.
@@ -5485,21 +5670,29 @@ class ProcessIsolationTest {
         assertInOrder(ask.body("fun run(ctx: Context, a: Action.AskRobot, lang: Lang): Executed"), "Assistant.locked(ctx) || !LinkPolicy.canSend(", "LinkClient(ctx.applicationContext)")
         assertTrue(!ask.has("LinkRequests.decode(") && !ask.has("Socket"))
         // Your words to another Robot go through the turn runner as one ask_robot call (its card, level, lock and quarantine).
-        assertHas(flatCode(kt("app", "assistant/PanelController.kt")).body("private suspend fun linkTurn("), "RawToolCall(ToolName.ASK_ROBOT.id, PanelLinkAsk.args(c))",
+        assertHas(flatCode(kt("app", "assistant/PanelController.kt")).body("private suspend fun linkTurn("), "RawToolCall(ToolName.ASK_ROBOT.id, PanelLinkAsk.args(c), routed = c.kind)",
             "asked = setOf(ToolName.ASK_ROBOT), messages = PanelMessages.taint(chat)")
     }
 
     /**
      * 1.5, Robot to Robot (robot-to-robot-plan.md §4.5, §9.1; jobs L6, L7, L10): peerContentIsNeverAnInstruction. What another
      * Robot sent is data. :link's handlers for reminders, contact cards and questions run no model and no tool, and never read a
-     * vCard (that is :linkparse's); a reminder lands only in your brief reminders (RoutineStore), never the calendar; a contact
+     * vCard (that is :linkparse's); a reminder lands in your brief reminders (RoutineStore) and, with a time said, on your Yes as
+     * an event Robot added that alerts then (DeskCalendar alone; the user, 21 Nov, polish-r2r-1); a contact
      * card only adds someone new to People. Translation (D16) is a one-shot (no tools, no history) of kind TRANSLATE whose user
      * turn is PeerQuote.block, framed with your People name for them, and whose output only goes under their words in the
      * card's box. A question's answer is your words (Requests' reply: port.reply, DESK_REPLY, answerWith, LinkRest.answer).
      */
     @Test fun peerContentIsNeverAnInstruction() {
         val rest = flatCode(kt("link", "r2r/RestHandlers.kt"))
-        assertHasNot(rest, "LinkVCard.read(", "BrainMsg", "OneShot", "BrainOneShots", "ToolName", "RawToolCall", "TurnRunner", "Calendar")
+        assertHasNot(rest, "LinkVCard.read(", "BrainMsg", "OneShot", "BrainOneShots", "ToolName", "RawToolCall", "TurnRunner", "CalendarContract", "Events", "Instances")
+        // The calendar only through DeskCalendar: a timed reminder's Yes (its event and alert) and its Undo, nothing else.
+        assertEquals(4, rest.count(Regex("""[Cc]alendar""")))
+        assertEquals(3, rest.count(Regex("""\bcal\.""")))
+        assertHas(rest, "class RemindersHandler(private val st: LinkStateStore, private val reminders: DeskReminders, private val calendar: DeskCalendar? = null)")
+        assertInOrder(rest.body("private fun event(r: LinkRequest, now: Long): DeskDone?"), "val cal = calendar ?: return null", "if (!b.at || b.whenAt <= now) return null",
+            "val id = cal.add(b.text, null, b.whenAt, 0) ?: return null", "if (!cal.alert(id, b.whenAt, b.whenAt)) { cal.remove(id); return null }", "return DeskDone(undo = DeskEntry.EVENT_UNDO + id)")
+        assertHas(rest, "token.removePrefix(DeskEntry.EVENT_UNDO).toLongOrNull()?.let { calendar?.remove(it) } == true")
         val stores = flatCode(kt("app", "link/LinkDeskStores.kt"))
         assertHas(stores.body("override fun add(pairing: String, text: String, whenAt: Long)"), "RoutineFiles.store(app).editReminders { BriefReminders.addFromOthers(it, line, day) }")
         // seal-people: added unless someone has its id, or kept for the next unlock while People is locked (PeopleStore.add).
@@ -5689,5 +5882,18 @@ class ProcessIsolationTest {
         assertHas(flatText(kt("core", "core/link/requests/LinkTypes.kt")), "val RESERVED_PREFIXES = listOf(\"pay.\", \"act.\", \"skill.\")")
         val r2r = ours.filterKeys { it.startsWith("app/linkparse/") || it.startsWith("app/link/") || it.startsWith("link/") || it.startsWith("core/core/link/") }
         assertEquals(emptyList<String>(), r2r.filter { (_, f) -> withoutComments(f).let { t -> listOf("monero:", "bitcoin:", "lightning:", "lnbc").any { it in t } } }.keys.toList())
+    }
+
+    /** Main sources don't change during a run: each file is read and stripped once per class, then let go. */
+    companion object {
+        private var oursOnce: Map<String, File>? = null
+        private val codeOf = HashMap<File, String>()
+        private val textOf = HashMap<File, String>()
+
+        @AfterClass @JvmStatic fun dropCache() {
+            oursOnce = null
+            codeOf.clear()
+            textOf.clear()
+        }
     }
 }

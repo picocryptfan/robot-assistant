@@ -6,6 +6,7 @@ import app.heyrobot.core.TurnRole
 import app.heyrobot.core.ToolName
 import app.heyrobot.ui.common.ReplyCardState
 import app.heyrobot.ui.common.ReplyCardView
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -109,5 +110,34 @@ class PanelRepliesTest {
         state.value = state.value.copy(turns = state.value.turns.map { t -> t.copy(actions = t.actions.map { it.copy(tool = ToolName.FREE_MEMORY) }) })
         replies.updateCardsIn("r1", { it.id != "b" }) { it.copy(detail = "freed") }
         assertEquals(listOf("freed", null, null), state.value.turns.flatMap { it.actions }.map { it.detail })
+    }
+
+    /** panel-split-gaps: the lookups and writes that were still inline in PanelController and PanelMemoryCommand. */
+    @Test fun undoKeyPageAndPick() {
+        state.value = state.value.copy(turns = state.value.turns.map { t -> if (t.id == "r2") t.copy(actions = t.actions.map { it.copy(undo = "k1") }) else t })
+        assertEquals("r2", replies.turnWithUndo("k1")?.id)
+        assertNull(replies.turnWithUndo("k2"))
+        replies.markPage("r1")
+        assertEquals(listOf(false, true, false), state.value.turns.map { it.page })
+        replies.dropPick("r1", "a")
+        val r1 = replies.turn("r1")!!
+        assertEquals("", r1.text)
+        assertEquals(listOf("b"), r1.actions.map { it.id })
+        assertEquals("second", replies.turn("r2")?.text)
+    }
+
+    @Test fun detailOnceSetWaitsForTheCardsLine() = kotlinx.coroutines.runBlocking {
+        val got = async(kotlinx.coroutines.Dispatchers.Default) { replies.detailOnceSet("c") }
+        kotlinx.coroutines.delay(50)
+        assertEquals(false, got.isCompleted)
+        replies.updateCard("c") { it.copy(detail = "Undone") }
+        assertEquals("Undone", kotlinx.coroutines.withTimeout(2_000) { got.await() })
+        assertNull(kotlinx.coroutines.withTimeoutOrNull(100) { replies.detailOnceSet("gone") })
+    }
+
+    /** fix-panel-lows L1: a caller that sets no time limit of its own still gets an answer (null) after the 3 s cap. */
+    @Test fun detailOnceSetGivesUpOnItsOwn() = kotlinx.coroutines.runBlocking {
+        val got = kotlinx.coroutines.withTimeoutOrNull(6_000) { replies.detailOnceSet("gone") ?: "returned" }
+        assertEquals("returned", got)
     }
 }

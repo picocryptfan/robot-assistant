@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant.read
 
+import app.heyrobot.Repo
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -10,7 +11,7 @@ class ReadingWiringTest {
     private val SEND = "app.heyrobot.sys.Cmd.send(ctx, app.heyrobot.sys.Cmd.PHONE_LOCK)"
 
     private fun src(path: String): String {
-        val f = listOf(File("src/main/java/app/heyrobot/$path"), File("app/src/main/java/app/heyrobot/$path")).first { it.exists() }
+        val f = listOf(File(Repo.root, "app/src/main/java/app/heyrobot/$path"), File("app/src/main/java/app/heyrobot/$path")).first { it.exists() }
         return f.readLines().joinToString("") { it.substringBefore("// ") }.replace(Regex("\\s+"), "")
     }
     private fun flat(s: String) = s.replace(Regex("\\s+"), "")
@@ -24,7 +25,7 @@ class ReadingWiringTest {
 
     /** H1: every Cmd.PHONE_LOCK reaches the reading first, which ends it when the lock is for someone else. */
     @Test fun phoneLockReachesTheReading() {
-        has("assistant/VoiceHub.kt", "Cmd.PHONE_LOCK -> { ReadingVoice.lockStarted(); PanelController.lockStarted() }")
+        has("assistant/VoiceHub.kt", "Cmd.PHONE_LOCK -> { ReadingVoice.lockStarted(); StepVoice.lockStarted(); PanelController.lockStarted() }")
         has("assistant/read/ReadingVoice.kt", "if (!other) return")
         has("assistant/read/ReadingVoice.kt", "run(s.lockForSomeoneElse())")
     }

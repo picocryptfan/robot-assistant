@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.today
 
+import app.heyrobot.Repo
 import app.heyrobot.Source
 import java.io.File
 import org.junit.Assert.assertTrue
@@ -12,7 +13,7 @@ import org.junit.Test
  * is read with its feed's name.
  */
 class TodayNewsDialogPinsTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val code = Source.strip(File(root, "app/src/main/java/app/heyrobot/ui/today/TodayNews.kt").readText(), keepStrings = true)
 
     @Test fun torThatCantWorkSaysWhyBesideTheChoice() {

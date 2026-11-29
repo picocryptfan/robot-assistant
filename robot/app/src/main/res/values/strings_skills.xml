@@ -109,4 +109,10 @@
     <string name="skill_plan_step">Approve a plan step by step</string>
     <string name="skill_plan_step_summary">Each action in a plan waits for its own card.</string>
     <string name="skill_plan_cap">Most steps in a plan</string>
+    <!-- Skills 1.2: a skill\'s home-screen shortcut (its page). -->
+    <string name="skill_add_home">Add to home screen</string>
+    <string name="skill_add_home_summary">A tap on it shows this skill\'s card. Nothing runs until you answer the card.</string>
+    <string name="skill_add_home_unsupported">Your home screen app can\'t add shortcuts.</string>
+    <string name="skill_add_home_updated">The shortcut on your home screen is up to date.</string>
+    <string name="skill_add_home_failed">Robot couldn\'t add the shortcut. Try again.</string>
 </resources>

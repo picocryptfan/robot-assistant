@@ -46,6 +46,8 @@ class ImportEntry(
     val contentMark: Boolean,
     /** 1.4: a filing rule (MemoryFiling): kept, labelled, never applied while the item counts as content. */
     val filing: MemoryFiling? = null,
+    /** m25-2: who answers a kind of question, only from a backup (MemoryRestore); an export's is never read. */
+    val choice: MemoryChoice? = null,
 ) {
     val key: String = MemoryEdits.textKey(text)
     val holdsSecret: Boolean = SecretDetector.isSecret(text)
@@ -193,6 +195,7 @@ object MemoryImport {
                 usedAt = past(e.usedAt),
                 imported = if (mine && !e.contentMark) MemoryImported.YOURS else MemoryImported.CONTENT,
                 filing = e.filing,
+                choice = e.choice,
             )
             byKey[e.key] = id
             landed += id

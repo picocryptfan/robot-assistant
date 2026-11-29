@@ -137,7 +137,7 @@ object HoldTap {
         }
         val active = try { l.activeNotifications.orEmpty() } catch (_: Throwable) { emptyArray() }
         val ranking = try { l.currentRanking } catch (_: Throwable) { null }
-        for (sbn in active) posted(l, sbn, ranking)
+        for (sbn in active) if (!sbn.isOngoing) posted(l, sbn, ranking) // car-directions-1: the gate's rule for the catch-up
         return r
     }
 

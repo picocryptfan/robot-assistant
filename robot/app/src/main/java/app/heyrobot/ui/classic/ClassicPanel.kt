@@ -326,11 +326,13 @@ fun ClassicEmptyState(locked: Boolean, lockedTools: Set<ToolName>, screenAvailab
 }
 
 /** Three tips that show what Robot can do (core Tips: only what is on and can work now, a new three each open). */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ClassicSuggestions(tips: List<Tip>, onPick: (Tip) -> Unit) {
     if (tips.isEmpty()) return
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        for (t in tips) SuggestionChip(onClick = { onPick(t) }, label = { Text(t.phrase.str(), maxLines = 2) }, modifier = Modifier.weight(1f).heightIn(min = 48.dp))
+    // fix-chip-wrap-143: each tip as wide as its words, wrapping to a new line, never squeezed into a third of the row.
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (t in tips) SuggestionChip(onClick = { onPick(t) }, label = { Text(t.phrase.str()) }, modifier = Modifier.heightIn(min = 48.dp))
     }
 }
 

@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.termux
 
+import app.heyrobot.core.Fold
 import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.i18n.TermuxStrings
-import java.text.Normalizer
 import java.util.Locale
 
 // Pure. Your scripts in ~/robot as Robot knows them: the list
@@ -120,10 +120,12 @@ object ScriptRegistry {
         listOf("sil", "vous", "plait"), listOf("stp"), listOf("svp"), listOf("maintenant"))
 
     /** [s] lower-case, accents and apostrophes off, "-", "_" and "." as spaces: how a name is compared with words. */
-    fun plain(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+    fun plain(s: String): String = Fold.plain(s)
         .replace("'", "").replace("’", "")
 
-    private fun words(s: String): List<String> = plain(s).split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+    private val NON_ALNUM = Regex("[^a-z0-9]+")
+
+    private fun words(s: String): List<String> = plain(s).split(NON_ALNUM).filter { it.isNotEmpty() }
 
     /**
      * The script [text] names, with what follows its name as arguments ([ScriptMatch.args], your text as typed, unsplit);
@@ -142,12 +144,13 @@ object ScriptRegistry {
         }
         if (i >= w.size || w[i] !in VERBS) return null
         i++
+        // Each script's name and aliases as words, once for the whole match.
+        val names = scripts.map { s -> s to (listOf(s.name) + s.aliases).map(::words) }
         var skipped = 0
-        while (i < w.size && w[i] in BEFORE && skipped < 3 && !nameAt(w, i, scripts)) { i++; skipped++ }
+        while (i < w.size && w[i] in BEFORE && skipped < 3 && !nameAt(w, i, names)) { i++; skipped++ }
         // The longest name (or alias) that starts here.
         var best: Pair<TermuxScriptInfo, Int>? = null
-        for (s in scripts) for (n in listOf(s.name) + s.aliases) {
-            val nw = words(n)
+        for ((s, ns) in names) for (nw in ns) {
             if (nw.isNotEmpty() && at(w, i, nw) && (best == null || nw.size > best.second)) best = s to nw.size
         }
         val (script, len) = best ?: return null
@@ -166,8 +169,8 @@ object ScriptRegistry {
         return ScriptMatch(script.name, m.groupValues[1].trim())
     }
 
-    private fun nameAt(w: List<String>, i: Int, scripts: List<TermuxScriptInfo>): Boolean =
-        scripts.any { s -> (listOf(s.name) + s.aliases).any { n -> words(n).let { it.isNotEmpty() && at(w, i, it) } } }
+    private fun nameAt(w: List<String>, i: Int, names: List<Pair<TermuxScriptInfo, List<List<String>>>>): Boolean =
+        names.any { (_, ns) -> ns.any { it.isNotEmpty() && at(w, i, it) } }
 
     private fun at(w: List<String>, i: Int, p: List<String>): Boolean = i + p.size <= w.size && p.indices.all { w[i + it] == p[it] }
 }
@@ -178,6 +181,8 @@ object ScriptRegistry {
  * Settings › Termux is on); a word too few means Gemma can't offer a command.
  */
 object TermuxRouter {
+    private val NON_ALNUM = Regex("[^a-z0-9]+")
+
     private val WORDS = setOf("termux", "terminal", "shell", "bash", "script", "scripts", "run", "git", "ssh", "commande", "commandes", "lance",
         "lancer", "execute", "executer", "repo", "repository", "depot", "server", "serveur", "uptime", "grep", "ls", "df", "cron", "pkg", "apt",
         "rsync", "scp", "curl", "wget", "python", "chmod", "mkdir", "logs", "processus", "cpu", "htop", "top")
@@ -185,7 +190,7 @@ object TermuxRouter {
 
     fun calls(question: String): Boolean {
         val plain = ScriptRegistry.plain(question)
-        val w = plain.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+        val w = plain.split(NON_ALNUM).filter { it.isNotEmpty() }
         if (w.any { it in WORDS }) return true
         val padded = " " + w.joinToString(" ") + " "
         return PHRASES.any { padded.contains(" $it ") }

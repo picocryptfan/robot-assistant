@@ -24,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -283,7 +285,7 @@ fun GroupsScreen(port: LinkPort, a: AppActions, snackbar: SnackbarHostState, onB
 @Composable
 private fun SeenPlan(s: GroupSeenPlan, organizer: String) {
     val ctx = LocalContext.current
-    PreferenceItem(s.title, whenText(ctx, s.time), RIcons.Robot)
+    PreferenceItem(s.title, whenText(ctx, s.time), RIcons.Robot, modifier = Modifier.semantics { heading() })
     Framed {
         Text(stringResource(R.string.link_groups_word, organizer), style = MaterialTheme.typography.labelMedium)
         for (w in s.seen.named) Text(stringResource(R.string.link_groups_person, w.name, stringResource(whoText(w.who))), style = MaterialTheme.typography.bodyMedium)

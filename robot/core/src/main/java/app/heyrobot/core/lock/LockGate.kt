@@ -95,6 +95,8 @@ object LockGate {
             "the code pad: it ends a lock early or opens Settings › Phone lock for an edit session", // l10n: not text (a build check's reason)
         "app.heyrobot.assistant.PanelLaunchActivity" to
             "shows nothing: asks the assistant service to show the panel, which a lock leaves open", // l10n: not text (a build check's reason)
+        "app.heyrobot.assistant.skills.SkillShortcutActivity" to
+            "shows nothing: checks a skill shortcut's secret and asks the panel for the skill's card, which a lock refuses", // l10n: not text (a build check's reason)
         "app.heyrobot.assistant.headset.HeadsetEntryActivity" to
             "shows nothing: passes a headset's or car's voice button on to the panel", // l10n: not text (a build check's reason)
         "app.heyrobot.assistant.CaptureActivity" to

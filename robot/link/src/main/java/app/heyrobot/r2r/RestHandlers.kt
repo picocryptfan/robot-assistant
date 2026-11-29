@@ -3,6 +3,7 @@ package app.heyrobot.r2r
 
 import app.heyrobot.core.Person
 import app.heyrobot.core.link.ContactCard
+import app.heyrobot.core.link.DeskEntry
 import app.heyrobot.core.link.DeskWay
 import app.heyrobot.core.link.DeskYes
 import app.heyrobot.core.link.LinkRest
@@ -23,6 +24,8 @@ import app.heyrobot.core.link.requests.RequestType
 interface DeskReminders {
     /** [text] from [pairing]'s person for the day of [whenAt] (Unix seconds); an undo token, or null when it couldn't. */
     fun add(pairing: String, text: String, whenAt: Long): String?
+    /** As [add], for [day] when the sender said a day (RemOffer.day: their date, the same wherever you are). */
+    fun add(pairing: String, text: String, whenAt: Long, day: java.time.LocalDate?): String? = add(pairing, text, whenAt)
     /** The reminder [token] named, taken out again; true when it was. */
     fun remove(token: String): Boolean
 }
@@ -50,9 +53,11 @@ fun interface DeskShares {
 /**
  * `rem.offer` (§4.1): Ask me first by default (D8); Yes, a spoken yes in the panel unlocked too, puts it in your brief
  * reminders, never your calendar. On its own at most 3 a day from one person (LinkPolicy.reminderAlone); past that, a card.
+ * polish-r2r-1: Yes to one with a time said (rem.at) adds an event with its alert then to [calendar], which Undo takes off;
+ * on its own, or where the calendar can't be written, it stays the brief line (a paired person never makes your phone ring).
  */
-class RemindersHandler(private val st: LinkStateStore, private val reminders: DeskReminders) : DeskHandler {
-    override val types = setOf(RequestType.REM_OFFER)
+class RemindersHandler(private val st: LinkStateStore, private val reminders: DeskReminders, private val calendar: DeskCalendar? = null) : DeskHandler {
+    override val types = setOf(RequestType.REM_OFFER, RequestType.REM_DAY, RequestType.REM_AT)
 
     override fun alone(pairing: String, r: LinkRequest, locked: Boolean, out: DeskOut): DeskDone? {
         if (!LinkRest.reminderAllowed(LinkRest.remindersToday(st.desk.values, pairing, out.now()))) return null
@@ -61,15 +66,26 @@ class RemindersHandler(private val st: LinkStateStore, private val reminders: De
 
     override fun yes(r: LinkRequest) = if (r.body is RemOffer) DeskYes.ADD_REMINDER else null
 
-    override fun answer(pairing: String, r: LinkRequest, out: DeskOut): DeskDone? = add(pairing, r)
+    override fun answer(pairing: String, r: LinkRequest, out: DeskOut): DeskDone? = event(r, out.now()) ?: add(pairing, r)
+
+    /** The event and its alert at the time said, or null (no time said, that time not after [now] (Unix seconds), no calendar, or it refused either). */
+    private fun event(r: LinkRequest, now: Long): DeskDone? {
+        val b = r.body as? RemOffer ?: return null
+        val cal = calendar ?: return null
+        if (!b.at || b.whenAt <= now) return null
+        val id = cal.add(b.text, null, b.whenAt, 0) ?: return null
+        if (!cal.alert(id, b.whenAt, b.whenAt)) { cal.remove(id); return null }
+        return DeskDone(undo = DeskEntry.EVENT_UNDO + id)
+    }
 
     private fun add(pairing: String, r: LinkRequest): DeskDone? {
         val b = r.body as? RemOffer ?: return null
-        val token = reminders.add(pairing, b.text, b.whenAt) ?: return null
+        val token = reminders.add(pairing, b.text, b.whenAt, b.day) ?: return null
         return DeskDone(undo = token)
     }
 
-    override fun undo(pairing: String, token: String, out: DeskOut): Boolean = reminders.remove(token)
+    override fun undo(pairing: String, token: String, out: DeskOut): Boolean =
+        if (token.startsWith(DeskEntry.EVENT_UNDO)) token.removePrefix(DeskEntry.EVENT_UNDO).toLongOrNull()?.let { calendar?.remove(it) } == true else reminders.remove(token)
 }
 
 /**

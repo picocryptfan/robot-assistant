@@ -455,7 +455,8 @@ fun MemorySettingsScreen(store: MemoryStore, a: AppActions, snackbar: SnackbarHo
                     ItemRow(i, now()) { editing = i }
                 }
                 val suggestions = file.suggestions
-                if (suggestions.isEmpty()) {
+                if (!SUGGESTIONS_BUILT) Unit
+                else if (suggestions.isEmpty()) {
                     preferenceGroup(suggestionsTitle, "suggestions") {
                         PreferenceBlock {
                             Text(stringResource(R.string.memory_suggestions_none),
@@ -487,7 +488,7 @@ fun MemorySettingsScreen(store: MemoryStore, a: AppActions, snackbar: SnackbarHo
                 enabled = s.on) {
                 saveSettings(s.copy(useInAnswers = it))
             }
-            ListPreference(stringResource(R.string.memory_suggest), s.suggestions, SuggestionStyle.entries, { suggestionLabels.getValue(it) }, enabled = s.on,
+            if (SUGGESTIONS_BUILT) ListPreference(stringResource(R.string.memory_suggest), s.suggestions, SuggestionStyle.entries, { suggestionLabels.getValue(it) }, enabled = s.on,
                 detail = { suggestionDetails[it] }) { saveSettings(s.copy(suggestions = it)) }
             SwitchPreference(stringResource(R.string.memory_speak_private), stringResource(R.string.memory_speak_private_detail), s.speakSecrets,
                 enabled = s.on) {
@@ -635,6 +636,13 @@ internal fun problem(ctx: android.content.Context, l: MemoryLoad): String? = whe
     is MemoryLoad.TooNew -> ctx.getString(R.string.memory_problem_too_new)
     is MemoryLoad.Loaded, MemoryLoad.Empty -> null
 }
+
+/**
+ * Suggestions (core memory Suggestions) aren't made yet: nothing in the app calls Suggestions.request, so the Suggest
+ * setting and the Suggestions list stay hidden until the feature is built (simplify-14 m26-4). Their strings, the
+ * stored suggestions and Delete all's clearing of them stay.
+ */
+private const val SUGGESTIONS_BUILT = false
 
 @Composable
 internal fun suggestionLabel(s: SuggestionStyle): String = stringResource(when (s) {

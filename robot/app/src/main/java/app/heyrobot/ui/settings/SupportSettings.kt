@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.settings
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.selection.SelectionContainer
+import app.heyrobot.sys.Clips
 import app.heyrobot.ui.common.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -90,7 +89,7 @@ internal fun SupportRoute(snackbar: SnackbarHostState, onBack: () -> Unit) {
     SupportScreen(
         onCopy = { link ->
             // A plain clip, not marked sensitive and never cleared: it's public, and you paste it in your wallet app.
-            ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(ctx.getString(link.kind.label), link.value))
+            Clips.copy(ctx, ctx.getString(link.kind.label), link.value)
             scope.launch { snackbar.showSnackbar(copied) }
         },
         onBack = onBack,

@@ -73,6 +73,7 @@ import app.heyrobot.core.helpers.HelperConfig
 import app.heyrobot.core.helpers.HelperPrice
 import app.heyrobot.core.helpers.HelperSettings
 import app.heyrobot.core.helpers.Pricing
+import app.heyrobot.sys.HandOffApps
 import app.heyrobot.sys.HandOffIntents
 import app.heyrobot.sys.HelperSpendStore
 import app.heyrobot.sys.SettingsStore
@@ -176,8 +177,7 @@ class SummaryActivity : ComponentActivity() {
     private fun openHelpers() {
         if (!unlocked()) return
         try {
-            startActivity(Intent().setClassName(packageName, "app.heyrobot.ui.MainActivity").putExtra(AppPages.EXTRA, AppPages.HELPERS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startActivity(HandOffApps.robotPage(this, AppPages.HELPERS))
         } catch (_: Throwable) {}
     }
 
@@ -185,8 +185,8 @@ class SummaryActivity : ComponentActivity() {
     private fun openLine(tid: String, line: Int?) {
         if (!unlocked()) return
         try {
-            startActivity(Intent().setClassName(packageName, "app.heyrobot.ui.MainActivity").putExtra(AppPages.EXTRA, AppPages.TRANSCRIPTS)
-                .putExtra(AppPages.EXTRA_TRANSCRIPT, tid).apply { line?.let { putExtra(AppPages.EXTRA_LINE, it) } }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startActivity(HandOffApps.robotPage(this, AppPages.TRANSCRIPTS)
+                .putExtra(AppPages.EXTRA_TRANSCRIPT, tid).apply { line?.let { putExtra(AppPages.EXTRA_LINE, it) } })
         } catch (_: Throwable) {}
     }
 

@@ -56,12 +56,16 @@ object MomentReminders {
     /** Out of the car for about 2 minutes, so a red light or a stall doesn't count (DevicePresence waits its 30 s first). */
     const val CAR_WAIT_MS = 120_000L
 
-    /** [r] added to [list]: the same words for the same moment once, the newest [MAX] kept. */
-    fun add(list: List<MomentReminder>, r: MomentReminder): List<MomentReminder> {
+    /** [r] added to [list]: the same words for the same moment once, at most [MAX] (R-3.2: a full list stays as it is). */
+    fun add(list: List<MomentReminder>, r: MomentReminder): List<MomentReminder> =
+        when (val a = tryAdd(list, r)) { is ReminderAdd.Added -> a.list; ReminderAdd.Full -> list }
+
+    /** R-3.2: [add], telling a full list apart: with [MAX] waiting (after the same words are taken out) it's Full. */
+    fun tryAdd(list: List<MomentReminder>, r: MomentReminder): ReminderAdd<MomentReminder> {
         val t = BriefText.clean(r.text, MAX_TEXT)
-        if (t.isEmpty()) return list
+        if (t.isEmpty()) return ReminderAdd.Added(list)
         val same = list.filterNot { it.moment == r.moment && it.text.equals(t, ignoreCase = true) }
-        return (same + r.copy(text = t)).takeLast(MAX)
+        return if (same.size >= MAX) ReminderAdd.Full else ReminderAdd.Added(same + r.copy(text = t))
     }
 
     fun remove(list: List<MomentReminder>, id: String): List<MomentReminder> = list.filterNot { it.id == id }
@@ -142,6 +146,9 @@ object MomentReminders {
         Moment.UNPLUGGED -> RoutineStrings.momentUnplugged()
         Moment.UNLOCK -> RoutineStrings.momentUnlock()
     }
+
+    /** polish-mkt-6 (M-6.1): the answer to a reminder for a place: nothing set, and the moments this phone can use. */
+    fun where(memory: DeviceMemory?): Phrase = if (canFire(Moment.CAR_OFF, memory)) RoutineStrings.momentPlaceCar() else RoutineStrings.momentPlace()
 
     /** The card's line when [m] can't go off yet, or null. */
     fun cantFire(m: Moment, memory: DeviceMemory?): Phrase? = if (canFire(m, memory)) null else when (m.device) {

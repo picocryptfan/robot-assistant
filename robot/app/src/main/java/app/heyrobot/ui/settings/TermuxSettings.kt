@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.settings
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -59,6 +57,7 @@ import app.heyrobot.core.termux.TermuxSetupStatus
 import app.heyrobot.core.termux.TermuxSource
 import app.heyrobot.core.termux.TermuxStatus
 import app.heyrobot.core.termux.limitLabel
+import app.heyrobot.sys.Clips
 import app.heyrobot.sys.Cmd
 import app.heyrobot.sys.TermuxFacts
 import app.heyrobot.sys.TermuxStore
@@ -551,7 +550,7 @@ internal fun TermuxRoute(a: AppActions, snackbar: SnackbarHostState, onBack: () 
         openAppInfo = a.openAppSettings,
         copyLine = {
             try {
-                ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Termux", TermuxSetup.ALLOW_LINE))
+                Clips.copy(ctx, "Termux", TermuxSetup.ALLOW_LINE)
                 say(copied)
             } catch (_: Exception) { say(copyFailed) }
         },

@@ -166,12 +166,14 @@ class IntakeCopy(
     }
 
     /**
-     * [block] (opening a sender's file, asking its name and size) given [Times.openMs]: its value, or null when it didn't
-     * answer in time ([cancel] is called then, and a value that comes later is passed to [late], to be closed). What
-     * [block] throws is thrown here.
+     * [block] (opening a sender's file, asking its name and size) given [Times.openMs] on [now], as the copy's own times
+     * are: its value, or null when it didn't answer in time ([cancel] is called then, and a value that comes later is
+     * passed to [late], to be closed). What [block] throws is thrown here.
      */
     fun <T : Any> within(cancel: () -> Unit, late: (T) -> Unit, block: () -> T?): T? {
         val done = CompletableFuture<T?>()
+        // The deadline counts from the call: read before the sender is asked, which a busy machine may run first.
+        val start = now()
         Thread({
             try {
                 done.complete(block())
@@ -179,20 +181,22 @@ class IntakeCopy(
                 done.completeExceptionally(t)
             }
         }, "robot-files-open").apply { isDaemon = true }.start()  // l10n: not text (a thread's name)
-        return try {
-            done.get(times.openMs, TimeUnit.MILLISECONDS)
-        } catch (_: TimeoutException) {
-            try { cancel() } catch (_: Exception) {}
-            done.whenComplete { v, _ -> if (v != null) try { late(v) } catch (_: Exception) {} }
-            null
+        try {
+            while (true) {
+                try {
+                    return done.get(times.tickMs, TimeUnit.MILLISECONDS)
+                } catch (_: TimeoutException) {
+                    if (now() - start >= times.openMs) break
+                }
+            }
         } catch (x: ExecutionException) {
             throw x.cause ?: x
         } catch (_: InterruptedException) {
             Thread.currentThread().interrupt()
-            try { cancel() } catch (_: Exception) {}
-            done.whenComplete { v, _ -> if (v != null) try { late(v) } catch (_: Exception) {} }
-            null
         }
+        try { cancel() } catch (_: Exception) {}
+        done.whenComplete { v, _ -> if (v != null) try { late(v) } catch (_: Exception) {} }
+        return null
     }
 
     /** [bytes] Robot made itself (a scan, the panel's picture, a transcript): the same copy, from memory. */

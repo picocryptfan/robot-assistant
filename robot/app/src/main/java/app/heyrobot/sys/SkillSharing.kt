@@ -134,7 +134,7 @@ object SkillShareFiles {
     /** SKILL_SHARE in the main process's voice log: codes only. */
     fun log(ctx: Context, code: SkillShareCode, signed: Int, why: Int) {
         try {
-            if (!android.app.Application.getProcessName().contains(':')) VoiceLog.init(Paths.voiceLogMain(ctx))
+            Paths.initMainLog(ctx)
             VoiceLog.add(VoiceEvent.SKILL_SHARE, code.id, signed, why)
             VoiceLog.flush()
         } catch (t: Throwable) { RLog.w("skill_share_log", t) }

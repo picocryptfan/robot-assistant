@@ -28,7 +28,7 @@ import app.heyrobot.ui.testing.inDialog
 import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.theme.LocalLangs
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -97,7 +97,7 @@ class OnlineScreenTest {
         rule.inDialog("Open").performClick()
         assertEquals(listOf("openPage " + Page.Settings(SettingsRoutes.WEATHER)), log)
         rule.scrollToText("Every connection Robot made", substring = true)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun theSwitchAndDelete() {

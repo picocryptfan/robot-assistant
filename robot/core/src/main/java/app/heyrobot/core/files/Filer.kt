@@ -158,7 +158,7 @@ object Filer {
     /** An entry's [fields] read back as values (for "File them", Move's name): only what parses, as [fields] wrote it. */
     fun valuesOf(fields: Map<String, FileField>): FileFieldValues {
         fun v(k: String) = fields[k]?.value
-        fun day(k: String) = v(k)?.let { try { java.time.LocalDate.parse(it) } catch (_: java.time.format.DateTimeParseException) { null } }
+        fun day(k: String) = FileViews.date(v(k))
         return FileFieldValues(
             merchant = v("merchant")?.let(FileFields::cleanName), date = day("date"), total = v("total")?.let(FileFields::amountOf),
             currency = v("currency")?.takeIf { it.length == 3 && it.all(Char::isUpperCase) },

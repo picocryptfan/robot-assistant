@@ -162,16 +162,14 @@ class RoutineRouterTest {
     }
 
     /**
-     * Ordinary talk and a reminder with a time but no day are left alone. 1.1: one with a day and a time is a dated
-     * reminder (DatedReminderTest), no longer the model's.
+     * Ordinary talk is left alone. 1.1: a reminder with a day and a time is a dated reminder (DatedReminderTest), no longer
+     * the model's; polish-rem-1: so is one with a time and no day.
      */
     @Test fun noMisfires() {
         for (t in listOf(
             "every time I call Bob he hangs up",
             "when I was at work, Bob called",
             "chaque fois que je l'appelle, il raccroche",
-            "remind me to call Bob at 5",
-            "remind me in the morning at 7 to call Bob",
             "what's the weather",
             "start Signal",
             "run",
@@ -289,5 +287,101 @@ class RoutineRouterTest {
         val morning = draft("Every weekday at 7, tell me the weather").routine
         assertEquals("You have 2 routines: Morning routine, every weekday at 07:00; Charging, when charging starts, between 18:00 and 04:00, at most once a day (off).",
             RoutineCards.list(listOf(morning, plug.copy(enabled = false))))
+    }
+
+    // fix-cr-14-rem-3 (m17-2): the routine as saved (what runs each time): its alarm step at a bare 5:30 is 05:30, while a
+    // trigger "every Friday at 5" keeps the afternoon guess (17:00); fails on the base, where the step is 17:30 too.
+    @Test fun aRoutinesAlarmAtABareFiveIsTheMorningAndItsTriggerTheAfternoon() {
+        val alarm = listOf(tool("set_alarm", "hour" to 5, "minute" to 30))
+        expect("When I plug in at night, set an alarm for 5:30", RoutineTrigger.Charging(true), alarm, conditions = RoutineConditions(between = TimeWindow.NIGHT))
+        expect("Quand je mets le téléphone à charger le soir, règle un réveil à 5:30", RoutineTrigger.Charging(true), alarm, Lang.FR,
+            RoutineConditions(between = TimeWindow.NIGHT))
+        expect("When I plug in at night, set an alarm for 5:30 and tell me the weather", RoutineTrigger.Charging(true), alarm + weather,
+            conditions = RoutineConditions(between = TimeWindow.NIGHT))
+        expect("Every Friday at 5, set an alarm for 5:30", at(17, days = setOf(DayOfWeek.FRIDAY)), alarm)
+        expect("Every weekday at 9 pm, wake me up at 5", at(21), listOf(tool("set_alarm", "hour" to 5, "minute" to 0)))
+    }
+
+    // fix-cr-14-rem-3 (s01-2): cancelling an alarm by a joined time ("6h30", « 7h », "7am", "6:30pm") is that alarm, while the next
+    // alarm is another one; a token with « h » is 24-hour, so no question about the evening one. Fails on the base: the time is
+    // dropped (the card asks about the next alarm), or "7am" is taken for the noun and the cancel goes to the model.
+    @Test fun cancellingAnAlarmByAJoinedTimeIsThatAlarm() {
+        val early = LocalTime.of(5, 45)
+        val cases = listOf(
+            Triple("annule mon alarme de 6h30", early, AlarmCancel.Plan.Dismiss(LocalTime.of(6, 30), false)),
+            Triple("Annule mon alarme de 6H30", LocalTime.of(6, 30), AlarmCancel.Plan.Dismiss(LocalTime.of(6, 30), true)),
+            Triple("annule mon alarme de 6h30", LocalTime.of(18, 30), AlarmCancel.Plan.Dismiss(LocalTime.of(6, 30), false)),
+            Triple("annule mon alarme de 7h", early, AlarmCancel.Plan.Dismiss(LocalTime.of(7, 0), false)),
+            Triple("annule l'alarme de 6h", early, AlarmCancel.Plan.Dismiss(LocalTime.of(6, 0), false)),
+            Triple("supprime mon réveil de 18h30", LocalTime.of(18, 30), AlarmCancel.Plan.Dismiss(LocalTime.of(18, 30), true)),
+            Triple("désactive mon cadran de 6h15", early, AlarmCancel.Plan.Dismiss(LocalTime.of(6, 15), false)),
+            Triple("cancel my 7am alarm", early, AlarmCancel.Plan.Dismiss(LocalTime.of(7, 0), false)),
+            Triple("cancel the 7am alarm", LocalTime.of(7, 0), AlarmCancel.Plan.Dismiss(LocalTime.of(7, 0), true)),
+            Triple("Cancel my 7AM alarm", LocalTime.of(19, 0), AlarmCancel.Plan.Dismiss(LocalTime.of(7, 0), false)),
+            Triple("turn off my 6:30pm alarm", LocalTime.of(18, 30), AlarmCancel.Plan.Dismiss(LocalTime.of(18, 30), true)),
+            Triple("delete the 7pm alarm", early, AlarmCancel.Plan.Dismiss(LocalTime.of(19, 0), false)),
+            Triple("turn my 6h30 alarm off", early, AlarmCancel.Plan.Dismiss(LocalTime.of(6, 30), false)))
+        val wrong = cases.mapNotNull { (t, next, want) ->
+            val c = route(t)
+            val got = (c as? RoutineCommand.CantCancel)?.let { AlarmCancel.plan(it, next) }
+            if (got == want) null else "$t (next $next) → $got from $c"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    // polish-mkt-6 (M-6.1): "when I get home" names a place, and Robot can't tell where you are. Robot answers itself,
+    // says so and offers the moments this phone can use; it never sets a reminder, a dated one or a routine for words it
+    // can't keep, and never leaves them to the model, which promises one. Fails on the base: the first assertNotNull, as
+    // nothing in core handles a place, so route() returns null and the words go to the model.
+    private fun placeAnswer(text: String): RoutineCommand {
+        val cmd = route(text)
+        org.junit.Assert.assertNotNull("answered by Robot, not the model: $text", cmd)
+        assertFalse("sets nothing it can't keep: $text -> $cmd", cmd is RoutineCommand.RemindWhen || cmd is RoutineCommand.RemindOn ||
+            cmd is RoutineCommand.Remind || cmd is RoutineCommand.Create || cmd is RoutineCommand.RemindWhat)
+        return cmd!!
+    }
+
+    /** M-6.1, English: the user's words, two other phrasings, a typo, tonight and tomorrow; then the follow-up turn. */
+    @Test fun whenIGetHomeIsAnsweredHonestly() {
+        listOf("remind me when I get home to water the plants", "remind me to water the plants when I get home",
+            "when I get home, remind me to water the plants", "remind me when i get home to water teh plants",
+            "remind me to water the plants when I get home tonight", "remind me to water the plants when I get home tomorrow").forEach {
+            assertTrue("answered in English: $it", RoutineRouter.lang(it, placeAnswer(it)) != Lang.FR)
+        }
+        // The follow-up: the person picks a moment the phone can use, and it is set as before.
+        val pick = route("remind me to water the plants when I plug in my phone")
+        assertTrue("$pick", pick is RoutineCommand.RemindWhen && pick.moment == Moment.CHARGING && pick.text == "water the plants")
+        // Talk about getting home is not a request.
+        assertNull(route("I watered the plants when I got home"))
+    }
+
+    /** M-6.1, French (the person may say vous), answered in French; fails on the base at the first assertNotNull. */
+    @Test fun quandJArriveALaMaisonIsAnsweredHonestlyInFrench() {
+        listOf("rappelle-moi d'arroser les plantes quand j'arrive à la maison", "quand j'arrive à la maison, rappelle-moi d'arroser les plantes",
+            "rappelez-moi d'arroser les plantes quand j'arrive chez moi", "rappelle moi d arroser les plantes quand j arrive a la maison",
+            "rappelle-moi d'arroser les plantes quand j'arrive à la maison demain").forEach {
+            assertEquals("answered in French: $it", Lang.FR, RoutineRouter.lang(it, placeAnswer(it)))
+        }
+        val pick = route("quand je branche mon téléphone, rappelle-moi d'arroser les plantes")
+        assertTrue("$pick", pick is RoutineCommand.RemindWhen && pick.moment == Moment.CHARGING && pick.lang == Lang.FR)
+    }
+
+    // polish-mkt-6-b (check finding 1, low 3): "I'm" is split into "i m" (StepPhrases.kt:68) and the place verbs had "am",
+    // not "m" (RoutineRouter.kt:639); "back" alone, « de retour » and « fais-moi penser » weren't a place either. Typed and
+    // said read the same (speech writes "I'm"). Fails at cbf7d137a: placeAnswer's assertNotNull on the first phrasing.
+    @Test fun whenImHomeIsAnsweredAsWhenIGetHome() {
+        listOf("remind me to call Mom when I'm home", "Remind me to call Mom when I’m back", "remind me to call Mom when I'm at work",
+            "when I'm home, remind me to call Mom", "remind me when I'm back home to call Mom", "remind me to call Mom when I get back").forEach {
+            assertTrue("answered in English: $it", RoutineRouter.lang(it, placeAnswer(it)) != Lang.FR)
+        }
+        listOf("rappelle-moi d'appeler maman quand je suis de retour", "fais-moi penser d'appeler maman quand j'arrive à la maison",
+            "Fais-moi penser d'appeler maman quand je suis au travail", "quand je serai de retour, rappelle-moi d'appeler maman").forEach {
+            assertEquals("answered in French: $it", Lang.FR, RoutineRouter.lang(it, placeAnswer(it)))
+        }
+        // Neighbours: "I am home" as before, a plain reminder that names home, and talk that isn't a request.
+        assertTrue(RoutineRouter.lang("x", placeAnswer("remind me to call Mom when I am home")) != Lang.FR)
+        val plain = route("remind me to call home at 6")
+        assertTrue("$plain", plain is RoutineCommand.RemindOn)
+        assertNull(route("I'm back and I called Mom when I got home"))
     }
 }

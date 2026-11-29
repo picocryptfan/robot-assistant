@@ -24,7 +24,7 @@ object SummaryTodoPanel {
          * add_event's arguments. The plan is silent on an alert, so the event keeps F10's (EventAlert: 9:00 on an all-day
          * to-do's day, else its time), and the card names that alert from the same EventPlan.alertAt: card and event agree.
          */
-        fun args(): Map<String, Any> = mapOf("title" to title, "when" to whenArg, "alert" to true)
+        fun args(): Map<String, Any> = mapOf("title" to title, "when" to whenArg, "alert" to true, app.heyrobot.core.Action.AddEvent.REMINDER to true)
     }
 
     /** What a take found: the to-do, a refusal because the phone is locked (the to-do is dropped), or nothing waiting. */

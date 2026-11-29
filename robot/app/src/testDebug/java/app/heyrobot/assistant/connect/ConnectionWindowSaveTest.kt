@@ -11,10 +11,8 @@ import app.heyrobot.core.connect.SecretPart
 import app.heyrobot.sys.ConnFiles
 import app.heyrobot.sys.ConnKeyFiles
 import app.heyrobot.sys.KeystoreSecret
-import app.heyrobot.sys.SecretKeys
+import app.heyrobot.sys.SoftSecretKeys
 import java.io.File
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,12 +35,7 @@ class ConnectionWindowSaveTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
     private val before = KeystoreSecret.keys
 
-    private val keystore = object : SecretKeys {
-        val held = HashMap<String, SecretKey>()
-        override fun get(alias: String): SecretKey? = held[alias]
-        override fun create(alias: String): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { held[alias] = it }
-        override fun delete(alias: String) { held.remove(alias) }
-    }
+    private val keystore = SoftSecretKeys()
 
     private val token = "zq9TOKEN" + "Ab1_".repeat(10) + "X9z7"
     private val address = "https://hooks.example.org/services/T0ZQ9/B0ZQ9/zq9SECRETpathAB12"

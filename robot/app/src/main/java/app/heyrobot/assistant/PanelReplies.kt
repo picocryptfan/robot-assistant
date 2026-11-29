@@ -4,6 +4,7 @@ package app.heyrobot.assistant
 import app.heyrobot.core.ActionStatus
 import app.heyrobot.core.helpers.HelperConfig
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 
 // VOICE PROCESS. The turn surface: what every part of the panel does to a reply bubble (its text, its cards, whose it
@@ -97,6 +98,26 @@ internal class PanelReplies(private val state: MutableStateFlow<PanelState>) {
 
     /** Card [actionId] under reply [replyId], or null. */
     fun card(replyId: String, actionId: String): UiAction? = turn(replyId)?.actions?.firstOrNull { it.id == actionId }
+
+    /** The reply that holds a card with Undo key [key], or null (1.4 Lists: "undo that"). */
+    fun turnWithUndo(key: String): UiTurn? = state.value.turns.firstOrNull { t -> t.actions.any { it.undo == key } }
+
+    /**
+     * Card [actionId]'s line, on whichever reply holds it, once it has one: it waits until then, at most [capMs]
+     * (fix-panel-lows L1: the cap is here, so a caller without a time limit of its own never hangs its turn), then null.
+     */
+    suspend fun detailOnceSet(actionId: String, capMs: Long = 3_000): String? {
+        fun detail(st: PanelState) = st.turns.firstNotNullOfOrNull { t -> t.actions.firstOrNull { it.id == actionId } }?.detail
+        return kotlinx.coroutines.withTimeoutOrNull(capMs) { detail(state.first { detail(it) != null }) }
+    }
+
+    /** summarize-page-c L3: reply [replyId] is about a page (ChatTurn.page). */
+    fun markPage(replyId: String) = state.update { s -> s.copy(turns = s.turns.map { if (it.id == replyId) it.copy(page = true) else it }) }
+
+    /** The memory pick card [id] was answered: it goes from reply [replyId], and the reply's question with it. */
+    fun dropPick(replyId: String, id: String) = state.update { st ->
+        st.copy(turns = st.turns.map { t -> if (t.id != replyId) t else t.copy(text = "", actions = t.actions.filter { it.id != id }) })
+    }
 
     /** The messages card under reply [replyId] (null: none). */
     fun setReply(replyId: String, card: app.heyrobot.ui.common.ReplyCardView?) = state.update { st ->

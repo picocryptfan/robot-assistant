@@ -33,6 +33,12 @@ interface LinkEnv {
 
     /** Robot's INTERNET permission is granted (the Network toggle is on): checked before every send, listen or start. */
     fun networkAllowed(): Boolean
+
+    /**
+     * r2r-msg-2 M2-2: the outbox's next due time (Unix seconds), or null when nothing waits: the phone keeps a persisted job
+     * for then, on any network, so a request goes on time after Android stopped :link or the phone restarted.
+     */
+    fun outboxDue(at: Long?) {}
 }
 
 /**
@@ -67,8 +73,12 @@ interface LinkSink {
      * answer is the ack sent back (RECEIVED, HANDLED, WAITING for a card, DECLINED for Off, BUSY when nothing can take it).
      */
     fun delivered(pairing: String, request: LinkRequest): AckState
-    /** L6: a request of yours ([type], [id], sent at [at]) was queued for [pairing]'s Robot. */
+    /** L6: a request of yours ([type], [id], sent at [at]) for [pairing]'s Robot, told before it's queued (r2r-msg-2: Waiting to send). */
     fun queued(pairing: String, type: app.heyrobot.core.link.requests.RequestType, id: String, at: Long) {}
+    /** r2r-msg-2: that request couldn't be queued (their Robot can't read it, the outbox is full): its line stays, Not delivered. */
+    fun notSent(pairing: String, requestId: String) {}
+    /** r2r-msg-2: a push server or a connection that proved itself took [requestId]: Sent. */
+    fun carried(pairing: String, requestId: String) {}
     /** The ack for a request you sent. */
     fun acked(pairing: String, requestId: String, state: AckState) {}
     /** A request you sent couldn't be delivered in its lifetime: "Couldn't reach Sam's Robot for 7 days. Try again?". */

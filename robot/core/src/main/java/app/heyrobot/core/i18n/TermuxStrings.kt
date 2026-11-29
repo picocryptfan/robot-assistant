@@ -48,6 +48,9 @@ object TermuxStrings : Strings("termux", area = "termux") {
     val warnSecretWhat = s("warn_secret_what", "contains what looks like a password or key", "contient ce qui ressemble à un mot de passe ou une clé")
     val warnNeedsTerminal = s("warn_needs_terminal", "Needs a terminal: open it in Termux", "A besoin d'un terminal : ouvre-la dans Termux")
     val warnNeedsTerminalWhat = s("warn_needs_terminal_what", "needs a terminal", "a besoin d'un terminal")
+    val warnBraceWords = s("warn_brace_words", "Has a brace list: the shell turns it into words Robot didn't check",
+        "Contient une liste entre accolades : le shell la change en mots que Robot n'a pas vérifiés")
+    val warnBraceWordsWhat = s("warn_brace_words_what", "has a brace list", "contient une liste entre accolades")
 
     // Why a command runs, shows its card or is refused (TermuxPolicy).
     val reasonOff = s("reason_off", "Termux is off in {path}.", "Termux est désactivé dans {path}.")

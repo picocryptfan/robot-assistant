@@ -24,7 +24,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.show
 import app.heyrobot.ui.testing.showSettings
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.theme.LocalLangs
 import app.heyrobot.ui.theme.str
 import org.junit.Assert.assertEquals
@@ -54,7 +54,7 @@ class LanguageSettingsTest {
 
     @Test fun theRowsSayWhatIsSetNow() {
         open()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("Menus").assert(hasStateDescription("Phone's language"))
         rule.onRow("Robot answers in").assert(hasStateDescription("The language you speak"))
         rule.onRow("Android's language page for Robot").assert(hasText("Settings › Apps › Robot › Language"))
@@ -99,7 +99,7 @@ class LanguageSettingsTest {
         rule.onAllNodesWithText("Langue").onFirst().assertExists()
         rule.onRow("Robot répond en").assert(hasStateDescription("La langue que tu parles"))
         rule.onRow("Menus").assert(hasStateDescription("Français (Canada)"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     /** French menus: RobotTheme's LocalLangs renders core's words in French. */

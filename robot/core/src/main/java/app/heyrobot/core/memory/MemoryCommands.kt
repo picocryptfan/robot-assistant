@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.memory
 
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.i18n.Langs
 import app.heyrobot.core.i18n.MemoryStrings
@@ -47,17 +48,22 @@ enum class Until {
     }
 
     companion object {
+        private val NOT_LETTER = Regex("[^a-z' ]")
+        private val TONIGHT_WORDS = Regex("""\b(tonight|today|this evening|end of (the )?day|ce soir|aujourd'hui|aujourdhui|soir)\b""")
+        private val TOMORROW_WORDS = Regex("""\b(tomorrow|demain)\b""")
+        private val WEEK_WORDS = Regex("""\b(week|weekend|sunday|semaine|week-end|dimanche)\b""")
+
         /**
          * The end the remember tool's "until" names ("tonight", "for today", "tomorrow", "this week", "ce soir", "demain",
          * "cette semaine"), or null for none or anything else (an item without an end).
          */
         fun of(text: String?): Until? {
-            val t = MemoryCommands.foldAligned(text?.trim().orEmpty()).replace(Regex("[^a-z' ]"), " ").replace(Regex("\\s+"), " ").trim()
+            val t = MemoryCommands.foldAligned(text?.trim().orEmpty()).replace(NOT_LETTER, " ").replace(Spaces.RUN, " ").trim()
             return when {
                 t.isEmpty() -> null
-                Regex("""\b(tonight|today|this evening|end of (the )?day|ce soir|aujourd'hui|aujourdhui|soir)\b""").containsMatchIn(t) -> TONIGHT
-                Regex("""\b(tomorrow|demain)\b""").containsMatchIn(t) -> TOMORROW
-                Regex("""\b(week|weekend|sunday|semaine|week-end|dimanche)\b""").containsMatchIn(t) -> END_OF_WEEK
+                TONIGHT_WORDS.containsMatchIn(t) -> TONIGHT
+                TOMORROW_WORDS.containsMatchIn(t) -> TOMORROW
+                WEEK_WORDS.containsMatchIn(t) -> END_OF_WEEK
                 else -> null
             }
         }
@@ -201,7 +207,7 @@ object MemoryCommands {
     }
 
     private fun said(text: String): Said {
-        val t = Normalizer.normalize(text, Normalizer.Form.NFC).replace(Regex("\\s+"), " ").trim()
+        val t = Normalizer.normalize(text, Normalizer.Form.NFC).replace(Spaces.RUN, " ").trim()
         var s = Said(t, foldAligned(t))
         LEAD.find(s.key)?.let { s = s.cut(it.range.last + 1) }
         TRAIL.find(s.key)?.let { if (it.range.first < s.key.length) s = s.cut(0, it.range.first) }

@@ -122,6 +122,11 @@
         <item quantity="many">pas restaurées&#160;: %1$d de clés n’ont aucune IA externe ni aucune connexion ici à qui aller. Restaure-les avec les Réglages ou les Connexions, ou saisis-les dans les Réglages.</item>
         <item quantity="other">pas restaurées&#160;: %1$d clés n’ont aucune IA externe ni aucune connexion ici à qui aller. Restaure-les avec les Réglages ou les Connexions, ou saisis-les dans les Réglages.</item>
     </plurals>
+    <plurals name="backup_restore_reminders_left_out">
+        <item quantity="one">Routines&#160;: %1$d rappel du résumé du matin de la sauvegarde n’a pas trouvé de place, parce que ta liste était pleine. Fais de la place dans Réglages › Routines › Résumé du matin, puis restaure de nouveau.</item>
+        <item quantity="many">Routines&#160;: %1$d de rappels du résumé du matin de la sauvegarde n’ont pas trouvé de place, parce que ta liste était pleine. Fais de la place dans Réglages › Routines › Résumé du matin, puis restaure de nouveau.</item>
+        <item quantity="other">Routines&#160;: %1$d rappels du résumé du matin de la sauvegarde n’ont pas trouvé de place, parce que ta liste était pleine. Fais de la place dans Réglages › Routines › Résumé du matin, puis restaure de nouveau.</item>
+    </plurals>
     <plurals name="backup_restore_files_left_out">
         <item quantity="one">Fichiers&#160;: %1$d fichier n’a pas pu être lu quand cette sauvegarde a été faite. Il n’est donc pas dans la sauvegarde et n’est pas revenu.</item>
         <item quantity="many">Fichiers&#160;: %1$d de fichiers n’ont pas pu être lus quand cette sauvegarde a été faite. Ils ne sont donc pas dans la sauvegarde et ne sont pas revenus.</item>

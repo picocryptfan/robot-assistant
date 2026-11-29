@@ -28,7 +28,7 @@ import app.heyrobot.ui.testing.inDialog
 import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.showSettings
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -58,14 +58,14 @@ class PeopleNotesCalendarTest {
         rule.scrollToText(row)
         rule.onRow(row).performClick()
         rule.onNode(isDialog()).assertExists()
-        assertEquals(row, emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems(row)
         rule.inDialog(choice).performClick()
         rule.onNode(isDialog()).assertDoesNotExist()
     }
 
     @Test fun theChoicesWriteTheirSettings() {
         val host = open()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("Texting app").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, TextApp.CHEOGRAM.title))
         pick("Texting app", TextApp.SMS.title)
         assertEquals(RobotSettings(textApp = TextApp.SMS), host.last)

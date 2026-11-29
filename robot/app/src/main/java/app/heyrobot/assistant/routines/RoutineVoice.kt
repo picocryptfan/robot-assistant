@@ -5,11 +5,14 @@ import app.heyrobot.lock.PhoneLockNow
 import app.heyrobot.core.messages.HoldVoice
 import app.heyrobot.core.output.VolumePolicy
 import app.heyrobot.core.BriefItem
+import app.heyrobot.core.BriefRoutine
+import app.heyrobot.core.BriefSkips
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.os.PowerManager
 import app.heyrobot.assistant.VoiceHub
+import app.heyrobot.sys.HandsFreeFiles
 import app.heyrobot.voice.TurnFocus
 import app.heyrobot.assistant.car.CarModeController
 import app.heyrobot.assistant.handsfree.HandsFreeHub
@@ -25,12 +28,12 @@ import app.heyrobot.core.SpeechLang
 import app.heyrobot.core.SpeechText
 import app.heyrobot.core.SpeechWay
 import app.heyrobot.core.SpokenPart
+import app.heyrobot.core.StepCode
 import app.heyrobot.core.TtsStop
 import app.heyrobot.core.VoiceBundle
 import app.heyrobot.core.VoiceChoice
 import app.heyrobot.core.VoiceEvent
 import app.heyrobot.core.VoiceLog
-import app.heyrobot.core.output.DeviceFile
 import app.heyrobot.core.output.DeviceMemory
 import app.heyrobot.core.output.OutputDecision
 import app.heyrobot.core.output.PhoneState
@@ -41,10 +44,8 @@ import app.heyrobot.core.TriggerKind
 import app.heyrobot.core.output.RouteType
 import app.heyrobot.core.output.SeenDevice
 import app.heyrobot.core.output.Trust
-import app.heyrobot.core.readOrNull
 import app.heyrobot.sys.Assistant
-import app.heyrobot.sys.Paths
-import java.io.File
+import app.heyrobot.sys.BriefSkipFiles
 
 // VOICE PROCESS (0.8). Says a routine's parts one at a time with Robot's voice (VoiceHub.tts), so "next", "skip",
 // "repeat" and "stop" move by them (core PlayState): said to the panel after "hey robot", the notification's buttons, or
@@ -79,6 +80,8 @@ object RoutineVoice {
         val held = mutableListOf<SpokenPart>()
         /** The brief's items said aloud (its reminders are then read). */
         val saidItems = mutableSetOf<BriefItem>()
+        /** Idea 33: the brief's parts you skipped ("next" or "skip" while one was current). */
+        val skippedItems = mutableSetOf<BriefItem>()
         var said = 0; internal set
         var chars = 0; internal set
         var notSaid = 0; internal set
@@ -197,6 +200,8 @@ object RoutineVoice {
         paused = false
         gen++
         main.removeCallbacks(watchdog)
+        BriefSkipFiles.heard(app, s.play.parts.filter { it.code == StepCode.BRIEF }.mapNotNull { it.item }.toSet(), s.skippedItems.toSet(),
+            s.resumed, s.routine.id == BriefRoutine.ID)
         try { s.onEnd(s) } catch (t: Throwable) { RLog.w("routine_end", t) }
         next()
     }
@@ -336,6 +341,7 @@ object RoutineVoice {
             VoiceHub.tts.stop()
             return stopRun(s)
         }
+        if (BriefSkips.isSkip(c)) s.play.current?.takeIf { it.code == StepCode.BRIEF }?.item?.let { s.skippedItems += it }
         s.play = s.play.control(c)
         VoiceHub.tts.stop()
         playCurrent()
@@ -388,7 +394,7 @@ object RoutineVoice {
     }
 
     private fun route(): RoutineRoute {
-        val memory = (DeviceMemory.decode(readOrNull(File(Paths.dir(app), "devices.json"))) as? DeviceFile.Ok)?.memory ?: DeviceMemory()
+        val memory = HandsFreeFiles.store(app).devices()
         val routed = try {
             val am = app.getSystemService(AudioManager::class.java)
             val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()

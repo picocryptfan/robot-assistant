@@ -19,6 +19,7 @@ import app.heyrobot.core.i18n.UpdateStrings
 import app.heyrobot.sys.AppLanguage
 import app.heyrobot.sys.AppPages
 import app.heyrobot.sys.Assistant
+import app.heyrobot.sys.HandOffApps
 
 // MAIN PROCESS. The "Updates" notification channel: an update available or ready to install (tap: Settings › Updates), the
 // confirmation Android asks for when Robot isn't on screen, an install that failed, and once after an update, "Robot updated
@@ -41,9 +42,7 @@ object UpdateNotices {
     }
 
     /** Settings › Updates in the app. */
-    private fun openUpdates(ctx: Context): PendingIntent = PendingIntent.getActivity(ctx, REQ_OPEN,
-        Intent().setClassName(ctx.packageName, "app.heyrobot.ui.MainActivity").putExtra(AppPages.EXTRA, AppPages.UPDATES)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    private fun openUpdates(ctx: Context): PendingIntent = PendingIntent.getActivity(ctx, REQ_OPEN, HandOffApps.robotPage(ctx, AppPages.UPDATES),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     /** Posts [title] and [text] in the menus' language (the channel's name too, set again each time). */
@@ -80,9 +79,7 @@ object UpdateNotices {
 
     /** 1.5: "Robot updated to …", tap for What's new (WhatsNewNotice), silent whatever the channel's sound. */
     fun whatsNew(ctx: Context, version: String) = post(ctx, UpdateText.updatedTitleText(version), UpdateStrings.whatsNewText(),
-        PendingIntent.getActivity(ctx, REQ_WHATS_NEW,
-            Intent().setClassName(ctx.packageName, "app.heyrobot.ui.MainActivity").putExtra(AppPages.EXTRA, AppPages.WHATS_NEW)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.getActivity(ctx, REQ_WHATS_NEW, HandOffApps.robotPage(ctx, AppPages.WHATS_NEW),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT), silent = true)
 
     fun failed(ctx: Context, text: Phrase) = post(ctx, UpdateStrings.failedTitle(), text, openUpdates(ctx))

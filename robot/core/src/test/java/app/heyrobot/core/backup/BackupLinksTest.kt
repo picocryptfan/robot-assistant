@@ -52,6 +52,15 @@ class BackupLinksTest {
         assertEquals(LinkBackupCodec.MAX_BYTES.toLong(), BackupCategory.LINKS.maxBytes("links.json"))
     }
 
+    /** fix-sec-14-b: a pairing's push address from a backup is a peer's, so like PairHello's it must be out on the internet. */
+    @Test fun aPushAddressOnYourOwnNetworkIsRefused() {
+        for (e in listOf("https://192.168.1.20/push", "https://127.0.0.1/push", "https://10.0.0.5:8443/up", "https://[::1]/push", "https://169.254.1.1/p")) {
+            val t = JSONObject(whole()).also { it.getJSONArray("pairings").getJSONObject(0).getJSONObject("push").put("endpoint", e) }.toString()
+            assertEquals(e, LinkBackupRead.Damaged, LinkBackupCodec.decode(t))
+        }
+        assertEquals("https://push.example.org/robot-fixture", read(whole()).pairings.single().push!!.endpoint)
+    }
+
     /** What a pairing can hold is listed: no field for an identity's private half, a session, an onion key, a token or a client authorization. */
     @Test fun aBackupHasNoFieldForAnyKey() {
         val o = JSONObject(whole())

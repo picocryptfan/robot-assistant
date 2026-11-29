@@ -196,6 +196,22 @@ class MomentRemindersTest {
         assertEquals(listOf("a"), MomentReminders.onEvent(list, on, now).now.map { it.id })
     }
 
+    /** polish-mkt-6 (M-6.1): a place's answer names the car only with a car remembered, and each moment it offers sets one. */
+    @Test fun placeAnswerOffersOnlyMomentsThisPhoneCanUse() {
+        val car = DeviceMemory(listOf(RememberedDevice(1, DeviceRole.CAR, DeviceFamily.BLUETOOTH, "A car")))
+        assertEquals(RoutineStrings.momentPlace(), MomentReminders.where(null))
+        assertEquals(RoutineStrings.momentPlaceCar(), MomentReminders.where(car))
+        assertTrue(MomentReminders.where(null).render(Langs.of(Lang.EN)).let { "car" !in it && "set" in it })
+        val now = java.time.ZonedDateTime.now()
+        for ((said, m) in listOf("remind me to water the plants when I unlock my phone" to Moment.UNLOCK,
+            "remind me to water the plants when I plug in my phone" to Moment.CHARGING,
+            "remind me to water the plants when I get out of the car" to Moment.CAR_OFF,
+            "rappelle-moi d'arroser les plantes quand je déverrouille mon téléphone" to Moment.UNLOCK,
+            "rappelle-moi d'arroser les plantes quand je sors de l'auto" to Moment.CAR_OFF)) {
+            assertEquals(said, m, (RoutineRouter.route(said, now) as? RoutineCommand.RemindWhen)?.moment)
+        }
+    }
+
     /** named-timers keeps 17: a reminder for a moment is 18 in the voice log. */
     @Test fun commandCodeIs18() = assertEquals(18, RoutineCommandCode.REMIND_WHEN.id)
 }

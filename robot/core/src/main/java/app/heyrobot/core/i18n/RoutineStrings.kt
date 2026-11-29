@@ -332,6 +332,12 @@ object RoutineStrings : Strings("routine", area = "routines") {
     val deletedTitle = s("deleted_title", "Deleted “{name}”", "« {name} » supprimée")
     val couldntChange = s("couldnt_change", "Robot couldn't change the file.", "Robot n'a pas pu modifier le fichier.")
     val couldntKeepReminder = s("couldnt_keep_reminder", "Robot couldn't keep that reminder.", "Robot n'a pas pu garder ce rappel.")
+    // R-3.2: a 21st reminder is refused, never by dropping a waiting one; {page} is Settings › Routines.
+    /** R-3.2: the full reply, naming the page where both lists have their Remove buttons. */
+    fun remindersFullReply(max: Int) = remindersFull("max" to max, "page" to UiStrings.inSettings(UiStrings.routines, UiStrings.morningBrief))
+
+    val remindersFull = s("reminders_full", "You already have {max} reminders waiting. Remove one in Robot › {page}, then ask again.",
+        "Tu as déjà {max} rappels en attente. Retire-en un dans Robot › {page}, puis redemande.")
     // moment-reminders: a reminder for a moment (core MomentReminders), the card and Settings › Routines.
     val momentCarOff = s("moment_car_off", "when you get out of the car", "quand tu sors de l'auto")
     val momentCarOn = s("moment_car_on", "when you get in the car", "quand tu embarques dans l'auto")
@@ -342,15 +348,24 @@ object RoutineStrings : Strings("routine", area = "routines") {
     val momentUnplugged = s("moment_unplugged", "when you unplug your phone", "quand tu débranches ton téléphone")
     val momentUnlock = s("moment_unlock", "the next time you unlock your phone", "la prochaine fois que tu déverrouilles ton téléphone")
     val momentSet = s("moment_set", "I'll remind you {moment}: {text}.", "Je vais te le rappeler {moment} : {text}.")
-    val momentNoCar = s("moment_no_car", "I don't remember a car yet, so this can't go off until headset mode remembers yours.",
-        "Je ne connais pas encore d'auto : ce rappel ne peut pas partir tant que le mode écouteurs n'a pas retenu la tienne.")
+    val momentNoCar = s("moment_no_car", "I don't remember a car yet, so this can't go off until you add yours in Car mode.",
+        "Je ne connais pas encore d'auto : ce rappel ne peut pas partir tant que tu n'as pas ajouté la tienne dans le mode auto.")
     val momentNoHeadset = s("moment_no_headset", "I don't remember any headphones yet, so this can't go off until headset mode remembers yours.",
         "Je ne connais pas encore d'écouteurs : ce rappel ne peut pas partir tant que le mode écouteurs n'a pas retenu les tiens.")
+    // polish-mkt-6 (M-6.1): a reminder for a place ("when I get home"), which Robot can't tell; a car moment only with a car remembered.
+    val momentPlace = s("moment_place", "I can't tell when you get somewhere, so I didn't set that reminder. I can remind you the next time you unlock your phone or when you plug it in: say \"when I unlock my phone\" or \"when I plug in my phone\" with what to remember.",
+        "Je ne peux pas savoir quand tu arrives quelque part, alors je n'ai pas créé ce rappel. Je peux te le rappeler la prochaine fois que tu déverrouilles ton téléphone ou quand tu le branches : dis « quand je déverrouille mon téléphone » ou « quand je branche mon téléphone » avec ce dont tu veux te souvenir.")
+    val momentPlaceCar = s("moment_place_car", "I can't tell when you get somewhere, so I didn't set that reminder. I can remind you when you get out of the car, the next time you unlock your phone or when you plug it in: say \"when I get out of the car\", \"when I unlock my phone\" or \"when I plug in my phone\" with what to remember.",
+        "Je ne peux pas savoir quand tu arrives quelque part, alors je n'ai pas créé ce rappel. Je peux te le rappeler quand tu sors de l'auto, la prochaine fois que tu déverrouilles ton téléphone ou quand tu le branches : dis « quand je sors de l'auto », « quand je déverrouille mon téléphone » ou « quand je branche mon téléphone » avec ce dont tu veux te souvenir.")
     val unlockMoment = s("unlock_moment", "Unlock first: reminders are only added with the phone unlocked.",
         "Déverrouille d'abord : les rappels s'ajoutent seulement avec le téléphone déverrouillé.")
     val momentsNewer = s("moments_newer", "Your reminders for a moment are from a newer Robot, so this one can't change them. Update Robot to add one.",
         "Tes rappels pour un moment viennent d'un Robot plus récent et ne peuvent pas être modifiés ici. Mets Robot à jour pour en ajouter un.")
     val momentTitle = s("moment_title", "Reminder", "Rappel")
+    /** R-3.1: a moment reminder set while its notice is blocked; the card's button opens [openNotificationSettings]. */
+    val momentCantReach = s("moment_cant_reach", "Robot's notifications or reminders are off, so this reminder can't reach you yet. Turn them on in Android's settings.",
+        "Les notifications ou les rappels de Robot sont désactivés, alors ce rappel ne peut pas encore te joindre. Active-les dans les paramètres d'Android.")
+    val openNotificationSettings = s("open_notification_settings", "Open notification settings", "Ouvrir les paramètres des notifications")
     val momentPublic = s("moment_public", "A reminder from Robot", "Un rappel de Robot")
     val remindThisMorning = s("remind_this_morning", "I'll remind you in this morning's brief: {text}.", "C'est noté pour ton résumé de ce matin : {text}.")
     val remindTomorrow = s("remind_tomorrow", "I'll remind you in tomorrow's brief: {text}.", "C'est noté pour ton résumé de demain matin : {text}.")

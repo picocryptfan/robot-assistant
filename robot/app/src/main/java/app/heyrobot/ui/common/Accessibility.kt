@@ -14,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
@@ -31,6 +32,16 @@ import app.heyrobot.ui.theme.RobotTokens
  */
 fun Modifier.answerSemantics(streaming: Boolean, announce: Boolean): Modifier =
     if (!announce) this else semantics(mergeDescendants = true) { if (!streaming) liveRegion = LiveRegionMode.Polite }
+
+/**
+ * A control whose name stays while what it does changes (polish-car-2 T-1): [state] is said after the name, and with
+ * [live] the control is a polite live region, so TalkBack says a new state once without moving there. Give it the state
+ * only, never words that stream in: those would be read word by word.
+ */
+fun Modifier.liveState(state: String?, live: Boolean): Modifier = semantics {
+    if (state != null) stateDescription = state
+    if (live) liveRegion = LiveRegionMode.Polite
+}
 
 /** A tick box and its words: the whole row is the target (48 dp or more), and TalkBack hears one tick box with its state. */
 @Composable

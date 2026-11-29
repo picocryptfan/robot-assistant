@@ -47,7 +47,7 @@ class OccurrenceEditTest {
         assertEquals(Write.EXCLUDE, OccurrenceEdit.delete(Shape.SERIES, friday, synced = false))
         assertEquals(Write.UPDATE, OccurrenceEdit.save(Shape.SERIES, null, synced = false))
         assertEquals(Write.DELETE, OccurrenceEdit.delete(Shape.SERIES, null, synced = false))
-        assertEquals(Write.CANCEL, OccurrenceEdit.delete(Shape.EXCEPTION, friday, synced = false))
+        assertEquals(Write.REFUSE, OccurrenceEdit.delete(Shape.EXCEPTION, friday, synced = false)) // fix-calendar-lows-c
     }
 
     // fix-calendar-lows-b (review-fix-calendar-lows 1): on a series with no _SYNC_ID that already has an exception, any
@@ -61,6 +61,20 @@ class OccurrenceEditTest {
             assertEquals(null, OccurrenceEdit.unlessChanged(w, { false }) { wrote++; null })
             assertEquals(1, wrote)
         }
+    }
+
+    // fix-calendar-lows-c (review-fix-calendar-lows A): an exception an older build recorded as Robot's, on a series with no
+    // _SYNC_ID, was still updated or cancelled; the provider may rebuild that row alone and drop the other days.
+    @Test fun anExceptionOnASeriesWithoutASyncIdIsRefusedOnSave() {
+        assertEquals(Write.REFUSE, OccurrenceEdit.save(Shape.EXCEPTION, friday, synced = false))
+        assertEquals(Write.REFUSE, OccurrenceEdit.save(Shape.EXCEPTION, null, synced = false))
+        assertEquals(Write.UPDATE, OccurrenceEdit.save(Shape.SINGLE, friday, synced = false))
+    }
+
+    @Test fun anExceptionOnASeriesWithoutASyncIdIsRefusedOnDelete() {
+        assertEquals(Write.REFUSE, OccurrenceEdit.delete(Shape.EXCEPTION, friday, synced = false))
+        assertEquals(Write.REFUSE, OccurrenceEdit.delete(Shape.EXCEPTION, null, synced = false))
+        assertEquals(Write.DELETE, OccurrenceEdit.delete(Shape.SINGLE, friday, synced = false))
     }
 
     // fix-calendar-lows-b: the whole-series edit and delete (and a synced series' exceptions) go on as before, unasked.

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui
 
+import app.heyrobot.Repo
 import app.heyrobot.Flat
 import app.heyrobot.Source
 import org.junit.Assert.assertEquals
@@ -16,7 +17,7 @@ import java.io.File
  * act through composables in other files. A new activity that acts the same way can't leave the filter out.
  */
 class CoveredActivitiesTest {
-    private val robot = File(System.getProperty("robot.rootDir"))
+    private val robot = Repo.root
     private val src = File(robot, "app/src/main/java/app/heyrobot")
     private val acts = Regex("""\bPanelController\.(confirm|reply)\(|\bTermuxPanel\.change\(|\bPanelActions\.Default\b|\bAssistantPanel\(|\bSummaryJobs\.send\(|\bACTION_CALL\b|\bSmsManager\b""")
     private val hosts = setOf("MainActivity")

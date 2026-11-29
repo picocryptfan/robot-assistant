@@ -1,17 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant
 
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import app.heyrobot.core.ActionStatus
+import app.heyrobot.core.Cue
 import app.heyrobot.core.LookSettings
+import app.heyrobot.core.RobotSettings
 import app.heyrobot.core.Tip
 import app.heyrobot.core.TipKind
 import app.heyrobot.core.ToolName
 import app.heyrobot.core.TurnRole
+import app.heyrobot.core.i18n.Langs
+import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.ui.theme.RobotTheme
 import app.heyrobot.ui.testing.setShotContent
+import app.heyrobot.voice.SpeechToText
 
 /** Every PanelActions call, by name and arguments ("confirm a1 true"), so a test sees which one a tap asked for. */
 class RecordingActions : PanelActions {
@@ -108,3 +115,41 @@ fun ComposeContentTestRule.showPanel(st: PanelState, actions: PanelActions = Rec
         }
     }
 }
+
+/** The speech recognizer: each start's listener and whether it was a short answer; cancels counted. */
+class FakeStt : SpeechToText {
+    override var available = true
+    val starts = mutableListOf<Pair<SpeechToText.Listener, Boolean>>()
+    var cancels = 0
+    val last: SpeechToText.Listener get() = starts.last().first
+    override fun start(listener: SpeechToText.Listener, shortAnswer: Boolean) { starts += listener to shortAnswer }
+    override fun stop() {}
+    override fun cancel() { cancels++ }
+    override fun release() {}
+}
+
+/** A card voice port that only answers what it is asked: English, shown, not speaking, every action a no-op. */
+internal fun quietCardVoicePort(
+    stt: SpeechToText, spokenTurn: Boolean, carQuiet: () -> Boolean = { false }, carTrusted: () -> Boolean = { false },
+): PanelCardVoice.Port =
+    object : PanelCardVoice.Port {
+        override val main = Handler(Looper.getMainLooper())
+        override val stt: SpeechToText = stt
+        override val settings = RobotSettings()
+        override val speaking = false
+        override val shown = true
+        override val spokenTurn = spokenTurn
+        override val turnLangs = Langs.EN
+        override fun screenLangs() = Langs.EN
+        override val routineTapOnly: Pair<String, String>? = null
+        override val carQuiet get() = carQuiet()
+        override val carTrusted get() = carTrusted()
+        override fun wakePaused(paused: Boolean) {}
+        override fun notify(text: String) {}
+        override fun speakRobot(text: String) {}
+        override fun said(p: Phrase) = p.render(Langs.EN)
+        override fun speak(text: String) {}
+        override fun cue(c: Cue) {}
+        override fun confirm(actionId: String, yes: Boolean) {}
+        override fun choose(actionId: String, index: Int) {}
+    }

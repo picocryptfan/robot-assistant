@@ -25,6 +25,14 @@ data class RobotTimer(val at: Long, val seconds: Long, val cancelAsked: Boolean 
 }
 
 object TimerAsk {
+    // fix-review-143-rc2-e (2): "Set another timer", « Mets une autre minuterie » ask for a new timer, so Robot asks how long even
+    // after a Clock app timer; "Cancel it", "How long is left on it?", « Annule-le » are about the Clock app's, which it can't see.
+    private val NEW = Regex("(?i)(?<![\\p{L}])(?:set|start|make|create|add|another|new|mets|mettre|lance|d[ée]marre|cr[ée]e|ajoute|programme|autre|nouvelle)(?![\\p{L}])") // l10n: not text (a pattern)
+    private val THAT = Regex("(?i)(?<![\\p{L}])(?:it|that|them|le|la|les)(?![\\p{L}])|(?<![\\p{L}])l'") // l10n: not text (a pattern)
+
+    /** True when [words] ask for a new timer (set, start, another; no "it" or « le »), not about one already running. */
+    fun asksNew(words: String): Boolean = words.replace('’', '\'').let { NEW.containsMatchIn(it) && !THAT.containsMatchIn(it) }
+
     /** A timer that ran out more than this long ago is forgotten. */
     const val KEEP_MS = 12 * 3_600_000L
     const val MAX = 20
@@ -44,6 +52,13 @@ object TimerAsk {
     }
 
     /** [timers] still worth knowing at [now]: running, or run out within [KEEP_MS] (none set in the future: a clock change). */
+    /**
+     * fix-clock-timer-it-b: a timer Robot handed to the Clock app is known: this conversation set one, or Robot's record holds one
+     * that hasn't run out. Never while Robot's own timers are on ([ownOn]): those are Robot's to see.
+     */
+    fun clockTimerKnown(ownOn: Boolean, setHere: Boolean, timers: List<RobotTimer>, now: Long): Boolean =
+        !ownOn && (setHere || running(timers, now).isNotEmpty())
+
     fun kept(timers: List<RobotTimer>, now: Long): List<RobotTimer> =
         timers.filter { now - it.ends < KEEP_MS && it.at <= now + 60_000 }.takeLast(MAX)
 
@@ -77,9 +92,10 @@ object TimerAsk {
             "duration" to Arg.Seconds(t.seconds), "left" to Arg.Seconds(left(t, now)), "time" to Arg.Clock(clock(t.ends, zone)))
 
     /** "How much time is left on my timer", answered from the timers Robot set ([timers]) at [now]. */
-    fun answer(timers: List<RobotTimer>, now: Long, zone: ZoneId): Phrase {
+    fun answer(timers: List<RobotTimer>, now: Long, zone: ZoneId, onlyMine: Boolean = false): Phrase {
         val on = running(timers, now)
-        if (on.isNotEmpty()) return Phrase.Join(on.take(3).map { leftLine(it, now, zone) })
+        // fix-timers-143: "what timers do I have" says the list is only the timers Robot set.
+        if (on.isNotEmpty()) return Phrase.Join(on.take(3).map { leftLine(it, now, zone) } + listOfNotNull(ToolStrings.timerOnlyMine().takeIf { onlyMine }))
         val last = kept(timers, now).maxByOrNull { it.ends } ?: return ToolStrings.timerNoneSet()
         return ToolStrings.timerRanOut("duration" to Arg.Seconds(last.seconds), "time" to Arg.Clock(clock(last.ends, zone)))
     }

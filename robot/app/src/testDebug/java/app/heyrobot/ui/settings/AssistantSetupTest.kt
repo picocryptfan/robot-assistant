@@ -19,7 +19,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -41,7 +41,7 @@ class AssistantSetupTest {
     @Test fun eachMissingThingHasItsButton() {
         val f = facts(recognizerIsRobot = false, micGranted = false).copy(claudeApp = AppFacts(installed = true, appLink = true, webLink = false, send = true))
         rule.show { SetupScreen(f, log.actions, SnackbarHostState(), onBack = {}, helpers = claude) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNode(hasText("Survives restarts")).assert(hasText("Not yet", substring = true))
         rule.onNodeWithContentDescription("Fix it with ADB fixes").performClick()
         rule.scrollToText("Microphone")
@@ -50,7 +50,7 @@ class AssistantSetupTest {
         rule.onNodeWithContentDescription("Allow contacts").performClick()
         rule.onNodeWithContentDescription("Allow the calendar").performClick()
         rule.scrollToText("Installed · opens with: claude:// link, share")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.scrollToText("ADB fixes")
         rule.onRow("ADB fixes").performClick()
         assertEquals(listOf("openPage ${Page.AdbFixes}", "askPermissions", "askContacts", "askCalendar", "openPage ${Page.AdbFixes}"), log)
@@ -65,7 +65,7 @@ class AssistantSetupTest {
         rule.onNode(hasText("Default speech recognizer")).assert(hasText("Set to another app (1 installed). Android should keep Robot as the assistant with it too."))
         rule.onNode(hasText("Survives restarts")).assert(hasText("Probably: another app's speech recognizer is set", substring = true))
         rule.onNodeWithContentDescription("Fix it with ADB fixes").assertDoesNotExist()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("assistant_setup_other_recognizer")
         // The footer's restart paragraph (and its one-time fix) is left out; the rest of the footer stays.
         rule.scrollToText("ADB fixes")

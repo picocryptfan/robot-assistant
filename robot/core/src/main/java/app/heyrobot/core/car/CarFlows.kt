@@ -46,6 +46,7 @@ object CallFlow {
         return when (plan) {
             is CallPlan.Confirm -> ask(st, plan.card, lang)
             is CallPlan.Choose -> ask(st, plan.card, lang)
+            is CallPlan.ChooseWho -> ask(st, plan.card, lang)
             is CallPlan.Emergency -> st.copy(done = true) to listOf(FlowEffect.Place(plan.number, CallWay.DIAL), FlowEffect.Say(plan.say, false))
             is CallPlan.OnScreen -> st.copy(done = true) to listOf(FlowEffect.Say(plan.say, false), FlowEffect.CallCard(plan.why))
             is CallPlan.Refuse -> st.copy(done = true) to listOf(FlowEffect.Say(plan.say, false))
@@ -63,16 +64,18 @@ object CallFlow {
         val card = when (val p = st.plan) {
             is CallPlan.Confirm -> p.card
             is CallPlan.Choose -> p.card
+            is CallPlan.ChooseWho -> p.card
             else -> return st.copy(done = true) to emptyList()
         }
         val a = SpokenChoice.answer(heard, card, st.said, wakePhrases)
         return when (val next = CallTarget.answer(st.plan, a, st.tries, st.rereads, lang)) {
             is CallNext.Place -> st.copy(done = true) to listOf(FlowEffect.Place(next.number, next.way))
             is CallNext.Ask -> ask(CallFlowState(next.plan), next.plan.card, lang)
+            is CallNext.AskWhich -> ask(CallFlowState(next.plan), next.plan.card, lang)
             is CallNext.Cancelled -> st.copy(done = true) to listOf(FlowEffect.Say(next.say, false))
             CallNext.Reread -> st.copy(rereads = st.rereads + 1) to listOf(FlowEffect.Say(st.said, true))
             is CallNext.AskAgain -> st.copy(tries = st.tries + 1, said = next.say) to listOf(FlowEffect.Say(next.say, true))
-            is CallNext.OnScreen -> st.copy(done = true) to listOf(FlowEffect.Say(next.say, false), FlowEffect.CallCard(CallOnScreen.NO_ANSWER))
+            is CallNext.OnScreen -> st.copy(done = true) to listOf(FlowEffect.Say(next.say, false), FlowEffect.CallCard(next.why))
         }
     }
 }

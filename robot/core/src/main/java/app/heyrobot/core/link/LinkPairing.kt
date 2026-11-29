@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.link
 
+import app.heyrobot.core.link.requests.RequestType
+import app.heyrobot.core.link.requests.LinkCaps
 import app.heyrobot.core.PeopleStore
 
 // Pure. 1.5, Robot to Robot (robot-to-robot-plan.md §2.3, §2.6, §2.7, §6.2, §6.3, D8, D12; job L5): what the main app
@@ -98,14 +100,30 @@ object LinkLevels {
      * The levels in [b], or null when it isn't exactly every capability once, in code order, each at a level it may have
      * (Answer on its own only where it is allowed: never money or contact cards).
      */
-    fun decode(b: ByteArray): Map<LinkCapability, LinkLevel>? {
+    fun decode(b: ByteArray): Map<LinkCapability, LinkLevel>? = decode(b, saved = false)
+
+    /**
+     * Capabilities that offered Answer on its own in a released build and no longer do: file requests (1.3.2 and 1.4.0 offered
+     * it; 2636953d5 stopped, nothing answers one alone). A phone may have it saved.
+     */
+    private val NO_LONGER_ON_ITS_OWN = setOf(LinkCapability.FILE_REQUESTS)
+
+    /**
+     * [decode] for what this phone saved (its link state, a links backup): a level an earlier release offered and this one
+     * doesn't ([NO_LONGER_ON_ITS_OWN] at Answer on its own) reads as Ask me first, so an update never loses a pairing over
+     * it, and the next save writes that. Anything else [decode] refuses is refused here too.
+     */
+    fun decodeSaved(b: ByteArray): Map<LinkCapability, LinkLevel>? = decode(b, saved = true)
+
+    private fun decode(b: ByteArray, saved: Boolean): Map<LinkCapability, LinkLevel>? {
         if (b.size != 2 * LinkCapability.entries.size) return null
         val out = LinkedHashMap<LinkCapability, LinkLevel>()
         var last = 0
         for (i in b.indices step 2) {
             val code = b[i].toInt() and 0xFF
             val c = capability(code) ?: return null
-            val l = level(b[i + 1].toInt() and 0xFF) ?: return null
+            val l = (level(b[i + 1].toInt() and 0xFF) ?: return null)
+                .let { if (saved && it == LinkLevel.AUTO && c in NO_LONGER_ON_ITS_OWN) LinkLevel.ASK else it }
             if (code <= last || l !in LinkPolicy.levels(c)) return null
             last = code
             out[c] = l
@@ -152,6 +170,10 @@ class PairingView(
     val movedClaimed: String,
     /** When the phase began, for MOVING, MOVED and ENDED (Unix seconds); 0 otherwise. */
     val since: Long,
+    /** S22: you asked to switch to Private and their phone hasn't taken the ask yet (it waits in the outbox). */
+    val lowerUnsent: Boolean = false,
+    /** The request types their Robot last listed (its hello or caps), empty until they came: what a request may be sent as. */
+    val caps: Set<RequestType> = emptySet(),
 ) {
     init {
         require(LinkIds.isId(id) && created >= 0 && verifiedAt >= 0 && lowerDeclinedAt >= 0 && since >= 0)
@@ -173,7 +195,7 @@ class PairingView(
 
         fun encodeAll(views: List<PairingView>): ByteArray {
             require(views.size <= MAX)
-            val w = BinWriter(256 * views.size + 8)
+            val w = BinWriter((256 + LinkCaps.BITMAP) * views.size + 8)
             w.bytes(MAGIC).u16(views.size)
             for (v in views) {
                 w.bytes(LinkBytes.unhex(v.id, LinkIds.BYTES)!!).u8(v.phase.code).u8(v.mode.code).u64(v.created)
@@ -182,9 +204,10 @@ class PairingView(
                 w.u8(p.size).bytes(p)
                 w.u8(v.verified.code).u64(v.verifiedAt).u8(v.preset?.let(LinkLevels::presetCode) ?: 0)
                 w.bytes(LinkLevels.encode(v.levels))
-                w.u8((if (v.lowerAsked) 1 else 0) or (if (v.lowerOffered) 2 else 0)).u64(v.lowerDeclinedAt)
+                w.u8((if (v.lowerAsked) 1 else 0) or (if (v.lowerOffered) 2 else 0) or (if (v.lowerUnsent) 4 else 0)).u64(v.lowerDeclinedAt)
                 text(w, v.movedClaimed)
                 w.u64(v.since)
+                w.bytes(LinkCaps.bitmap(v.caps))
             }
             return w.toByteArray()
         }
@@ -211,12 +234,13 @@ class PairingView(
                 val preset = if (presetCode == 0) null else LinkLevels.preset(presetCode) ?: throw LinkBad
                 val levels = LinkLevels.decode(r.bytes(2 * LinkCapability.entries.size)) ?: throw LinkBad
                 val flags = r.u8()
-                if (flags and 3.inv() != 0) throw LinkBad
+                if (flags and 7.inv() != 0) throw LinkBad
                 val declined = r.u64()
                 val movedClaimed = text(r)
                 val since = r.u64()
+                val caps = LinkCaps.fromBitmap(r.bytes(LinkCaps.BITMAP))
                 out += PairingView(id, phase, mode, created, claimed, person, verified, verifiedAt, preset, levels, flags and 1 != 0, flags and 2 != 0,
-                    declined, movedClaimed, since)
+                    declined, movedClaimed, since, flags and 4 != 0, caps)
             }
             r.end()
             if (out.map { it.id }.toSet().size != out.size) throw LinkBad

@@ -31,6 +31,13 @@ class TermuxFrenchTest {
         assertEquals(listOf("Modifie, écrase ou déplace des fichiers", "Utilise Internet"), CommandAnalyzer.analyze("git -C ~/notes pull --ff-only").chipTexts.map { it.fr() })
     }
 
+    @Test fun braceListWarningInBothLanguages() {
+        val chips = CommandAnalyzer.analyze("find ~ -type f {-delete,-print}").chipTexts
+        assertTrue(chips.map { it.en() }.toString(), "Has a brace list: the shell turns it into words Robot didn't check" in chips.map { it.en() })
+        assertTrue(chips.map { it.fr() }.toString(), chips.any { it.fr().startsWith("Contient une liste entre accolades") && it.fr().endsWith("que Robot n’a pas vérifiés") })
+        assertEquals("contient une liste entre accolades", CommandWarning.BRACE_WORDS.what!!().fr())
+    }
+
     @Test fun whyACommandNeedsATapInFrench() {
         val s = TermuxSettings(enabled = true)
         val d = TermuxPolicy.command(CommandAnalyzer.analyze("rm -rf ~/tmp/old"), CommandSource.MODEL, s, locked = false, untrustedConversation = false)

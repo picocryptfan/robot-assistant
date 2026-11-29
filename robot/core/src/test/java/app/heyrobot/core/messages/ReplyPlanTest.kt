@@ -5,6 +5,7 @@ import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.messages.Snapshots.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -13,6 +14,18 @@ class ReplyPlanTest {
     private val mom = thread(Snapshots.cheogram1to1("Are you coming?"))
 
     private fun send(p: ReplyPlan) = p as? ReplyPlan.Send ?: throw AssertionError("not a send: $p")
+
+    /** Security 1.4 round 6: mark-as-read fires only on the held conversation, as a reply stops on [ReplyGuard.recheck]. */
+    @Test fun markReadKeepsToTheHeldConversation() {
+        val mark = mom.markRead!!
+        assertEquals(mark, ReplyGuard.markTarget(mom, mom))
+        // Its notification re-posted by its app for another chat, or as a group, or another app's: nothing is marked.
+        assertNull(ReplyGuard.markTarget(mom, mom.copy(conversationId = mom.conversationId + "-other")))
+        assertNull(ReplyGuard.markTarget(mom, mom.copy(isGroup = !mom.isGroup)))
+        assertNull(ReplyGuard.markTarget(mom, mom.copy(app = MessageApp.SIGNAL)))
+        assertNull(ReplyGuard.markTarget(mom, null))
+        assertNull(ReplyGuard.markTarget(mom, mom.copy(markRead = null)))
+    }
 
     @Test fun theRecipientIsTheNotificationsConversation() {
         // Whatever the words say (a model's draft naming someone else, an address), the target is Mom's chat.

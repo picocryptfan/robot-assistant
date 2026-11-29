@@ -14,6 +14,7 @@ import app.heyrobot.core.car.MusicTile
 import app.heyrobot.assistant.music.MusicDoor
 import app.heyrobot.core.everyday.MusicApp
 import app.heyrobot.people.CheogramListener
+import app.heyrobot.sys.AppLabels
 import app.heyrobot.ui.car.CarMusicUi
 
 // VOICE PROCESS. Car mode's own view of what any app is playing (the user's word, 30 Oct 2026): the app's name, title and
@@ -47,10 +48,7 @@ object CarSessions {
     }
 
     /** The app's name on this phone, or null when Robot can't see it. */
-    fun label(ctx: Context, pkg: String): String? = try {
-        val pm = ctx.packageManager
-        CarMusicTile.clean(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString())
-    } catch (_: Exception) { null }
+    fun label(ctx: Context, pkg: String): String? = AppLabels.of(ctx, pkg)?.let { CarMusicTile.clean(it) }
 
     /**
      * The tile for [sessions]. A session is named by its own app, and one Robot can't name is left out. A session of a

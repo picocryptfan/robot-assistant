@@ -1,23 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
-import android.content.ClipData
-import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.os.PersistableBundle
 import app.heyrobot.core.RLog
 import app.heyrobot.core.VoiceEvent
 import app.heyrobot.core.VoiceLog
 import app.heyrobot.core.feedback.FeedbackKind
 import app.heyrobot.core.feedback.FeedbackPrefill
 import app.heyrobot.core.feedback.KeptTurn
+import app.heyrobot.core.feedback.ReportCard
 import app.heyrobot.core.feedback.ReportTurn
 import app.heyrobot.core.feedback.ReportTurnRef
+import app.heyrobot.core.feedback.ReportMark
+import app.heyrobot.core.VoiceLogCodec
+import app.heyrobot.core.VoiceLogEntry
 import app.heyrobot.core.feedback.FeedbackPrefs
 import app.heyrobot.core.feedback.SentReport
 import app.heyrobot.core.feedback.SentReports
@@ -93,18 +94,18 @@ object FeedbackFiles {
         // fix-bug-card-14-b L-a: with a random token the turn's hand must give back, so no other app's Binder passes for it.
         val ref = t?.let { ReportTurnRef.of(it, ReportTurnRef.newToken()) }
         kept = ref
-        try { if (ref == null) f.delete() else writeAtomic(f, ref.toJson()) } catch (t: Throwable) { RLog.w("report_turn_save", t) }
+        try { if (ref == null) f.delete() else writeAtomic(f, ref.toJson()) } catch (t: Throwable) { RLog.w("report_turn_save", t); f.delete() }
         // Gone 10 awake minutes on even if the page never opens (the uptime clock stops in deep sleep: the card and the hand
         // check the turn's age themselves).
-        if (t != null) dropLater(ctx)
+        if (t != null) dropLater(ctx, t.until)
     }
 
     /** [VOICE] The ref last kept: its token goes with the hand for that same turn only. */
     @Volatile private var kept: ReportTurnRef? = null
 
-    private fun dropLater(ctx: Context) {
+    private fun dropLater(ctx: Context, until: Long) {
         val app = ctx.applicationContext
-        Handler(Looper.getMainLooper()).postDelayed({ Thread { dropStaleTurn(app) }.start() }, ReportTurn.FRESH_MS + 1_000)
+        Handler(Looper.getMainLooper()).postDelayed({ Thread { dropStaleTurn(app) }.start() }, (until - System.currentTimeMillis()).coerceIn(0, ReportTurn.KEEP_MAX_MS) + 1_000)
     }
 
     /** [MAIN, VOICE] The kept turn deleted once it isn't fresh: 10 minutes after it's kept, and at each start of main and :voice (a reboot too). */
@@ -113,7 +114,72 @@ object FeedbackFiles {
             val f = turnFile(ctx)
             if (f.exists() && ReportTurnRef.fromJson(readOrNull(f))?.fresh(now) != true) f.delete()
             oldShotFiles.forEach { File(Paths.dir(ctx), it).delete() }
+            mark(ctx, now)
         } catch (t: Throwable) { RLog.w("report_turn_drop", t) }
+    }
+
+    /**
+     * [VOICE] fix-feedback-voice-log-d 3: :voice starting (after it died, or a restart mid-drive) has Car mode off (CarState()
+     * starts off), so a Car mode mark and its turn get the end leaving Car mode gives: 10 minutes from now at most.
+     */
+    fun voiceStarted(ctx: Context, now: Long = System.currentTimeMillis()) {
+        dropStaleTurn(ctx, now)
+        carEnded(ctx, now)
+    }
+
+    private fun markFile(ctx: Context) = File(Paths.dir(ctx), ReportMark.FILE)
+
+    /** [VOICE] fix-feedback-voice-log: the voice log as both processes hold it now, newest first (this one's from memory). */
+    fun voiceLogNow(ctx: Context): List<VoiceLogEntry> = (VoiceLog.entries() + listOf(app.heyrobot.core.VoiceFiles.LOG, app.heyrobot.core.VoiceFiles.LOG_MAIN)
+        .flatMap { VoiceLogCodec.decode(readOrNull(File(Paths.dir(ctx), it))) }).distinct().sortedByDescending { it.time }
+
+    /**
+     * [VOICE] fix-feedback-voice-log: "that didn't work"'s mark, apart from the turn: it lasts until [ReportMark.until] whatever
+     * turns come between, and is deleted after (codes and timings only).
+     */
+    fun keepMark(ctx: Context, m: ReportMark) {
+        // fix-feedback-voice-log-d 5: a failed write deletes the mark (fail closed), never leaves an older, longer one.
+        try { writeAtomic(markFile(ctx), m.toJson()) } catch (t: Throwable) { RLog.w("report_mark_save", t); markFile(ctx).delete() }
+        val app = ctx.applicationContext
+        val wait = (m.until - System.currentTimeMillis()).coerceIn(0, ReportMark.CAR_MAX_MS) + 1_000
+        Handler(Looper.getMainLooper()).postDelayed({ Thread { mark(app) }.start() }, wait)
+    }
+
+    /** [MAIN, VOICE] The mark while it lasts, else null (a stale one deleted). Read, not taken: each report in its time has it. */
+    fun mark(ctx: Context, now: Long = System.currentTimeMillis()): ReportMark? = try {
+        val f = markFile(ctx)
+        ReportMark.fromJson(readOrNull(f))?.takeIf { it.fresh(now) } ?: run { f.delete(); null }
+    } catch (t: Throwable) { RLog.w("report_mark_read", t); null }
+
+    /** [VOICE] Car mode ended: a mark said while driving lasts 10 minutes from now, so you can report it once parked. */
+    fun carEnded(ctx: Context, now: Long = System.currentTimeMillis()) {
+        val end = mark(ctx, now)?.takeIf { it.car }?.carEnded(now)?.also { keepMark(ctx, it) }?.until ?: (now + ReportCard.LOG_MS)
+        // fix-feedback-voice-log-c N8: the turn kept with it lasts as long as it does (where it is in History, never its words).
+        // fix-feedback-voice-log-d 2: any kept turn, an earlier Car mode mark's too (a second mark with no turn), ends by then.
+        val f = turnFile(ctx)
+        val r = ReportTurnRef.fromJson(readOrNull(f))?.takeIf { it.fresh(now) && it.until > end } ?: return
+        val moved = r.copy(keep = end - r.at)
+        // fix-feedback-voice-log-d 5: a failed write fails closed, the turn deleted rather than kept 8 hours.
+        try { writeAtomic(f, moved.toJson()) } catch (t: Throwable) { RLog.w("report_turn_save", t); f.delete(); return }
+        if (r.token != null && kept?.token == r.token) kept = moved
+        dropLater(ctx, end)
+    }
+
+    /**
+     * The kept turn's ref while fresh and kept with [m] (it lasts as long as [m] does), else null; the file stays.
+     * fix-feedback-voice-log-f 1: [m] itself, not an earlier mark that a Car mode end gave the same end.
+     */
+    private fun tiedRef(ctx: Context, m: ReportMark, now: Long): ReportTurnRef? =
+        ReportTurnRef.fromJson(readOrNull(turnFile(ctx)))?.takeIf { it.fresh(now) && it.until == m.until && it.mark == m.at }
+
+    /**
+     * [VOICE] fix-feedback-voice-log-c N7: the turn kept with the mark while both last, for "report a bug" to leave in place:
+     * only where History has it (fix-feedback-voice-log-d 1: never its words, in memory either; the card reads them from History
+     * when it opens, and says the turn is gone when History hasn't it). Null without one.
+     */
+    fun markedTurn(ctx: Context, now: Long = System.currentTimeMillis()): ReportTurn? {
+        val r = tiedRef(ctx, mark(ctx, now) ?: return null, now) ?: return null
+        return ReportTurn(null, null, heard = r.heard, replied = r.replied, at = r.at, id = r.id, conv = r.conv, keep = r.keep, mark = r.mark)
     }
 
     /**
@@ -127,7 +193,8 @@ object FeedbackFiles {
         val f = turnFile(ctx)
         val r = ReportTurnRef.fromJson(readOrNull(f))
         f.delete()
-        return r?.takeIf { it.fresh(now) }
+        // fix-feedback-voice-log-f 1: round e's rule, as the card's: a mark's turn lasts past 10 minutes only while that mark does.
+        return r?.takeIf { ReportTurn.live(it.at, it.until, it.mark, now, mark(ctx, now)) }
     }
 
     /**
@@ -246,9 +313,11 @@ object FeedbackFiles {
     /**
      * [MAIN] fix-bug-card-14-b L-c: the card recreated by Android with [refJson] still fresh: the turn read again from History or
      * the hand; [KeptTurn.turn] null when neither gives it (the panel's process gone), so the report says it isn't there.
+     * fix-feedback-voice-log-e 2: a mark's turn only while that mark lasts, [markNow] (its end as Car mode moved it), so a turn
+     * whose mark ended is null before History is read.
      */
-    fun restoredTurn(ctx: Context, refJson: String?, i: Intent?, now: Long = System.currentTimeMillis()): KeptTurn? =
-        ReportTurnRef.fromJson(refJson)?.takeIf { it.fresh(now) }?.let { KeptTurn(cardTurn(ctx, it, i)) }
+    fun restoredTurn(ctx: Context, refJson: String?, i: Intent?, now: Long = System.currentTimeMillis(), markNow: ReportMark? = mark(ctx, now)): KeptTurn? =
+        ReportTurnRef.fromJson(refJson)?.takeIf { ReportTurn.live(it.at, it.until, it.mark, now, markNow) }?.let { KeptTurn(cardTurn(ctx, it, i)) }
 
     /** [MAIN] The card's turn for [r]: History's, else the one handed over with [i] for this same turn. */
     fun cardTurn(ctx: Context, r: ReportTurnRef, i: Intent?): ReportTurn? = turnFrom(ctx, r) ?: handedTurn(i, r.token)?.takeIf { it.at == r.at }
@@ -256,7 +325,7 @@ object FeedbackFiles {
     /** [MAIN] A feedback event in the main process's voice log (codes and numbers only). */
     fun log(ctx: Context, e: VoiceEvent, a: Int, b: Int = 0, c: Int = 0) {
         try {
-            if (!android.app.Application.getProcessName().contains(':')) VoiceLog.init(Paths.voiceLogMain(ctx))
+            Paths.initMainLog(ctx)
             VoiceLog.add(e, a, b, c)
             VoiceLog.flush()
         } catch (t: Throwable) { RLog.w("feedback_log", t) }
@@ -303,9 +372,7 @@ object FeedbackClipboard {
 
     fun copy(ctx: Context, text: String) {
         val app = ctx.applicationContext
-        val clip = ClipData.newPlainText("Robot feedback", text) // l10n: not text (the clip's label, which Android doesn't show)
-        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+        Clips.copy(app, "Robot feedback", text, sensitive = true) // l10n: not text (the clip's label, which Android doesn't show)
         pending = text to System.currentTimeMillis()
         main.postDelayed({ check(app) }, CLEAR_MS)
     }

@@ -153,7 +153,7 @@ class PanelListsTest {
         assertEquals(listOf("eggs", "bread", "milk", "coffee", "pommes", "fromage", "jus"), shopping().open.map { it.text })
         assertEquals("2 L", shopping().open.first { it.text == "jus" }.qty)
         // A ticked item comes back.
-        say("take eggs off")
+        say("cross eggs off")
         assertEquals("Put eggs back on Shopping.", say("add eggs to the shopping list")!!.en())
     }
 
@@ -177,7 +177,7 @@ class PanelListsTest {
         assertEquals(other, PanelLists.forHistory(other, Langs.EN))
         assertEquals(kept.copy(actions = emptyList()), PanelLists.forHistory(turn, Langs.EN))
         // In focus: "take eggs off" needs no list, and "take my shoes off" isn't Lists'.
-        assertEquals("Ticked off eggs.", say("take eggs off")!!.en())
+        assertEquals("Ticked off eggs.", say("cross eggs off")!!.en())
         assertNull(say("take my shoes off"))
         assertEquals("Shopping has 2 things: bread and oat milk.", say("read me my shopping list")!!.en())
         assertEquals("Yes, Shopping has bread.", say("do I have bread on my list")!!.en())
@@ -243,10 +243,10 @@ class PanelListsTest {
         assertEquals("Made a new list, Pharmacy, with aspirin.", say("add aspirin to the pharmacy list")!!.en())
         assertEquals("No, Pharmacy doesn't have milk.", say("is milk on it")!!.en())
         // Milk is only on Shopping: asked, not ticked.
-        assertEquals("Shopping?", say("take the milk off it")!!.en())
+        assertEquals("Shopping?", say("cross the milk off it")!!.en())
         assertTrue(shopping().open.any { it.text == "milk" })
         assertEquals("Yes, Shopping has milk.", say("is milk on my list")!!.en())
-        val t = say("take the milk off it")!!
+        val t = say("cross the milk off it")!!
         assertEquals("Ticked off milk.", t.en())
         assertTrue(shopping().done.any { it.text == "milk" })
         assertEquals("Undone.", say("undo that")!!.en())
@@ -273,7 +273,7 @@ class PanelListsTest {
         say("ajoute du fromage et des œufs à ma liste d'épicerie", fr)
         assertEquals("Oui, c’est sur la liste Épicerie : fromage.", fr("le fromage est-tu dessus"))
         assertEquals("Non, ce n’est pas sur la liste Épicerie : aspirin.", fr("l'aspirin est-tu dessus"))
-        fr("enlève le fromage de celle-là")
+        fr("raye le fromage de celle-là")
         assertTrue(shopping().done.any { it.text == "fromage" })
         fr("les œufs, c'est fait")
         assertTrue(shopping().done.any { it.text == "œufs" })
@@ -341,13 +341,13 @@ class PanelListsTest {
         }
         // "Oat milk or almond milk?" names items you didn't say; so does a tick that took "milk" to mean Oat milk.
         say("add oat milk and almond milk to the shopping list")
-        assertTrue(ListQuote.of(kept(say("take milk off the shopping list")!!)))
-        val oat = say("take milk off the pharmacy list")!!
+        assertTrue(ListQuote.of(kept(say("cross milk off the shopping list")!!)))
+        val oat = say("cross milk off the pharmacy list")!!
         assertEquals("Ticked off oat milk.", oat.en())
         assertTrue(ListQuote.of(kept(oat)))
-        assertTrue(ListQuote.of(kept(say("take oat milk off the pharmacy list")!!)))
+        assertTrue(ListQuote.of(kept(say("cross oat milk off the pharmacy list")!!)))
         // A tick or a put back of exactly your words says only them: it stays as it is.
-        assertFalse(ListQuote.of(kept(say("take oat milk off the shopping list")!!)))
+        assertFalse(ListQuote.of(kept(say("cross oat milk off the shopping list")!!)))
         assertFalse(ListQuote.of(kept(say("put oat milk back on the shopping list")!!)))
         // In French, the placeholder is French.
         val fr = kept(say("est-ce que j'ai du lait sur ma liste", Langs.of(Lang.FR))!!, Langs.of(Lang.FR))
@@ -447,8 +447,8 @@ class PanelListsTest {
 
     @Test fun clearAndEmptyWithItsTapOnlyCard() {
         say("add eggs, bread and jam to the shopping list")
-        say("take eggs off")
-        say("take bread off")
+        say("cross eggs off")
+        say("cross bread off")
         assertEquals("Cleared 2 ticked items from Shopping. 1 is still on it.", say("clear the shopping list")!!.en())
         val r = say("empty the shopping list")!!
         assertEquals("Tap Empty to empty Shopping.", r.en())
@@ -471,11 +471,11 @@ class PanelListsTest {
     /** LS8: clearing the last ticked items of a list with nothing open left says the count alone, in both languages. */
     @Test fun clearingWithNothingLeftOpen() {
         say("add eggs and bread to the shopping list")
-        say("take eggs off")
-        say("take bread off")
+        say("cross eggs off")
+        say("cross bread off")
         assertEquals("Cleared 2 ticked items from Shopping.", say("clear the shopping list")!!.en())
         say("ajoute du pain à la liste d'épicerie", Langs.of(Lang.FR))
-        say("enlève le pain", Langs.of(Lang.FR))
+        say("raye le pain", Langs.of(Lang.FR))
         val fr = say("efface ce qui est coché sur la liste d'épicerie", Langs.of(Lang.FR))!!
         assertEquals("1 élément coché effacé de la liste Épicerie.", plain(fr.text.render(Langs.of(Lang.FR))))
     }
@@ -541,7 +541,7 @@ class PanelListsTest {
         assertEquals("Packing has 1 thing: sunscreen.", heard.en())
         // LS5 (§7.4): no card while locked, the reply only.
         assertNull(heard.list)
-        val t = say("take sunscreen off the packing list")!!
+        val t = say("cross sunscreen off the packing list")!!
         assertEquals("Ticked off sunscreen.", t.en())
         assertNull(t.card)
         assertEquals("Unlock your phone to change your lists.", say("clear the packing list")!!.en())
@@ -600,7 +600,7 @@ class PanelListsTest {
         // Undo as on a list card, and the list is in focus for "take jam off".
         assertNull(PanelLists.undo(ctx, again.undo!!, Langs.EN))
         assertFalse(shopping().open.any { it.text == "jam" })
-        assertEquals("Ticked off eggs.", say("take eggs off")!!.en())
+        assertEquals("Ticked off eggs.", say("cross eggs off")!!.en())
     }
 
     @Test fun itemsYouDidntSayContentOrANewListAskForATap() {
@@ -719,7 +719,7 @@ class PanelListsTest {
     private fun lt16(tick: Boolean = true) {
         say("add milk and bread to the shopping list")
         fr("ajoute des œufs à ma liste de commissions")
-        if (tick) assertEquals("Coché : œufs.", fr("ôte les œufs d'la liste"))
+        if (tick) assertEquals("Coché : œufs.", fr("raye les œufs d'la liste"))
     }
 
     @Test fun lt16EnglishAsksTheSame() {

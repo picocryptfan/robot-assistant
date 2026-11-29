@@ -9,7 +9,6 @@ import app.heyrobot.core.i18n.TurnStrings
 import app.heyrobot.core.i18n.UiStrings
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.Normalizer
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -172,6 +171,8 @@ data class GeoResult(val name: String, val admin1: String?, val admin2: String?,
 }
 
 object OpenMeteo {
+    private val CITY_WORDS = Regex("""(?i)^(?:the )?(?:city of|ville de|la ville de)\s+|\s+city$""")
+
     const val FORECAST = "https://api.open-meteo.com/v1/forecast"
     const val GEOCODING = "https://geocoding-api.open-meteo.com/v1/search"
     /** Open-Meteo forecasts today and the next 15 days. */
@@ -207,14 +208,14 @@ object OpenMeteo {
      * then its last word or two as the region or country ("Paris Texas", "Washington DC", "Springfield New Jersey").
      */
     fun searches(asked: String): List<GeoSearch> {
-        val text = asked.replace(Regex("\\s+"), " ").trim().trimEnd('.', '?', '!').trim()
+        val text = Spaces.oneLine(asked).trimEnd('.', '?', '!').trim()
         val parts = text.split(',').map { it.trim() }.filter { it.isNotEmpty() }
         if (parts.isEmpty()) return emptyList()
         val name = parts[0]
         val quals = parts.drop(1)
         val out = LinkedHashSet<GeoSearch>()
         out += GeoSearch(name, quals)
-        val noCity = name.replace(Regex("""(?i)^(?:the )?(?:city of|ville de|la ville de)\s+|\s+city$"""), "").trim().takeIf { it.isNotEmpty() && it != name }
+        val noCity = name.replace(CITY_WORDS, "").trim().takeIf { it.isNotEmpty() && it != name }
         noCity?.let { out += GeoSearch(it, quals) }
         if (quals.isEmpty()) {
             val w = (noCity ?: name).split(' ')
@@ -301,7 +302,7 @@ object OpenMeteo {
     fun pick(s: GeoSearch, results: List<GeoResult>): GeoResult? {
         if (s.quals.isEmpty()) return results.firstOrNull()
         val name = PlaceNames.plain(s.name)
-        return results.sortedByDescending { r -> PlaceNames.plain(r.name).let { it == name || it.startsWith("$name ") } }
+        return results.map { r -> r to PlaceNames.plain(r.name).let { it == name || it.startsWith("$name ") } }.sortedByDescending { it.second }.map { it.first }
             .firstOrNull { r -> s.quals.all { q -> PlaceNames.fits(r, q) } }
     }
 
@@ -314,6 +315,8 @@ object OpenMeteo {
 
 /** Regions and countries as people say them: US states, Canadian provinces and the usual names of a few countries. */
 object PlaceNames {
+    private val NON_ALNUM = Regex("[^a-z0-9]+")
+
     private val US = mapOf("al" to "alabama", "ak" to "alaska", "az" to "arizona", "ar" to "arkansas", "ca" to "california", "co" to "colorado",
         "ct" to "connecticut", "de" to "delaware", "fl" to "florida", "ga" to "georgia", "hi" to "hawaii", "id" to "idaho", "il" to "illinois",
         "in" to "indiana", "ia" to "iowa", "ks" to "kansas", "ky" to "kentucky", "la" to "louisiana", "me" to "maine", "md" to "maryland",
@@ -332,8 +335,8 @@ object PlaceNames {
         "britain" to "united kingdom", "great britain" to "united kingdom", "royaume uni" to "united kingdom", "grande bretagne" to "united kingdom") // l10n: not text (place names Robot matches)
 
     /** Letters and digits only, no accents, lower case: "Île-de-France Region" → "ile de france region". */
-    fun plain(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
-        .replace(Regex("[^a-z0-9]+"), " ").trim()
+    fun plain(s: String) = Fold.plain(s)
+        .replace(NON_ALNUM, " ").trim()
 
     /** What [qual] may be written as in Open-Meteo's answer: itself, and the state, province or country it stands for. */
     fun expand(qual: String): Set<String> = plain(qual).let { q -> setOfNotNull(q, US[q], CANADA[q], COUNTRIES[q]) }
@@ -366,13 +369,13 @@ object WeatherAsk {
      * without "here in": "here in Montreal" is Montreal).
      */
     fun where(place: String?): Pair<WeatherWhere, String?> {
-        val p = place?.replace(Regex("\\s+"), " ")?.trim()?.trimEnd('.', '?', '!')?.trim()
+        val p = place?.replace(Spaces.RUN, " ")?.trim()?.trimEnd('.', '?', '!')?.trim()
         if (p.isNullOrEmpty()) return WeatherWhere.HERE to null
         val k = key(p)
         if (k in HERE) return WeatherWhere.HERE to null
         if (k in HOME) return WeatherWhere.HOME to null
-        val named = p.replace(Regex("""^(?i)(?:(?:out )?here|ici|right here)\s*,?\s+(?=(?:in|at|à|au|en)\s)"""), "")
-            .replace(Regex("""^(?i)(?:in|at|for|à|au|en)\s+"""), "").trim()
+        val named = p.replace(HERE_LEAD, "")
+            .replace(PLACE_LEAD, "").trim()
         return WeatherWhere.NAMED to named.ifEmpty { p }
     }
 
@@ -391,6 +394,13 @@ object WeatherAsk {
     )
     private val FRENCH_NEXT = Regex("""\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday) prochaine?\b""")
     private val FRENCH_DAYS = Regex("""\bles (\d{1,2}) prochains jours\b""")
+
+    private val HERE_LEAD = Regex("""^(?i)(?:(?:out )?here|ici|right here)\s*,?\s+(?=(?:in|at|à|au|en)\s)""")
+    private val PLACE_LEAD = Regex("""^(?i)(?:in|at|for|à|au|en)\s+""")
+    private val HYPHEN_WORD = Regex("""(?<=[a-z])-(?=[a-z])""")
+    private val NOT_KEPT = Regex("""[^a-z0-9:/\- ]+""")
+    private val ONE_OR_TWO_DIGITS = Regex("""^\d{1,2}$""")
+    private val NON_ALNUM = Regex("[^a-z0-9]+")
     private val TODAY = setOf("", "now", "right now", "currently", "today", "at the moment", "this moment", "later", "later today", "rest of the day",
         // The weather "tonight" is today's night, also after midnight (the calendar reads 01:00 "tonight" as the night under way).
         "tonight", "this evening", "this afternoon", "this morning")
@@ -404,11 +414,11 @@ object WeatherAsk {
      * hyphen between letters is a space ("après-demain").
      */
     private fun words(day: String?): String {
-        var t = Normalizer.normalize(day.orEmpty(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
-            .replace("'", "").replace("’", "").replace(Regex("""(?<=[a-z])-(?=[a-z])"""), " ").replace(Regex("""[^a-z0-9:/\- ]+"""), " ")
-            .replace(Regex("\\s+"), " ").trim()
+        var t = Fold.plain(day.orEmpty())
+            .replace("'", "").replace("’", "").replace(HYPHEN_WORD, " ").replace(NOT_KEPT, " ")
+            .replace(Spaces.RUN, " ").trim()
         t = FRENCH_DAYS.replace(" $t ") { "next ${it.groupValues[1]} days" }.trim() // l10n: not text (heard words)
-        t = FRENCH.fold(" $t ") { acc, (fr, en) -> acc.replace(" $fr ", " $en ") }.replace(Regex("\\s+"), " ").trim()
+        t = FRENCH.fold(" $t ") { acc, (fr, en) -> acc.replace(" $fr ", " $en ") }.replace(Spaces.RUN, " ").trim()
         return FRENCH_NEXT.replace(t) { "next ${it.groupValues[1]}" } // l10n: not text (heard words)
     }
 
@@ -430,7 +440,7 @@ object WeatherAsk {
         val r = when {
             k in TODAY -> range(today, today.plusDays(1))
             k in TWO_DAYS -> range(today, today.plusDays(2))
-            Regex("""^\d{1,2}$""").matches(k) -> range(today, today.plusDays(k.toLong().coerceIn(1, OpenMeteo.MAX_DAYS.toLong())))
+            ONE_OR_TWO_DIGITS.matches(k) -> range(today, today.plusDays(k.toLong().coerceIn(1, OpenMeteo.MAX_DAYS.toLong())))
             NEXT_DAYS.matches(k) -> {
                 val g = NEXT_DAYS.find(k)!!.groupValues
                 val n = g[1].ifEmpty { g[2] }
@@ -454,8 +464,8 @@ object WeatherAsk {
     fun fetchDays(range: DayRange, now: ZonedDateTime): Int =
         (ChronoUnit.DAYS.between(now.toLocalDate(), range.to.toLocalDate()) + 1).toInt().coerceIn(1, OpenMeteo.MAX_DAYS)
 
-    private fun key(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
-        .replace("'", "").replace("’", "").replace(Regex("[^a-z0-9]+"), " ").trim()
+    private fun key(s: String) = Fold.plain(s)
+        .replace("'", "").replace("’", "").replace(NON_ALNUM, " ").trim()
 }
 
 /**

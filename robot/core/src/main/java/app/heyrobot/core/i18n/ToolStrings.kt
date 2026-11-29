@@ -98,6 +98,8 @@ object ToolStrings : Strings("tool", area = "cards") {
         "L'agenda choisi dans Réglages n'existe plus, alors l'événement va plutôt dans {calendar}.")
     val openCalendarApp = s("open_calendar_app", "Open the calendar app", "Ouvrir l'appli d'agenda")
     val addTo = s("add_to", "Add to {calendar}", "Ajouter à {calendar}")
+    // polish-rem-2 R-2.4: a calendar named by an email address, as Robot says it (EventText.calendarName).
+    val yourCalendar = s("your_calendar", "your calendar", "ton agenda")
     // 1.0.0: any helper's app ({app}: theNamedApp or theHelpersApp).
     val openHelperApp = s("open_helper_app", "Open {appName}", "Ouvrir {appName}")
     val openHelperAppWith = s("open_helper_app_with", "Open {appName} with: «{text}»", "Ouvrir {appName} avec : « {text} »")
@@ -187,6 +189,10 @@ object ToolStrings : Strings("tool", area = "cards") {
     // fix-timers-1.2.1: "cancel the timer" (PanelRoutines): Android stops a ringing timer for Robot, never a running one.
     val timerDismissAsked = s("timer_dismiss_asked", "Robot asked your clock app to stop any timer that's ringing.",
         "Robot a demandé à ton appli d'horloge d'arrêter toute minuterie qui sonne.")
+    // fix-timers-143-b: "cancel it" for a clock app's timer: said plainly, and one tap opens the clock's timers (never opened unasked).
+    val timerClockTap = s("timer_clock_tap", "Robot can't cancel a timer in your clock app: Android doesn't allow it. Tap {open} to see your clock's timers.",
+        "Robot ne peut pas annuler une minuterie de ton appli d'horloge : Android ne le permet pas. Touche {open} pour voir les minuteries de ton horloge.")
+    val clockTimersTitle = s("clock_timers_title", "Your clock's timers", "Les minuteries de ton horloge")
     val timerRunningOpened = s("timer_running_opened", "Android doesn't let Robot cancel a running timer: your clock's timers are open, cancel it there.",
         "Android ne laisse pas Robot annuler une minuterie en cours : les minuteries de ton horloge sont ouvertes, annule-la là.")
     val timerRunningUnlock = s("timer_running_unlock", "To cancel a running timer, unlock and open your clock app.",
@@ -201,6 +207,9 @@ object ToolStrings : Strings("tool", area = "cards") {
         "Il reste {left} à ta minuterie de {duration}. Elle finit à {time}.")
     val timerLeftUnless = s("timer_left_unless", "Your timer for {duration} has {left} left, unless you cancelled it in your clock app. It ends at {time}.",
         "Il reste {left} à ta minuterie de {duration}, sauf si tu l'as annulée dans ton appli d'horloge. Elle finit à {time}.")
+    // fix-timers-143: "what timers do I have" (core TimerAsk.answer, onlyMine).
+    val timerOnlyMine = s("timer_only_mine", "Robot knows only the timers it set, not ones set in your clock app.",
+        "Robot ne connaît que les minuteries qu'il a réglées, pas celles réglées dans ton appli d'horloge.")
     val timerNoneSet = s("timer_none_set", "Robot hasn't set a timer. It can't see one set in your clock app: check there.",
         "Robot n'a pas réglé de minuterie. Il ne voit pas celles réglées dans ton appli d'horloge : regarde là.")
     val timerRanOut = s("timer_ran_out", "Your timer for {duration} ran out at {time}. Robot can't see one set in your clock app: check there.",
@@ -252,8 +261,8 @@ object ToolStrings : Strings("tool", area = "cards") {
         "J'ai ouvert une recherche d'Organic Maps : choisis l'endroit, puis touche Itinéraire pour avoir l'itinéraire.")
     val noOrganicMaps = s("no_organic_maps", "Organic Maps isn't installed.", "Organic Maps n'est pas installé.")
     val sentNear = s("sent_near", "Sent to {server}: “{what}” near {lat}, {lon}", "Envoyé à {server} : « {what} » près de {lat}, {lon}")
-    val nearestOpened = s("nearest_opened", "Opened the route in Organic Maps to the nearest one OpenStreetMap knows, {far} away in a straight line.",
-        "J'ai ouvert l'itinéraire d'Organic Maps vers le plus proche que connaît OpenStreetMap, à {far} à vol d'oiseau.")
+    val nearestOpened = s("nearest_opened", "Opened in your maps app the nearest one OpenStreetMap knows, {far} away in a straight line.",
+        "J'ai ouvert dans ton appli de cartes le lieu le plus proche que connaît OpenStreetMap, à {far} à vol d'oiseau.")
     val placeFar = s("place_far", "{place} · {far}", "{place} · {far}")
     val noFlashlight = s("no_flashlight", "This phone has no flashlight.", "Ce téléphone n'a pas de lampe de poche.")
     val flashlightIsOn = s("flashlight_is_on", "Flashlight on.", "Lampe de poche allumée.")
@@ -318,6 +327,24 @@ object ToolStrings : Strings("tool", area = "cards") {
         "Ajouté à {calendar} : « {title} », {when}, avec une alerte à {alert}.")
     val eventAddedNoAlert = s("event_added_no_alert", "Added to {calendar}: “{title}”, {when}. Its alert couldn't be set: add one in your calendar app.",
         "Ajouté à {calendar} : « {title} », {when}. Son alerte n'a pas pu être réglée : ajoute-la dans ton appli d'agenda.")
+    // polish-rem-2-b R-2.3: a reminder asked for at a time you didn't say: Robot's line says none is set, and how to get one.
+    val remindNoAlert = s("remind_no_alert", "No alert is set: ask again with the time it should ring.",
+        "Aucune alerte n'est réglée : redemande avec l'heure où elle doit sonner.")
+    // polish-rem-2 R-2.1, R-2.2: an alert asked for whose time has passed: the card and Robot's line say so.
+    val alertPassedOffer = s("alert_passed_offer", "Its {passed} alert has passed: the alert is at {alert} instead.",
+        "Son alerte de {passed} est passée : l'alerte est plutôt à {alert}.")
+    val alertPassedNone = s("alert_passed_none", "Its {passed} alert has passed, so none is set: say a time to get one.",
+        "Son alerte de {passed} est passée, alors aucune n'est réglée : dis une heure pour en avoir une.")
+    // polish-rem-alerts: no app shows calendar alerts and Robot's notifications are off, so the alert can't reach you.
+    val alertUnseen = s("alert_unseen", "Its alert can't reach you: no app here shows calendar alerts and Robot's notifications are off. Allow them in Android's settings.",
+        "Son alerte ne peut pas te joindre : aucune appli ici n'affiche les alertes d'agenda et les notifications de Robot sont désactivées. Autorise-les dans les paramètres d'Android.")
+    // polish-rem-alerts: Robot's own reminder notice (app sys/OwnAlerts.kt), its text ({time}: EventText.clock) and its channel.
+    val ownAlertTitle = s("own_alert_title", "Reminder", "Rappel")
+    val ownAlertText = s("own_alert_text", "{title} at {time}", "{title} à {time}")
+    val ownAlertChannel = s("own_alert_channel", "Reminders Robot added", "Rappels ajoutés par Robot")
+    val eventAddedAlertPassed = s("event_added_alert_passed", "Added to {calendar}: “{title}”, {when}. Its alert time had passed, so none is set.",
+        "Ajouté à {calendar} : « {title} », {when}. L'heure de son alerte était passée, alors aucune n'est réglée.")
+    val repeatFirstAlert = s("repeat_first_alert", "The first alert is on {day}.", "La première alerte est le {day}.")
     val calendarAppOpenedAlert = s("calendar_app_opened_alert", "Opened the calendar app with the event: add the alert there, then save it.",
         "J'ai ouvert l'appli d'agenda avec l'événement : ajoute l'alerte là-bas, puis enregistre-le.")
     val calendarAppOpened = s("calendar_app_opened", "Opened the calendar app with the event: it is added only when saved there.",
@@ -366,8 +393,6 @@ object ToolStrings : Strings("tool", area = "cards") {
         "J'ai ouvert Infos sur l'appli de {appName} : touche Stockage et cache, puis Vider le cache.")
     val appPageDidntOpen = s("app_page_didnt_open", "The app's info page didn't open.", "La page d'infos de l'appli ne s'est pas ouverte.")
     val deleteDidntOpen = s("delete_didnt_open", "Android's delete confirmation didn't open.", "La confirmation de suppression d'Android ne s'est pas ouverte.")
-    val appDidntOpen = s("app_didnt_open", "{appName} didn't open.", "{appName} ne s'est pas ouvert.")
-    val appOpened = s("app_opened", "Opened {appName}.", "J'ai ouvert {appName}.")
     val appPaste = s("app_paste", "Opened {appName}. Paste your question in {appName}: it's on the clipboard.",
         "J'ai ouvert {appName}. Colle ta question dans {appName} : elle est dans le presse-papiers.")
     val appWithQuestion = s("app_with_question", "Opened {appName} with your question: press Send there if it isn't sent. It's on the clipboard too.",
@@ -398,10 +423,32 @@ object ToolStrings : Strings("tool", area = "cards") {
 
     // 1.4.2 (fix-calendar-repeat): a repeating event's card and line, and the repeat Robot can't write.
     val addRepeatTo = s("add_repeat_to", "Add **{title}** to *{calendar}*: {when}", "Ajouter **{title}** à *{calendar}* : {when}")
+    /** fix-calendar-start-143: the calendar app's editor may not take the repeat (one showed "No repetition"): the card says to set it there. */
+    val addRepeatInAppSet = s("add_repeat_in_app_set", "Add **{title}** on {first} in your calendar app, then set it to repeat there ({repeat})",
+        "Ajouter **{title}** le {first} dans ton appli d'agenda, puis y régler la répétition ({repeat})")
+    val calendarAppOpenedRepeat = s("calendar_app_opened_repeat", "Opened the calendar app with the first one: set it to repeat there ({repeat}), then save it.",
+        "J'ai ouvert l'appli d'agenda avec le premier : règles-y la répétition ({repeat}), puis enregistre-le.")
+    /** fix-calendar-start-143: a start date the repeat doesn't fall on ("every Friday starting the 14th"): the card says so. */
+    val repeatStartOff = s("repeat_start_off", "{day} isn't one of its days, so it starts on {first}.", "Le {day} n'est pas un de ses jours, alors il commence le {first}.")
+    /** fix-calendar-143-rc2 (CAL-1): a daily or weekly series said with no time: the model asks for it. */
+    val repeatAskTime = s("repeat_ask_time", "No time was said for the repeat: ask what time it starts, or whether it's all day.",
+        "Aucune heure n'a été dite pour la répétition : demande à quelle heure elle commence, ou si c'est toute la journée.")
+    /** fix-calendar-143-rc2-b (cal-143-11, cal-143-19): a start on a day this month doesn't have ("starting the 31st" in November): the model asks. */
+    // fix-calendar-143-rc2-c (the main session's call 5): a series whose first date has passed names the next one to come.
+    val repeatNext = s("repeat_next", "{first} has passed; the next is {next}.", "Le {first} est passé ; le prochain est le {next}.")
+    val repeatNoSuchDay = s("repeat_no_such_day", "This month has no day {day}: ask which day the repeat starts.",
+        "Ce mois-ci n'a pas de jour {day} : demande quel jour commence la répétition.")
     val addRepeatInApp = s("add_repeat_in_app", "Add **{title}** in your calendar app: {when}", "Ajouter **{title}** dans ton appli d'agenda : {when}")
     val eventAddedRepeat = s("event_added_repeat", "Added to {calendar}: “{title}”. {when}.", "Ajouté à {calendar} : « {title} ». {when}.")
+    // polish-rem-4 (R-4.1): a series whose alert went in says so, as a one-off's line does.
+    val eventAddedRepeatAlert = s("event_added_repeat_alert",
+        "Added to {calendar}: “{title}”. {when}, with an alert at {alert}.", "Ajouté à {calendar} : « {title} ». {when}, avec une alerte à {alert}.")
     val eventAddedRepeatNoAlert = s("event_added_repeat_no_alert", "Added to {calendar}: “{title}”. {when}. Its alert couldn't be set: add one in your calendar app.", "Ajouté à {calendar} : « {title} ». {when}. Son alerte n'a pas pu être réglée : ajoute-la dans ton appli d'agenda.")
     val repeatFrom = s("repeat_from", "{repeat}, from {first}", "{repeat}, à partir du {first}")
+    // polish-rem-4 (R-4.2): a series with an end names its last day; one that would end before its first day says so.
+    val repeatUntil = s("repeat_until", "{repeat}, until {last}", "{repeat}, jusqu'au {last}")
+    val repeatEndsFirst = s("repeat_ends_first", "It would end on {end}, before its first day, {first}. Say an end after its first day.",
+        "La série finirait le {end}, avant son premier jour, le {first}. Dis une fin après son premier jour.")
     val repeatDaily = s("repeat_daily", "Every day", "Tous les jours")
     val repeatWeekdays = s("repeat_weekdays", "Every weekday", "En semaine")
     val repeatWeekly = s("repeat_weekly", "Every {days}", "Chaque {days}")

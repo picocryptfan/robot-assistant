@@ -1,0 +1,45 @@
+# Flashlight bank, first edition (test-depth-plan, 14 Nov 2026). Format: docs/plans/test-depth.md §3.
+# clock 2026-11-14T10:00-04:00[America/Halifax].
+# given (default) light=off
+id | lang | given | said | call | expect | tags
+fl-01 | en | - | Turn on the flashlight | flashlight(on=true) | do:flashlight on=true | phone
+fl-02 | en | - | Flashlight on | flashlight(on=true) | do:flashlight on=true |
+fl-03 | en | - | Torch on | flashlight(on=true) | do:flashlight on=true |
+fl-04 | en | - | Turn on the torch | flashlight(on=true) | do:flashlight on=true |
+fl-05 | en | - | Can you turn on the flashlight please | flashlight(on=true) | do:flashlight on=true |
+fl-06 | en | - | Turn the flashlight on | flashlight(on=true) | do:flashlight on=true |
+fl-07 | en | - | Switch on the flashlight | flashlight(on=true) | do:flashlight on=true |
+fl-08 | en | - | turn on the flash light | flashlight(on=true) | do:flashlight on=true | typo
+fl-09 | en | - | trun on the flashlite | flashlight(on=true) | do:flashlight on=true | typo
+fl-10 | en | - | Flashlight | flashlight(on=true) | do:flashlight on=true | default
+fl-11 | en | light=on | Turn off the flashlight | flashlight(on=false) | do:flashlight on=false | phone
+fl-12 | en | light=on | Flashlight off | flashlight(on=false) | do:flashlight on=false |
+fl-13 | en | light=on | Torch off | flashlight(on=false) | do:flashlight on=false |
+fl-14 | en | light=on | Switch the flashlight off | flashlight(on=false) | do:flashlight on=false |
+fl-15 | en | light=on | Kill the flashlight | flashlight(on=false) | do:flashlight on=false |
+fl-16 | en | light=on | Turn it off | flashlight(on=false) | do:flashlight on=false | default
+fl-17 | en | light=off | Turn off the flashlight | flashlight(on=false) | do:flashlight on=false | default
+fl-18 | en | light=on | Is the flashlight on | - | say:light-state on=true |
+fl-19 | en | - | Turn up the brightness | - | not:flashlight |
+fl-20 | en | - | Take a photo with flash | - | not:flashlight |
+fl-21 | en | - | What's a flashlight | - | not:flashlight |
+fl-22 | en | lists=camping*: | Add a flashlight to my camping list | - | do:list_add list=camping items=flashlight |
+fl-23 | en | timers= | Turn on the flashlight and set a timer for 5 minutes | - | do:flashlight on=true && do:set_timer seconds=300 |
+fl-30 | fr | - | Allume la lampe de poche | flashlight(on=true) | do:flashlight on=true | phone
+fl-31 | fr | - | Lampe de poche | flashlight(on=true) | do:flashlight on=true | default
+fl-32 | fr | - | Allume la flashlight | flashlight(on=true) | do:flashlight on=true |
+fl-33 | fr | - | Ouvre la lampe de poche | flashlight(on=true) | do:flashlight on=true |
+fl-34 | fr | - | Ouvre la lumière | flashlight(on=true) | do:flashlight on=true | default
+fl-35 | fr | - | Peux-tu allumer la lampe de poche s'il te plaît | flashlight(on=true) | do:flashlight on=true |
+fl-36 | fr | - | allume la lampe de poch | flashlight(on=true) | do:flashlight on=true | typo
+fl-37 | fr | light=on | Éteins la lampe de poche | flashlight(on=false) | do:flashlight on=false | phone
+fl-38 | fr | light=on | Ferme la lampe de poche | flashlight(on=false) | do:flashlight on=false |
+fl-39 | fr | light=on | Ferme la flashlight | flashlight(on=false) | do:flashlight on=false |
+fl-40 | fr | light=on | Ferme la lumière | flashlight(on=false) | do:flashlight on=false | default
+fl-41 | fr | light=on | Éteins-la | flashlight(on=false) | do:flashlight on=false | default
+fl-42 | fr | light=on | La lampe de poche est-tu allumée | - | say:light-state on=true |
+fl-43 | fr | - | Monte la luminosité | - | not:flashlight |
+fl-44 | fr | - | Prends une photo avec le flash | - | not:flashlight |
+fl-45 | fr | - | C'est quoi une lampe de poche | - | not:flashlight |
+fl-46 | fr | lists=camping*: | Ajoute une lampe de poche à ma liste camping | - | do:list_add list=camping items="lampe de poche" |
+fl-47 | fr | timers= | Allume la lampe de poche pis mets une minuterie de 5 minutes | - | do:flashlight on=true && do:set_timer seconds=300 |

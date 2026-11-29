@@ -173,6 +173,10 @@ class LinkServiceIpcTest {
             LinkIpcProtocol.LIST_PENDING to {}, LinkIpcProtocol.LIST_APPLIED to { writeInt(1); writeByteArray(id) }, LinkIpcProtocol.LIST_SHARES to {}, LinkIpcProtocol.PUSH_APPS to {},
             // Today H7b: news through Tor, refused while Robot to Robot is off (nothing then goes direct either).
             LinkIpcProtocol.FEED_TOR to {}, LinkIpcProtocol.FEED_STREAM to { writeString("news.example.org"); writeInt(443) },
+            // r2r-pair-walkthrough F4/F6: a code's end, the walks, a step.
+            LinkIpcProtocol.CODE_END to { writeByteArray(id) }, LinkIpcProtocol.WALKS to {}, LinkIpcProtocol.SET_WALK to { writeByteArray(id); writeInt(2); writeInt(-1) }, LinkIpcProtocol.SWITCHED to {},
+            // polish-r2r-4-e: the permission result's back-fill.
+            LinkIpcProtocol.BACKFILL to {},
         )
         assertEquals(((LinkIpcProtocol.CODE_STATE..LinkIpcProtocol.SEND_MOVED) + (LinkIpcProtocol.FOLDER_INVITE..LinkIpcProtocol.GROUPS) + (LinkIpcProtocol.LIST_SEND..LinkIpcProtocol.LAST)).toSet() - LinkService.ALLOWED_WHILE_OFF, good.keys)
         for ((code, w) in good) {
@@ -326,6 +330,8 @@ class LinkServiceIpcTest {
                 LinkIpcProtocol.PLAN_SEND to { writeByteArray(id(one)); writeString("Dinner"); writeString(""); writeString(""); writeInt(1); writeLong(1_790_100_000L); writeLong(60) },
                 LinkIpcProtocol.PLANS to {},
                 LinkIpcProtocol.PLAN_CANCEL to { writeByteArray(id(one)); writeByteArray(ByteArray(16) { 6 }) },
+                // polish-r2r-4-e: the back-fill adds to your calendar, so only unlocked.
+                LinkIpcProtocol.BACKFILL to {},
             )
             for ((code, w) in refused) assertEquals(code.toString(), -1, answer(code, w))
             assertEquals(LinkLevel.OFF, test.state.pairings.getValue(one).levels[LinkCapability.FREE_BUSY])

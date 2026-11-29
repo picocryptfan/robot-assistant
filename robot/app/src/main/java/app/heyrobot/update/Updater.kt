@@ -53,6 +53,9 @@ object Updater {
     /** What the page should say about what you last asked for (null: nothing new), shown in the menus' language. */
     val message: MutableState<Phrase?> = mutableStateOf(null)
 
+    /** 1.4.3: why the last install didn't happen, shown beside the Install button (null: nothing to say). */
+    val installFailed: MutableState<Phrase?> = mutableStateOf(null)
+
     private val running = AtomicBoolean(false)
     @Volatile private var abort: Abort? = null
 
@@ -66,7 +69,13 @@ object Updater {
 
     fun downloadNow(ctx: Context) = launch(Work.Downloading(0, 0)) { a -> download(ctx, a, null, NetCause.TAP)?.let { UpdateText.failText(it) } }
 
-    fun installNow(ctx: Context) = launch(Work.Verifying) { install(ctx)?.let(Phrase::plain) }
+    fun installNow(ctx: Context) = startInstall { install(ctx)?.let(Phrase::plain) }
+
+    /** 1.4.3: one install at a time, also while Android hasn't yet answered one already handed to it. */
+    internal fun startInstall(job: () -> Phrase?): Boolean {
+        if (InstallHandoff.waiting(now())) return false
+        return launch(Work.Verifying) { job().also { installFailed.value = it } }
+    }
 
     /** Stop: a download keeps what it has. */
     fun cancel() {
@@ -82,6 +91,7 @@ object Updater {
         abort = a
         work.value = first
         message.value = null
+        installFailed.value = null
         Thread({
             try {
                 message.value = job(a)
@@ -89,9 +99,10 @@ object Updater {
                 RLog.w("update_work", t)
                 message.value = UpdateText.failText(UpdateFail.SERVICE)
             } finally {
-                work.value = null
+                work.value = afterJob(now())
                 abort = null
                 running.set(false)
+                if (work.value == Work.Installing) settleLater()
             }
         }, "robot-update").start()
         return true
@@ -295,7 +306,8 @@ object Updater {
         }
         if (UpdateStore.downloads(ctx).usableSpace < d.size + UpdateDecision.SPACE_MARGIN) return UpdateText.failText(UpdateFail.NO_SPACE).render(langs)
         work.value = Work.Installing
-        UpdateInstaller.install(ctx, file, d.sha256, d.version, UpdateStore.settings(ctx).installWithoutAsking)?.let { return UpdateText.failText(it).render(langs) }
+        // fix-143-rc1 (review-143-rc1 L8): the hand-off starts before the commit, so an answer from Android that lands first stays.
+        InstallHandoff.around(now()) { UpdateInstaller.install(ctx, file, d.sha256, d.version, UpdateStore.settings(ctx).installWithoutAsking) }?.let { return UpdateText.failText(it).render(langs) }
         UpdateNotices.cancel(ctx)
         UpdateStore.update(ctx) { it.copy(install = null, installVersion = d.version) }
         return null
@@ -306,9 +318,40 @@ object Updater {
         UpdateStore.update(ctx) { it.copy(install = outcome, installVersion = version ?: it.installVersion) }
         val text = UpdateText.installText(outcome, version)
         message.value = text
+        installAnswered(outcome, text)
         RLog.i("update_result", "outcome" to outcome)
         if (outcome != InstallOutcome.SUCCESS && outcome != InstallOutcome.CANCELLED && !UpdateInstaller.inFront()) UpdateNotices.failed(ctx, text)
     }
+
+    // ---- 1.4.3: from the commit until Android's installer shows, the page still says Installing….
+
+    /** What the page shows once a job's thread ends: Installing… while Android hasn't answered a committed install. */
+    internal fun afterJob(now: Long): Work? = if (InstallHandoff.waiting(now)) Work.Installing else null
+
+    /** Android's confirm page is up, or its notice is posted (InstallStatusReceiver): the button comes back. */
+    fun onAndroidAnswered() {
+        InstallHandoff.answered()
+        settle(now())
+    }
+
+    /** The result came: a failure's reason goes beside the button; Cancel and success say nothing there. */
+    internal fun installAnswered(outcome: InstallOutcome, text: Phrase) {
+        InstallHandoff.answered()
+        installFailed.value = text.takeIf { outcome != InstallOutcome.SUCCESS && outcome != InstallOutcome.CANCELLED }
+        settle(now())
+    }
+
+    /** Installing… ends once Android answered or the wait ran out (a lost answer can't keep the button away). */
+    internal fun settle(now: Long) {
+        if (!running.get() && work.value == Work.Installing && !InstallHandoff.waiting(now)) work.value = null
+    }
+
+    private fun settleLater() = Thread({
+        try { Thread.sleep(InstallHandoff.HANDOFF_MS) } catch (_: InterruptedException) { }
+        settle(now())
+    }, "robot-update-handoff").apply { isDaemon = true }.start()
+
+    private fun now(): Long = System.nanoTime() / 1_000_000
 
     // ---- Settings, skipping, and after an update.
 
@@ -414,4 +457,15 @@ object Updater {
         }
         return hex(md.digest())
     }
+}
+
+/** 1.4.3: an install handed to Android (committed) that Android hasn't answered yet; clock in milliseconds, given by the caller. */
+internal object InstallHandoff {
+    const val HANDOFF_MS = 120_000L
+    @Volatile private var since: Long? = null
+    fun start(now: Long) { since = now }
+    fun answered() { since = null }
+    /** fix-143-rc1: [commit] runs inside the hand-off (Android may answer during it); a refused one ends it at once. */
+    fun <T : Any> around(now: Long, commit: () -> T?): T? { start(now); return commit()?.also { answered() } }
+    fun waiting(now: Long): Boolean = since?.let { now - it < HANDOFF_MS } ?: false
 }

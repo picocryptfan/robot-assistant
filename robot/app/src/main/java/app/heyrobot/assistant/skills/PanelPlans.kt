@@ -84,6 +84,7 @@ object PanelPlans {
             else -> PlanRead.Refused(PlanRefusal.NO_PLAN)
         }
         RLog.i("plan_read", "ok" to (read is PlanRead.Ok), "why" to ((read as? PlanRead.Refused)?.why?.id ?: 0))
+        if (read is PlanRead.Ok) host.modelWords(replyId)
         host.text(replyId, "")
         when (read) {
             is PlanRead.Refused -> {

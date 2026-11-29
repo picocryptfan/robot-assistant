@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core
 
-import java.text.Normalizer
 import java.util.Locale
 
 // Pure. The tool schemas are part of every prompt (about 4,200 tokens of context in all), so a conversation is told
@@ -69,10 +68,13 @@ object ToolRouter {
     private val PEOPLE = setOf("text", "message", "tell", "reply", "email", "mail", "write to", "number", "contact", "phone",
         "sms", "e mail", "texto", "courriel", "telephone", "write", "cell", "mobile", "msg", "dm", "ping", "reach", "address",
         "ecris", "ecrire", "dis a", "dire a")
-    private val NOTES = setOf("note", "remember", "write down", "list", "jot", "liste", "save", "remind", "reminder", "rappelle")
+    private val NOTES = setOf("note", "remember", "write down", "list", "jot", "liste", "save", "remind", "reminder", "rappelle", "rappelez moi", "me rappeler",
+        "fais moi penser", "faites moi penser", "me faire penser")
     private val CALENDAR = setOf("calendar", "event", "appointment", "meeting", "schedule", "agenda", "busy", "free", "today",
         "tomorrow", "tonight", "weekend", "week", "morning", "afternoon", "evening", "coming up", "remind", "reminder",
         "rendez vous", "rdv", "calendrier", "reunion", "demain", "aujourdhui", "rappelle",
+        // polish-rem-1 (R-1.3): vous forms and questions (« Rappelez-moi », « Pouvez-vous me rappeler », « Faites-moi penser »).
+        "rappelez moi", "me rappeler", "fais moi penser", "faites moi penser", "me faire penser",
         // 1.1 (phone, 22 Oct): « Ajoute un film ce soir de 22 h à 1 h » named no day, so add_event wasn't described and the
         // model set a timer. French's parts of the day and week, and noon and midnight in both languages.
         "soir", "soiree", "ce soir", "cette nuit", "matin", "matinee", "apres midi", "avant midi", "midi", "minuit", "noon", "midnight",
@@ -96,6 +98,34 @@ object ToolRouter {
         "megabytes", "cache", "phone status", "pick up my phone", "picked up my phone", "pickups", "unlocked my phone", "pris mon telephone", "running out", "taking up", "stockage", "espace", "memoire", "batterie", "liberer", "libere",
         "de la place", "nettoyer", "nettoie", "delete", "biggest", "largest", "force stop", "kill", "plein", "pleine", "supprime",
         "supprimer", "efface", "effacer", "plus grosses", "plus gros")
+    /**
+     * fix-143-lows-e: "delete Robot test" (an event's name), "delete Robot notes", « supprime Robot test »: the rule below,
+     * so the delete words alone don't make it the phone's.
+     */
+    private const val DEL = "(?:delete|deletes|deleted|deleting|supprime|supprimes|supprimer|supprimez|efface|effaces|effacer|effacez)" // l10n: not text (pattern)
+    private const val OWN = "(?:cache|caches|app|apps|application|appli|data|donnees|files|fichiers|storage|stockage|memory|memoire|stuff|junk|temp|temporary)" // l10n: not text (pattern)
+    // fix-143-lows-e, the rule in one line: PHONE's delete words go when the words after the delete verb name Robot and one
+    // of its notes, lists, events, reminders or tests ("delete the last Robot note", « supprime la note de Robot »), and nothing that is stored
+    // (Robot's cache, app or data, photos, videos, downloads, models, voices) and no second thing ("and", « et », "or").
+    private val THING = Regex("(?:notes?|lists?|listes?|events?|evenements?|reminders?|rappels?|tests?)") // l10n: not text (pattern)
+    // fix-lows-143 (review-fix-143-lows-e): free_storage's photo and video names (pics, clips, recordings), and audio or vocale
+    // as "voice note" is; "everything" / « tout » only when no note, list or event comes after it.
+    // fix-lows-143-b (review-fix-lows-143, 5): "except" / « sauf » keeps the storage card, which deletes nothing on its own.
+    // fix-lows-143-c (review-fix-lows-143-b, 3): besides, apart (from), hormis too, and "other" only before "than" (below).
+    private val STORED = Regex("(?:$OWN|and|et|or|ou|but|except|besides|apart|sauf|excepte|hormis|room|photos?|pictures?|pics?|images?|videos?|vids?|clips?|movies?|films?|selfies?|" + // l10n: not text (pattern)
+        "screenshots?|shots?|captures?|recordings?|enregistrements?|apks?|audio|vocales?|" + // l10n: not text (pattern)
+        "downloads?|telechargements?|models?|modeles?|voices?|voix|music|musique)") // l10n: not text (pattern)
+    private val ALL = setOf("everything", "tout") // l10n: not text (heard words)
+    private val DEL_WORD = Regex(DEL)
+    private fun deletesRobotThing(words: List<String>): Boolean {
+        val rest = words.dropWhile { !it.matches(DEL_WORD) }.drop(1)
+        // fix-lows-143-b (review-fix-lows-143, 4): « tout de suite » is "now", not "everything".
+        val all = rest.indices.firstOrNull { rest[it] in ALL && !(rest.getOrNull(it + 1) == "de" && rest.getOrNull(it + 2) == "suite") } ?: -1 // l10n: not text (heard words)
+        if (all >= 0 && rest.drop(all + 1).none { it.matches(THING) }) return false
+        return rest.any { it == "robot" || it == "robots" } && rest.any { it.matches(THING) } && rest.none { it.matches(STORED) } && // l10n: not text (heard words)
+            rest.indices.none { rest[it] == "other" && rest.getOrNull(it + 1) == "than" } // l10n: not text (heard words)
+    }
+    private val DELETE = setOf("delete", "supprime", "supprimer", "efface", "effacer")
     /** 0.7, what you ask Robot to keep about you or drop ("remember that …", "souviens-toi", "oublie ça"). */
     private val MEMORY = setOf("remember", "forget", "know about me", "keep in mind", "memorize", "memorise", "souviens", "rappelle toi",
         "retiens", "oublie", "garde en memoire", "sais sur moi")
@@ -144,7 +174,7 @@ object ToolRouter {
     fun route(question: String, lists: Boolean = false): Set<ToolGroup> {
         val words = words(question)
         val padded = " " + words.joinToString(" ") + " "
-        val plain = Normalizer.normalize(question, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+        val plain = Fold.plain(question)
         fun has(keys: Set<String>) = keys.any { k ->
             if (' ' in k) padded.contains(" $k ")
             else words.withIndex().any { (i, w) ->
@@ -158,7 +188,7 @@ object ToolRouter {
             if (has(if (lists) NOTES - LIST_NOUNS else NOTES)) add(ToolGroup.NOTES)
             if (has(CALENDAR) || WHEN.containsMatchIn(plain)) add(ToolGroup.CALENDAR)
             if (has(WEATHER)) add(ToolGroup.WEATHER)
-            if (has(PHONE) || stopsAnApp(words)) add(ToolGroup.PHONE)
+            if (has(if (deletesRobotThing(words)) PHONE - DELETE else PHONE) || stopsAnApp(words)) add(ToolGroup.PHONE)
             // "Remember to buy milk" stays a note (MemoryCommands.staysNote): memory's tools aren't described for it.
             if (has(MEMORY) && !app.heyrobot.core.memory.MemoryCommands.staysNote(question)) add(ToolGroup.MEMORY)
             if (app.heyrobot.core.web.WebRouter.wants(question)) add(ToolGroup.WEB)
@@ -199,7 +229,7 @@ object ToolRouter {
     fun sums(question: String): Boolean {
         val words = words(question)
         if (words.any { it in DOSE || it.endsWith("mg") && it.dropLast(2).all(Char::isDigit) }) return false
-        val plain = Normalizer.normalize(question, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+        val plain = Fold.plain(question)
         val padded = " " + words.joinToString(" ") + " "
         val hasDigit = plain.any(Char::isDigit)
         return SUM_SIGNS.containsMatchIn(plain) || SUM_WORDS.any { k -> (if (' ' in k) padded.contains(" $k ") else k in words) && (hasDigit || k !in setOf("split", "tip", "pourboire")) }
@@ -211,7 +241,7 @@ object ToolRouter {
      */
     private val TIMER = setOf("timer", "countdown", "minuteur", "minuterie", "chrono", "chronometre")
     /** "Remind me in 20 minutes …": a timer is what the model may rightly set. */
-    private val REMIND_IN = setOf("remind", "rappelle")
+    private val REMIND_IN = setOf("remind", "rappelle", "rappelez moi", "me rappeler")
     private val ALARM = setOf("alarm", "wake me", "wake up", "alarme", "reveil", "reveille", "reveiller")
     private val LIGHT = setOf("flashlight", "torch", "torchlight", "torche", "light", "lamp", "lampe", "lumiere", "flash") // plurals by inflects
     private val OPEN = setOf("open", "launch", "start", "ouvre", "ouvrir", "lance", "lancer", "demarre")
@@ -231,9 +261,11 @@ object ToolRouter {
     private val EMAIL_ASK = setOf("email", "e mail", "mail", "courriel", "send", "reply", "write to", "ecris", "ecrire", "envoie", "envoyer",
         "reponds", "repondre")
     private val NOTE_ASK = setOf("note", "remember", "remind", "write down", "jot", "save", "take a note", "make a note", "retiens", "souviens",
-        "rappelle", "enregistre", "sauvegarde", "prends note")
+        "rappelle", "enregistre", "sauvegarde", "prends note",
+        "prends une note", "prends en note", "fais une note") // fix-phone-143-rc3-b (FU-5): « une » before « note » named a thing
     /** A new event: one of these, with the calendar's words ([route]'s CALENDAR: a day, a time, "calendar"). */
-    private val EVENT_ASK = setOf("schedule", "book", "remind", "rappelle", "planifie", "reserve", "programme")
+    private val EVENT_ASK = setOf("schedule", "book", "remind", "rappelle", "rappelez moi", "me rappeler", "fais moi penser", "faites moi penser",
+        "me faire penser", "planifie", "reserve", "programme")
     /** "Add milk to my list", "put lunch on Friday": a note or an event, by the group the rest of the words name. */
     private val ADD = setOf("add", "put", "create", "make", "ajoute", "ajouter", "mets", "mettre", "cree", "creer")
     /** Freeing memory or storage: with the phone's words ([route]'s PHONE). */
@@ -315,7 +347,7 @@ object ToolRouter {
     }
 
     /** [asksEvent]'s words that aren't an event's by themselves. */
-    private val REMIND = setOf("remind", "rappelle")
+    private val REMIND = setOf("remind", "rappelle", "rappelez moi", "me rappeler", "fais moi penser", "faites moi penser", "me faire penser")
 
     /** "Stop YouTube", "close the Signal app", "arrête Chrome"; not "stop the timer", "stop talking" or "close the door". */
     private fun stopsAnApp(words: List<String>): Boolean = words.withIndex().any { (i, w) ->
@@ -378,7 +410,7 @@ object ToolRouter {
         ToolGroup.entries.filter { g -> tools.any { it.group == g } }.joinToString(".") { it.name.lowercase(Locale.ROOT) }.ifEmpty { "none" }
 
     private fun words(s: String): List<String> =
-        Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+        Fold.plain(s)
             // French elision is two words ("d'espace", "l'appli"); "what's" and "aujourd'hui" stay one.
             .replace(ELISION, "$1 ")
             .replace("'", "").replace("’", "")

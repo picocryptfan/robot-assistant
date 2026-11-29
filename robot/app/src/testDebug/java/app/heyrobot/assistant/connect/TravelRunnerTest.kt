@@ -130,7 +130,7 @@ class TravelRunnerTest {
 
     @Test fun refusedBeforeItsCard() {
         // No Work saved in Car mode.
-        assertEquals("Save your work address in Settings › Car mode first.", en(ConnRunner.prepare(ctx, step("work"))))
+        assertEquals("Save your workplace in Settings › Car mode first.", en(ConnRunner.prepare(ctx, step("work"))))
         // A second routing server: a step that names none can't choose.
         assertTrue(ConnFiles.store(ctx).save(osrm.copy(id = "c-osrm02")))
         assertEquals(ActionStatus.FAILED, (ConnRunner.prepare(ctx, step()) as Prepared.Refused).status)

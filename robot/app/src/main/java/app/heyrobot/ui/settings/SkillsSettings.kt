@@ -44,6 +44,7 @@ import app.heyrobot.core.skills.Slot
 import app.heyrobot.sys.SkillContext
 import app.heyrobot.sys.RoutineFiles
 import app.heyrobot.sys.SkillFiles
+import app.heyrobot.sys.SkillPins
 import app.heyrobot.ui.AppActions
 import app.heyrobot.ui.Mark
 import app.heyrobot.ui.Page
@@ -360,6 +361,21 @@ fun SkillPageScreen(s: Skill, d: SkillsData, act: SkillActions, snackbar: Snackb
             PreferenceItem(stringResource(R.string.conn_risk), app.heyrobot.core.connect.SkillEditor.risk(s, links).str())
             PreferenceItem(app.heyrobot.core.connect.SkillEditor.model(s).str(), null)
             PreferenceItem(stringResource(R.string.conn_test), stringResource(R.string.conn_test_skill_summary), RIcons.Refresh, onClick = { testing = true })
+            // Skills 1.2 (design §4.6): a home-screen shortcut whose tap shows this skill's card, never its steps.
+            val pinCtx = LocalContext.current
+            val pinNo = stringResource(R.string.skill_add_home_unsupported)
+            val pinFailed = stringResource(R.string.skill_add_home_failed)
+            val pinUpdated = stringResource(R.string.skill_add_home_updated)
+            PreferenceItem(stringResource(R.string.skill_add_home), stringResource(R.string.skill_add_home_summary), RIcons.Add, onClick = {
+                scope.launch {
+                    when (kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { SkillPins.pin(pinCtx, s) }) {
+                        SkillPins.Result.ASKED -> Unit
+                        SkillPins.Result.UPDATED -> snackbar.showSnackbar(pinUpdated)
+                        SkillPins.Result.UNSUPPORTED -> snackbar.showSnackbar(pinNo)
+                        SkillPins.Result.FAILED -> snackbar.showSnackbar(pinFailed)
+                    }
+                }
+            })
         }
         preferenceGroup(null, "made") {
             PreferenceItem(stringResource(R.string.skill_made), SkillCards.made(s, ZoneId.systemDefault()).str(), RIcons.History)

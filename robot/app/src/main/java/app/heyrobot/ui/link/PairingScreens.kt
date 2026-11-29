@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -73,6 +74,8 @@ import app.heyrobot.core.i18n.UiStrings
 import app.heyrobot.core.link.LinkCardText
 import app.heyrobot.ui.theme.str
 import kotlinx.coroutines.launch
+import app.heyrobot.core.link.PersonFile
+import app.heyrobot.core.link.PersonTie
 import kotlinx.coroutines.withContext
 
 // MAIN PROCESS. 1.5, a pairing's pages (robot-to-robot-plan.md §2.6, §2.7, §6.2, §6.3; job L5): its Robot link (mode,
@@ -120,6 +123,8 @@ fun PairingScreen(port: LinkPort, id: String, a: AppActions, snackbar: SnackbarH
     val read = rememberPairing(port, id, tick)
     // A move or an ask to switch may arrive while the page shows: read again every few seconds.
     LaunchedEffect(id, pollMs) { while (pollMs > 0) { delay(pollMs); tick++ } }
+    var walkOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(id, tick) { walkOpen = withContext(Dispatchers.IO) { port.walk(id) }?.open == true }
 
     fun work(block: () -> Boolean, done: Int?, then: () -> Unit = {}) {
         if (busy) return
@@ -129,6 +134,15 @@ fun PairingScreen(port: LinkPort, id: String, a: AppActions, snackbar: SnackbarH
             busy = false
             if (ok) { done?.let { a.say(ctx.getString(it)) }; then() } else a.say(ctx.getString(R.string.link_not_saved))
             tick++
+        }
+    }
+
+    // polish-r2r-2 P-2.2: the words come from what happened, read again after the call: their ask may have come between the
+    // page's last read and the tap, and then the tap agreed to it.
+    fun lowerWork() {
+        var said = R.string.link_lower_asked
+        work({ port.lower(id).also { ok -> if (ok && port.pairings()?.firstOrNull { it.id == id }?.mode == LinkMode.PRIVATE) said = R.string.link_lowered } }, null) {
+            a.say(ctx.getString(said))
         }
     }
 
@@ -160,12 +174,14 @@ fun PairingScreen(port: LinkPort, id: String, a: AppActions, snackbar: SnackbarH
             PairingPhase.SENT -> item(key = "sent") { IntroPreference(stringResource(R.string.link_sent_text)) }
             PairingPhase.ACTIVE -> if (v.lowerOffered) item(key = "lower") {
                 Attention(stringResource(R.string.link_lower_offered, name), modeDetail(LinkMode.PRIVATE)) {
-                    Button(onClick = { work({ port.lower(id) }, R.string.link_lowered) }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.link_switch_private)) }
+                    Button(onClick = { lowerWork() }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.link_switch_private)) }
                     OutlinedButton(onClick = { work({ port.keepMode(id) }, null) }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.link_keep_anonymous)) }
                 }
             }
         }
-        if (v.phase == PairingPhase.ACTIVE && (v.person == null || choosing)) item(key = "who") {
+        // r2r-pair-walkthrough F4: a walk not finished is offered here until it's done.
+        if (walkOpen) item(key = "walk") { PreferenceItem(stringResource(R.string.link_walk_finish), null, RIcons.Robot, onClick = { PairResume.pairing = id; a.openPage(Page.Settings(LinkRoutes.PAIR)) }) }
+        if (v.phase == PairingPhase.ACTIVE && (personOf(v, people) == null || choosing)) item(key = "who") {
             WhoIsThis(port, v, maker = null) { person ->
                 choosing = false
                 if (person != null) work({ port.setPerson(id, person.id) }, null)
@@ -183,18 +199,25 @@ fun PairingScreen(port: LinkPort, id: String, a: AppActions, snackbar: SnackbarH
                 PreferenceItem(stringResource(R.string.link_permissions), presetLine(v), RIcons.Shield, onClick = { a.openPage(Page.Settings(LinkRoutes.permissions(id))) })
             }
         }
-        if (v.phase == PairingPhase.ACTIVE) preferenceGroup(modeTitle, "mode") {
+        // polish-r2r-2 P-2.2: while their ask waits, its card above is the one place to answer it. P-2.7: each row tells TalkBack
+        // the mode and what a tap does.
+        if (v.phase == PairingPhase.ACTIVE && !(v.mode == LinkMode.ANONYMOUS && v.lowerOffered)) preferenceGroup(modeTitle, "mode") {
+            val state = modeName(v.mode)
             if (v.mode == LinkMode.PRIVATE) {
-                PreferenceItem(stringResource(R.string.link_raise), stringResource(R.string.link_raise_detail), RIcons.Lock, enabled = !busy,
-                    onClick = { work({ port.raise(id) }, R.string.link_raised) })
+                val raise = stringResource(R.string.link_raise)
+                PreferenceItem(raise, stringResource(R.string.link_raise_detail), RIcons.Lock, enabled = !busy, stateDescription = state,
+                    clickLabel = raise, onClick = { work({ port.raise(id) }, R.string.link_raised) })
+            } else if (v.lowerAsked) {
+                // P-2.3: your ask can be withdrawn: raise() ends it and clears their card.
+                val cancel = stringResource(R.string.link_lower_cancel)
+                PreferenceItem(cancel, stringResource(R.string.link_lower_waiting), null, enabled = !busy, stateDescription = state,
+                    clickLabel = cancel, onClick = { work({ port.raise(id) }, R.string.link_lower_cancelled) })
             } else {
-                val line = when {
-                    v.lowerAsked -> stringResource(R.string.link_lower_waiting)
-                    v.lowerDeclinedAt > 0 -> stringResource(R.string.link_lower_declined)
-                    else -> stringResource(R.string.link_lower_ask_detail)
-                }
-                PreferenceItem(stringResource(R.string.link_lower_ask), line, null, enabled = !busy && !v.lowerAsked,
-                    onClick = { work({ port.lower(id) }, R.string.link_lower_asked) })
+                // P-2.5: "They kept Anonymous." for a while after their answer, not for good.
+                val declined = v.lowerDeclinedAt > 0 && System.currentTimeMillis() / 1000 - v.lowerDeclinedAt < DECLINE_SHOWN_S
+                val ask = stringResource(R.string.link_lower_ask)
+                PreferenceItem(ask, stringResource(if (declined) R.string.link_lower_declined else R.string.link_lower_ask_detail), null,
+                    enabled = !busy, stateDescription = state, clickLabel = ask, onClick = { lowerWork() })
             }
         }
         if (v.phase != PairingPhase.ENDED) preferenceGroup(null, "end") {
@@ -230,7 +253,7 @@ internal fun Attention(title: String, text: String, buttons: @Composable () -> U
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
         shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
             Text(text, style = MaterialTheme.typography.bodyMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
         }
@@ -308,7 +331,8 @@ fun SafetyScreen(port: LinkPort, id: String, a: AppActions, snackbar: SnackbarHo
                 if (!match) return@SafetyNumberBlock
                 scope.launch {
                     val ok = withContext(Dispatchers.IO) { if (moved) port.answerMoved(id, true) else port.verify(id) }
-                    a.say(ctx.getString(if (!ok) R.string.link_not_saved else if (moved) R.string.link_moved_accepted else R.string.link_match_saved))
+                    // r2r-pair-walkthrough F6: Verified is a state on the page, never a snackbar (one can show late, on another page).
+                    if (!ok) a.say(ctx.getString(R.string.link_not_saved)) else if (moved) a.say(ctx.getString(R.string.link_moved_accepted))
                     if (ok) onBack() else tick++
                 }
             }
@@ -318,12 +342,15 @@ fun SafetyScreen(port: LinkPort, id: String, a: AppActions, snackbar: SnackbarHo
 
 /** The number in 12 groups of 5, what to do with it, and [accept] ("They match") and [later] ("Compare later"). */
 @Composable
-internal fun SafetyNumberBlock(port: LinkPort, v: PairingView, name: String, accept: String, later: String?, onAnswer: (Boolean) -> Unit) {
+internal fun SafetyNumberBlock(port: LinkPort, v: PairingView, name: String, accept: String, later: String?, noMatch: String? = null, onNoMatch: () -> Unit = {}, armMs: Long = 0, onAnswer: (Boolean) -> Unit) {
     var digits by remember(v.id, v.phase) { mutableStateOf<String?>(null) }
     var read by remember(v.id, v.phase) { mutableStateOf(false) }
+    /** F6: in the walk, [accept] takes a press only once the number has shown [armMs], so a tap that landed as the page opened isn't one. */
+    var armed by remember(v.id, v.phase) { mutableStateOf(armMs <= 0) }
     LaunchedEffect(v.id, v.phase) {
         digits = withContext(Dispatchers.IO) { port.safety(v.id) }
         read = true
+        if (armMs > 0) { kotlinx.coroutines.delay(armMs); armed = true }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         val d = digits
@@ -334,7 +361,7 @@ internal fun SafetyNumberBlock(port: LinkPort, v: PairingView, name: String, acc
         }
         Text(stringResource(R.string.link_safety_detail, name), style = MaterialTheme.typography.bodyLarge)
         val groups = SafetyNumber.groups(d)
-        val spoken = stringResource(R.string.link_safety_number_description, groups.joinToString(" "))
+        val spoken = stringResource(R.string.link_safety_number_description, groups.joinToString(", ") { g -> g.toList().joinToString(" ") })
         Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh, shape = MaterialTheme.shapes.medium, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp).semantics(mergeDescendants = true) { contentDescription = spoken }, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (row in groups.chunked(3)) {
@@ -344,8 +371,9 @@ internal fun SafetyNumberBlock(port: LinkPort, v: PairingView, name: String, acc
         }
         Text(stringResource(R.string.link_safety_differ), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onAnswer(true) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(accept) }
+            Button(onClick = { onAnswer(true) }, enabled = armed, modifier = Modifier.heightIn(min = 48.dp)) { Text(accept) }
             if (later != null) OutlinedButton(onClick = { onAnswer(false) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(later) }
+            if (noMatch != null) OutlinedButton(onClick = onNoMatch, modifier = Modifier.heightIn(min = 48.dp)) { Text(noMatch) }
         }
     }
 }
@@ -404,26 +432,42 @@ internal fun WhoIsThis(port: LinkPort, v: PairingView, maker: Boolean?, onDone: 
 @Composable
 fun PersonLinkSection(personId: String, a: AppActions) {
     val ctx = LocalContext.current
-    var views by remember { mutableStateOf<List<PairingView>>(emptyList()) }
-    var files by remember { mutableStateOf<List<app.heyrobot.core.link.TransferView>>(emptyList()) }
+    val scope = rememberCoroutineScope()
+    var shown by remember { mutableStateOf(PersonLink()) }
+    var tick by remember { mutableIntStateOf(0) }
     val owner = LocalLifecycleOwner.current
-    LaunchedEffect(personId, owner) {
+    LaunchedEffect(personId, owner, tick) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-            views = withContext(Dispatchers.IO) {
-                if (!app.heyrobot.sys.LinkSettingsStore.current(ctx).on) emptyList()
+            shown = withContext(Dispatchers.IO) {
+                if (!app.heyrobot.sys.LinkSettingsStore.current(ctx).on) PersonLink()
                 else {
+                    val filesOn = app.heyrobot.ui.files.PersonFilesPart.on(ctx)
                     val port = LinkPorts.make(ctx)
                     try {
-                        port.pairings().orEmpty().filter { it.person == personId }.also { mine ->
-                            // L8 (§6.3): what went between you, newest first.
-                            files = if (mine.isEmpty()) emptyList() else port.transfers().filter { t -> mine.any { it.id == t.pairing } }.sortedByDescending { it.at }.take(SENT_RECEIVED)
-                        }
+                        val all = port.pairings().orEmpty()
+                        // files-1.5-link job 4: what went between you, newest first; Robot Files read only when something is tied.
+                        // The Files tab's gate: locked (the phone, or Robot's phone lock), no file names (PersonFilesPart).
+                        val files = if (!filesOn || PersonTie.tied(personId, all).isEmpty()) emptyList()
+                        else app.heyrobot.ui.files.PersonFilesPart.files(ctx, filesOn, personId, all) { port.transfers() }
+                        PersonLink(all.filter { it.person == personId }, if (filesOn) PersonTie.tied(personId, all) else emptyList(),
+                            if (filesOn) PersonTie.untied(all) else emptyList(), files)
                     } finally { port.close() }
                 }
             }
         }
     }
-    if (views.isEmpty()) return
+    fun tie(pairing: String, person: String?) {
+        scope.launch {
+            val ok = withContext(Dispatchers.IO) {
+                val port = LinkPorts.make(ctx)
+                try { port.setPerson(pairing, person) } finally { port.close() }
+            }
+            if (!ok) a.say(ctx.getString(R.string.link_not_saved))
+            tick++
+        }
+    }
+    val views = shown.views
+    if (views.isEmpty() && shown.free.isEmpty()) return
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(stringResource(R.string.link_section), style = MaterialTheme.typography.titleSmall)
         for (v in views) {
@@ -437,17 +481,39 @@ fun PersonLinkSection(personId: String, a: AppActions) {
                 onClick = { a.openPage(Page.Settings(LinkRoutes.pairing(v.id))) })
         }
         views.firstOrNull { it.phase == PairingPhase.ACTIVE }?.let { v -> AskForFile(v, a) }
-        if (files.isNotEmpty()) {
+        // Q114: one tap ties, one unties; a person with a Robot tied is offered no other, and nothing is matched by name.
+        for (v in shown.tied) PreferenceItem(PersonTie.untieLabel(v, shown.tied).str(), null, RIcons.Close, onClick = { tie(v.id, null) })
+        if (shown.tied.isEmpty() && shown.free.isNotEmpty()) {
+            Text(LinkStrings.tieTitle().str(), style = MaterialTheme.typography.titleSmall)
+            for (v in shown.free) {
+                val claim = app.heyrobot.core.link.LinkNames.claim(v.claimed).ifEmpty { LinkStrings.tieNoName().str() }
+                PreferenceItem(claim, stringResource(R.string.link_paired_since, android.text.format.DateUtils.getRelativeTimeSpanString(v.created * 1000).toString()),
+                    RIcons.Person, onClick = { tie(v.id, personId) })
+            }
+        }
+        if (shown.files.isNotEmpty()) {
             Text(LinkStrings.sentAndReceived().str(), style = MaterialTheme.typography.titleSmall)
             val zone = java.time.ZoneId.systemDefault()
-            for (t in files) StatusPreference(t.offer.name, LinkStrings.xferLine("what" to LinkCardText.transfer(t),
-                "day" to java.time.Instant.ofEpochSecond(t.at).atZone(zone).toLocalDate()).str(), if (t.state == app.heyrobot.core.link.XferState.FAILED) Mark.WARN else Mark.OK)
+            for (f in shown.files) {
+                val day = java.time.Instant.ofEpochMilli(f.at).atZone(zone).toLocalDate()
+                val line = (if (f.out) LinkStrings.fileSentOn("day" to day) else LinkStrings.fileGotOn("day" to day)).str()
+                // A file's name and day only (untrusted content); a received one opens as Robot Files opens it.
+                val id = f.entry
+                if (id == null) PreferenceItem(f.name, line)
+                else PreferenceItem(f.name, line, onClick = {
+                    app.heyrobot.ui.files.FilesRequests.file.value = id
+                    a.openTab(app.heyrobot.ui.Tab.FILES)
+                })
+            }
         }
     }
 }
 
-/** The newest of Sent and received on a person's page. */
-private const val SENT_RECEIVED = 20
+/** A person's page's Robot part: their pairings, those tied (Files on), the untied ones to offer, and their files. */
+private class PersonLink(
+    val views: List<PairingView> = emptyList(), val tied: List<PairingView> = emptyList(),
+    val free: List<PairingView> = emptyList(), val files: List<PersonFile> = emptyList(),
+)
 
 /** L8: your words to their Robot, sent when you tap Send; what comes back is an offer on a card. */
 @Composable
@@ -484,7 +550,12 @@ private fun AskForFile(v: PairingView, a: AppActions) {
 }
 
 internal const val POLL_MS = 3_000L
+/** r2r-pair-walkthrough F6: how long the walk's safety number shows before They match takes a press. */
+internal const val ARM_MS = 1_000L
 /** A search field over People from this many people. */
 private const val SEARCH_FROM = 8
 /** Rows shown at once; search for the rest. */
 private const val MAX_SHOWN = 50
+
+/** polish-r2r-2 P-2.5: how long "They kept Anonymous." shows after their answer: an ask's own lifetime, 30 days. */
+private const val DECLINE_SHOWN_S = 30 * 86_400L

@@ -741,6 +741,7 @@ enum class ListenWhy(override val id: Int, override val title: String) : LogCode
     NOT_CHARGING(5, "not charging"), MIC_BUSY(6, "microphone busy"), NO_PERMISSION(7, "no microphone permission"), SHUTDOWN(8, "assistant stopped"),
     OFF(9, "wake word off"), DEAD(10, "the microphone stopped"), STALLED(11, "no audio for a while"), NOT_ASSISTANT(12, "not the running assistant"),
     CRASHES(13, "off after repeated crashes"), MODEL(14, "wake-word model failed"), RESTART(15, "restarted"), BATTERY_SAVER(16, "Battery Saver is on"),
+    PAUSED_LOW(17, "paused until the next charge"),
 }
 
 enum class MicKind(override val id: Int, override val title: String) : LogCode {
@@ -1389,7 +1390,7 @@ object VoiceLogText {
             VoiceEvent.FEEDBACK_GITHUB -> "Feedback (" + code(FeedbackKind.entries, a) + ") opened as a GitHub issue in the browser: about ${b * 100} characters" +
                 (if (c == 1) " (cut to fit the link)" else "")
             VoiceEvent.FEEDBACK_TEXTED -> "Feedback (" + code(FeedbackKind.entries, a) + ") opened in the SMS app with your number: " + sent(b, c)
-            VoiceEvent.FEEDBACK_ASKED -> "Feedback asked for by voice: " + code(FeedbackKind.entries, a) + (if (b == 1) " · with words after the phrase" else "") +
+            VoiceEvent.FEEDBACK_ASKED -> "Feedback asked for by voice: " + code(FeedbackKind.entries, a) + (if (b == 1) " · with words after the phrase" else if (b == 2) " · \"that didn't work\": kept for a report" else if (b == 3) " · \"that didn't work\" to an answer: kept, and the model answered" else "") +
                 (if (c == 1) " · phone locked: nothing opened" else "")
             VoiceEvent.ROUTINE_TRIGGER -> "Routine trigger: " + code(TriggerKind.entries, a) + " · " + count(b, "routine") + " started" +
                 (if (c > 0) " · $c not started" else "")
@@ -1454,7 +1455,9 @@ object VoiceLogText {
     }
 
     fun clock(time: Long, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String =
-        java.time.format.DateTimeFormatter.ofPattern("MMM d HH:mm:ss", Locale.US).format(java.time.Instant.ofEpochMilli(time).atZone(zone))
+        CLOCK_FORMAT.format(java.time.Instant.ofEpochMilli(time).atZone(zone))
+
+    private val CLOCK_FORMAT = java.time.format.DateTimeFormatter.ofPattern("MMM d HH:mm:ss", Locale.US)
 
     /**
      * The Copy button's text: newest first, plain, with clock and relative times. Wake phrases by number only (0.7): what

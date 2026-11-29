@@ -13,14 +13,14 @@ import java.time.ZonedDateTime
 // WikiAnswer.reply (the month, "nothing on <subject>") and WikiCard (P4b: the articles, their links, the licence, the copy's month).
 object WikiTurn {
     /** The panel asks the copy at all. */
-    fun asks(question: String, copies: Int, attached: Boolean, helperMode: Boolean, untrusted: Boolean, own: Own = Own.NONE): Boolean =
-        refusal(question, copies, attached, helperMode, untrusted, own) == null
+    fun asks(question: String, copies: Int, attached: Boolean, helperMode: Boolean, untrusted: Boolean, own: Own = Own.NONE, follow: WikiFollow.Ask? = null): Boolean =
+        refusal(question, copies, attached, helperMode, untrusted, own, follow) == null
 
     /** fix-wiki-rc1-b: which check keeps the copy out of a turn (logged by the panel, numbers and codes only), or null when it asks. */
     enum class Gate { ROUTE, COPIES, SOMEONE, RECALLS }
 
-    fun refusal(question: String, copies: Int, attached: Boolean, helperMode: Boolean, untrusted: Boolean, own: Own = Own.NONE): Gate? = when {
-        !routes(question, attached, helperMode, untrusted) -> Gate.ROUTE
+    fun refusal(question: String, copies: Int, attached: Boolean, helperMode: Boolean, untrusted: Boolean, own: Own = Own.NONE, follow: WikiFollow.Ask? = null): Gate? = when {
+        if (follow != null) !follows(follow, question, attached, helperMode, untrusted) else !routes(question, attached, helperMode, untrusted) -> Gate.ROUTE
         copies <= 0 -> Gate.COPIES
         WikiRoute.someone(question, own.names()) -> Gate.SOMEONE
         own.recalls(question) -> Gate.RECALLS
@@ -30,6 +30,26 @@ object WikiTurn {
     /** L5 (review-wikipedia-p4): the copy's kind of question at all, before anything on the phone is read (copies, contacts, memory). */
     fun routes(question: String, attached: Boolean, helperMode: Boolean, untrusted: Boolean): Boolean =
         !attached && !helperMode && !untrusted && WikiRoute.goes(question)
+
+    /**
+     * fix-wiki-followups-143: a follow-up on the copy's last answer (WikiFollow.ask) goes to the copy: a lookup when its words
+     * in full are no command, nothing of yours and nothing fresh ("next"); an age or a span when [question] is none of yours
+     * or a command ("now" and "still" are its point, M2's call: the article's dates answer them, with the copy's month).
+     * SOMEONE and RECALLS still read your own words.
+     */
+    fun follows(follow: WikiFollow.Ask, question: String, attached: Boolean, helperMode: Boolean, untrusted: Boolean): Boolean {
+        if (attached || helperMode || untrusted) return false
+        val bad = setOf(WikiRoute.Verdict.PERSONAL, WikiRoute.Verdict.COMMAND)
+        return when (follow) {
+            // fix-review-143-rc2 (1): only a question an article can answer: the copy's kind, or a question word's ("Quand a-t-elle …", « Il est mort où ? »).
+            is WikiFollow.Ask.Look -> WikiRoute.check(follow.question).let { v ->
+                v == WikiRoute.Verdict.FACT || v == WikiRoute.Verdict.OTHER && ASKS.containsMatchIn(follow.question.trim().lowercase()) }
+            is WikiFollow.Ask.Age, is WikiFollow.Ask.Span -> WikiRoute.check(question) !in bad
+            is WikiFollow.Ask.Which -> true
+        }
+    }
+
+    private val ASKS = Regex("(?<![\\p{L}])(?:who|what|when|where|which|why|how|qui|quoi|quand|où|quel(?:le)?s?|comment|combien|pourquoi)(?![\\p{L}])") // l10n: not text (a pattern)
 
     /** H1 (review-wikipedia-p4): what on this phone a question may be about, read only for the copy's question. */
     interface Own {
@@ -74,16 +94,23 @@ object WikiTurn {
         /** The model stopped or failed on the copy's one-shot: so does the reply. */
         object Stopped : Result()
         data class Answered(val reply: Reply) : Result()
+        /** fix-wiki-followups-143: an age or a span counted from the article's dates (WikiFollow.dated), its month line after it. */
+        data class Dated(val text: String) : Result()
     }
 
     /** The whole turn: [copies] opened only once the question is the copy's ([open]); the copy's one-shot goes to [model]. */
     suspend fun run(question: String, copies: Int, open: (lang: String) -> List<WikiCopy>, now: ZonedDateTime, recent: List<PromptTurn>,
         spoken: Boolean, budget: Int = WebPrompt.INPUT_TOKENS, attached: Boolean = false, helperMode: Boolean = false,
-        untrusted: Boolean = false, own: Own = Own.NONE,
+        untrusted: Boolean = false, own: Own = Own.NONE, follow: WikiFollow.Ask? = null,
         // M4 (review-wikipedia-p4): the copy's open and search, under the panel's deadline (WikiGuard.within).
-        find: suspend (() -> WikiAnswer.Found?) -> WikiAnswer.Found? = { it() }, model: suspend (WebOneShot) -> String?): Result {
-        if (!asks(question, copies, attached, helperMode, untrusted, own)) return Result.NotAsked
-        val found = find { WikiAnswer.answer(question, open(WikiRoute.lang(question)), now, recent, spoken, budget) } ?: return Result.NotAsked
+        find: suspend (() -> WikiAnswer.Found?) -> WikiAnswer.Found? = { it() },
+        // fix-wiki-review-143 (9): an age's or a span's article read under the same deadline; past it, Robot can't tell.
+        dated: suspend (() -> String?) -> String? = { it() }, model: suspend (WebOneShot) -> String?): Result {
+        if (!asks(question, copies, attached, helperMode, untrusted, own, follow)) return Result.NotAsked
+        if (follow is WikiFollow.Ask.Age || follow is WikiFollow.Ask.Span)
+            return (dated { WikiFollow.dated(follow, open(WikiRoute.lang(question)), now.toLocalDate()) } ?: WikiFollow.cantTell(follow))?.let { Result.Dated(it) } ?: Result.NotAsked
+        val look = follow as? WikiFollow.Ask.Look
+        val found = find { WikiAnswer.answer(look?.question ?: question, open(WikiRoute.lang(question)), now, recent, spoken, budget, look?.subject) } ?: return Result.NotAsked
         return model(found.shot)?.let { Result.Answered(reply(found, it)) } ?: Result.Stopped
     }
 }

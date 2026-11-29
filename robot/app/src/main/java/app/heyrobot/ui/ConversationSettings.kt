@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -36,7 +34,7 @@ import app.heyrobot.core.RobotSettings
 import app.heyrobot.core.VoiceBundle
 import app.heyrobot.core.VoiceLogText
 import app.heyrobot.core.VoiceModelLogic
-import app.heyrobot.core.i18n.Lang
+import app.heyrobot.sys.Clips
 import app.heyrobot.sys.MtLink
 import app.heyrobot.sys.MtModelStore
 import app.heyrobot.sys.MtSpeedRun
@@ -234,7 +232,7 @@ fun ConversationSettingsScreen(s: RobotSettings, snap: Snapshot, update: (RobotS
                             if (r.error == null) {
                                 TextButton(onClick = {
                                     val text = r.plain(MtSpeedRun.testSet(ctx), "Robot ${BuildConfig.VERSION_NAME} translation speed test, ${VoiceLogText.clock(r.at)}") // l10n: not text (the copied report, a diagnostic: English)
-                                    ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("Robot translation speed test", text)) // l10n: not text (the copied report's label, a diagnostic)
+                                    Clips.copy(ctx, "Robot translation speed test", text) // l10n: not text (the copied report's label, a diagnostic)
                                     a.say(copied)
                                 }) { Text(stringResource(R.string.conv_test_copy)) }
                             }

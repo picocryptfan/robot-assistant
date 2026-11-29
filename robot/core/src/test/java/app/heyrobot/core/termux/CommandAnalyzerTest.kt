@@ -33,6 +33,11 @@ class CommandAnalyzerTest {
         for (s in commands) assertTrue("$s should warn $w, got ${warns(s)}", w in warns(s))
     }
 
+    @Test fun braceListsWarn() {
+        has(CommandWarning.BRACE_WORDS, "find ~ -type f {-delete,-print}", "ls ~/{a,b}", "echo x{1..3}", "cp notes{,.bak}")
+        hasNot(CommandWarning.BRACE_WORDS, "ls ~", "find ~ -name '*.txt'", "echo '{a,b}'", "find . -exec cat {} \\;", "echo \${HOME}", "ps -o pid,comm")
+    }
+
     private fun hasNot(w: CommandWarning, vararg commands: String) {
         for (s in commands) assertFalse("$s shouldn't warn $w, got ${warns(s)}", w in warns(s))
     }
@@ -226,15 +231,12 @@ class CommandAnalyzerTest {
     }
 
     @Test fun hostileInputStaysFast() {
-        val inputs = listOf(
-            "rm " + "a".repeat(100_000), "\$(" .repeat(20_000), "echo " + "'a' ".repeat(20_000), "x|".repeat(20_000) + "sh",
-            "curl x | " + "sh -c ".repeat(5_000), "bash -c '".repeat(2_000), "password=" + "a".repeat(100_000), "sk-ant-" + "-".repeat(100_000),
-            "eyJ" + "a".repeat(50_000) + ".", "https://" + "a".repeat(50_000) + ":" + "b".repeat(50_000), "-----BEGIN PRIVATE KEY-----".repeat(5_000),
-            "a=".repeat(30_000), "р".repeat(50_000) + "a", ":(){ :|:& };:".repeat(3_000), "find . " + "-exec rm {} \\; ".repeat(5_000),
+        fun inputs(d: Int) = listOf(
+            "rm " + "a".repeat(100_000 / d), "\$(" .repeat(20_000 / d), "echo " + "'a' ".repeat(20_000 / d), "x|".repeat(20_000 / d) + "sh",
+            "curl x | " + "sh -c ".repeat(5_000 / d), "bash -c '".repeat(2_000 / d), "password=" + "a".repeat(100_000 / d), "sk-ant-" + "-".repeat(100_000 / d),
+            "eyJ" + "a".repeat(50_000 / d) + ".", "https://" + "a".repeat(50_000 / d) + ":" + "b".repeat(50_000 / d), "-----BEGIN PRIVATE KEY-----".repeat(5_000 / d),
+            "a=".repeat(30_000 / d), "р".repeat(50_000 / d) + "a", ":(){ :|:& };:".repeat(3_000 / d), "find . " + "-exec rm {} \\; ".repeat(5_000 / d),
         )
-        val start = System.nanoTime()
-        for (s in inputs) a(s)
-        val ms = (System.nanoTime() - start) / 1_000_000
-        assertTrue("took $ms ms", ms < 10_000)
+        LinearTime.assertHolds(::inputs) { a(it) }
     }
 }

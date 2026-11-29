@@ -26,15 +26,23 @@ object OccurrenceEdit {
         EXCLUDE,
         /** fix-calendar-repeat-f: the occurrence left out of the series (EXDATE) and added as an event of its own. */
         EXCLUDE_AND_ADD,
+        /**
+         * fix-calendar-lows-c (review-fix-calendar-lows A): nothing written. An exception on a series with no _SYNC_ID (one an
+         * older build recorded as Robot's): rewriting it may make the provider rebuild that row alone and drop the series'
+         * other days, so the change is refused (SERIES_CHANGED_IN_APP) and made in your calendar app.
+         */
+        REFUSE,
     }
 
     /**
      * [instance]: the occurrence's original begin (Instances.BEGIN), or null when the change isn't made from one.
      * fix-calendar-repeat-f: [synced], the series has a _SYNC_ID. Without one (a local calendar, or not yet synced) the
      * provider keeps only the exception's own instance in its expanded window and drops the series' other occurrences
-     * (Pixel 8, Android's calendar provider, 14 Nov 2026), so the occurrence is excluded instead (EXDATE).
+     * (Pixel 8, Android's calendar provider, 14 Nov 2026), so the occurrence is excluded instead (EXDATE). For an exception,
+     * [synced] is its series' _SYNC_ID; without one the exception isn't touched ([Write.REFUSE], fix-calendar-lows-c).
      */
     fun save(shape: Shape, instance: Long?, synced: Boolean): Write = when {
+        shape == Shape.EXCEPTION && !synced -> Write.REFUSE
         shape != Shape.SERIES || instance == null -> Write.UPDATE
         synced -> Write.NEW_EXCEPTION
         else -> Write.EXCLUDE_AND_ADD
@@ -62,7 +70,7 @@ object OccurrenceEdit {
 
     fun delete(shape: Shape, instance: Long?, synced: Boolean): Write = when (shape) {
         Shape.SERIES -> if (instance == null) Write.DELETE else if (synced) Write.NEW_CANCEL else Write.EXCLUDE
-        Shape.EXCEPTION -> Write.CANCEL
+        Shape.EXCEPTION -> if (synced) Write.CANCEL else Write.REFUSE
         Shape.SINGLE -> Write.DELETE
     }
 }

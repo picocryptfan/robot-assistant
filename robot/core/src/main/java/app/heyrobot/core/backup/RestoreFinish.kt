@@ -38,7 +38,7 @@ object RestoreFinish {
     fun handsfree(hf: HandsFreeStore, staging: File) {
         staged(staging, HandsFreeStore.DEVICES) { (DeviceMemory.decode(it) as? DeviceFile.Ok)?.memory }?.let { m -> hf.editDevices { m }.written("devices") }
         staged(staging, HandsFreeStore.HEADSET) { HeadsetFile.decode(it) }?.let { h -> hf.editHeadset { h }.written("headset") }
-        staged(staging, HandsFreeStore.CAR) { CarFile.decode(it) }?.let { c -> hf.editCar { c }.written("car") }
+        staged(staging, HandsFreeStore.CAR) { CarFile.decode(it) }?.let { c -> hf.editCar { now -> c.copy(directionsSeen = now.directionsSeen, directionsRead = now.directionsRead) }.written("car") }
         staged(staging, HandsFreeStore.PLACES) { Places.decode(it) }?.let { p -> hf.editPlaces { p }.written("places") }
     }
 

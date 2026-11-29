@@ -1,13 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui
 
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.PersistableBundle
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,6 +27,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import app.heyrobot.sys.Clips
 import app.heyrobot.ui.common.AlertDialog
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -99,6 +96,7 @@ import app.heyrobot.sys.IntakeStep
 import app.heyrobot.sys.Transcripts
 import app.heyrobot.ui.common.DropdownMenu
 import app.heyrobot.ui.common.RIcons
+import app.heyrobot.ui.common.activity
 import app.heyrobot.ui.theme.LocalLangs
 import app.heyrobot.ui.theme.str
 import java.time.ZoneId
@@ -262,11 +260,7 @@ private fun resumed(): Boolean {
  */
 @Composable
 private fun NoRecentsPicture() {
-    val activity = LocalContext.current.let { c ->
-        var x: android.content.Context? = c
-        while (x is android.content.ContextWrapper && x !is android.app.Activity) x = x.baseContext
-        x as? android.app.Activity
-    }
+    val activity = LocalContext.current.activity()
     DisposableEffect(activity) {
         if (activity != null && noRecents++ == 0) activity.setRecentsScreenshotEnabled(false)
         onDispose { if (activity != null && --noRecents == 0) activity.setRecentsScreenshotEnabled(true) }
@@ -414,10 +408,8 @@ fun TranscriptScreen(id: String, focusLine: Int?, snackbar: SnackbarHostState, o
                             })
                             DropdownMenuItem(text = { Text(stringResource(R.string.conv_copy)) }, onClick = {
                                 menu = false
-                                val clip = ClipData.newPlainText(TranscriptTitles.shown(m, zone, langs), export(ExportKind.TEXT, m, tr))
                                 // Other people's words: kept out of the clipboard's preview.
-                                clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-                                ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
+                                Clips.copy(ctx, TranscriptTitles.shown(m, zone, langs), export(ExportKind.TEXT, m, tr), sensitive = true)
                                 Transcripts.log(ctx, VoiceEvent.CONV_EXPORT, ExportKind.COPY.id)
                             })
                             DropdownMenuItem(text = { Text(stringResource(if (live) R.string.conv_stop_and_delete else R.string.conv_delete)) },

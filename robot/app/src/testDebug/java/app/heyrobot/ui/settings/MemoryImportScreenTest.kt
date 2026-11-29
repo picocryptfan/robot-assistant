@@ -48,7 +48,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -180,7 +180,7 @@ class MemoryImportScreenTest {
         // Android's picker, for JSON and any file (some apps save .json as text/plain or octet-stream).
         assertEquals(listOf(listOf("application/json", "*/*")), launched)
         assertTrue(secure())
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNode(hasText("In this file") and hasText("6")).assertExists()
         rule.onNode(hasText("Already in Memory, skipped") and hasText("1")).assertExists()
         rule.onNode(hasText("Hold a password, a PIN, a code or a card number, skipped") and hasText("1")).assertExists()
@@ -399,7 +399,7 @@ class MemoryImportScreenTest {
         store.file = export(zeroNine)
         open()
         preview()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("memory_import_font200")
     }
 

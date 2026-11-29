@@ -3,6 +3,7 @@ package app.heyrobot.core.link
 
 import org.json.JSONObject
 import java.time.LocalTime
+import java.util.Locale
 
 // Pure. 1.5, Robot to Robot (robot-to-robot-plan.md §6.1, D12, Q2, Q3; job L2): Settings › Robot to Robot's values in
 // files/robot/link_settings.json, beside files_settings.json. The main app writes it (sys/LinkSettingsStore.kt); :link and
@@ -13,7 +14,7 @@ import java.time.LocalTime
 //   {"v":1,"on":false,"name":"","reach":"PUSH","whileLocked":true,"from":"09:00","to":"21:00","brief":true}
 //
 // L7 adds "busyFrom" (§4.1, "only the calendars you choose"): the calendars free/busy answers read, as their ids; absent,
-// every visible calendar (what read_calendar reads). An older Robot keeps it as an unknown key.
+// the visible calendars you own (polish-r2r-4 P-4.2, core BusyCalendars; before 2.0, every visible one). An older Robot keeps it as an unknown key.
 //
 // L-bridges adds "bridges" (Settings › Robot to Robot › Tor bridges: OFF, AUTO, SNOWFLAKE, OBFS4 or OWN; absent, OFF) and
 // "ownBridges" (the bridge lines you entered, each as core BridgeLine writes it; absent, none). OWN needs at least one.
@@ -120,7 +121,7 @@ object LinkSettingsCodec {
         val d = LinkSettings()
         fun flag(k: String, default: Boolean): Boolean? = if (!o.has(k)) default else o.opt(k) as? Boolean
         fun clock(k: String, default: LocalTime): LocalTime? =
-            if (!o.has(k)) default else (o.opt(k) as? String)?.takeIf { TIME.matches(it) }?.let { LocalTime.parse(it) }
+            if (!o.has(k)) default else (o.opt(k) as? String)?.let(::ascii)?.takeIf { TIME.matches(it) }?.let { LocalTime.parse(it) }
         val name = if (!o.has("name")) d.name else (o.opt("name") as? String)?.takeIf { it.isEmpty() || LinkText.ok(it, PairHello.MAX_NAME) }
         val reach = if (!o.has("reach")) d.reach else (o.opt("reach") as? String)?.let { n -> LinkReach.entries.firstOrNull { it.name == n } }
         val from = clock("from", d.hours.start) ?: return LinkSettingsFile.Damaged // l10n: not text (a JSON key)
@@ -171,5 +172,9 @@ object LinkSettingsCodec {
         else -> save(raw, change(now.settings))
     }
 
-    private fun time(t: LocalTime): String = "%02d:%02d".format(t.hour, t.minute) // l10n: not text (a time in the file)
+    // m23-3: Locale.ROOT, so a phone whose language has its own digits writes 0-9 and reads its file back.
+    private fun time(t: LocalTime): String = String.format(Locale.ROOT, "%02d:%02d", t.hour, t.minute) // l10n: not text (a time in the file)
+
+    /** [s] with any other script's digits as 0-9: a file written before m23-3 in a language with its own digits reads back. */
+    private fun ascii(s: String): String = buildString { for (ch in s) append(if (ch !in '0'..'9' && Character.isDigit(ch)) '0' + Character.digit(ch, 10) else ch) }
 }

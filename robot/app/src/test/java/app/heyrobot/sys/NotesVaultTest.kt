@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
+import app.heyrobot.Repo
 import app.heyrobot.core.Note
 import app.heyrobot.core.NoteCodec
 import app.heyrobot.core.NoteDelete
@@ -276,7 +277,7 @@ class NotesVaultTest {
 
     @Test fun nothingOutsideTheStoreOpensTheNotesFolder() {
         val allowed = setOf("NotesVault.kt")
-        val bad = File("src/main/java").walkTopDown().filter { it.isFile && it.name.endsWith(".kt") && it.name !in allowed }
+        val bad = File(Repo.root, "app/src/main/java").walkTopDown().filter { it.isFile && it.name.endsWith(".kt") && it.name !in allowed }
             .filter { f -> f.readText().let { it.contains("NotesFiles.dir") || it.contains("NoteStore(") || Regex("""File\([^)]*"notes"\)""").containsMatchIn(it) } }
             .map { it.name }.toList()
         assertEquals(emptyList<String>(), bad)

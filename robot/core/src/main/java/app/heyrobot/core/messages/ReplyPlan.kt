@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.messages
 
+import app.heyrobot.core.Fold
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.i18n.Langs
 import app.heyrobot.core.i18n.MessageStrings
 import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.i18n.UiLabel
 import app.heyrobot.core.i18n.UiStrings
-import java.text.Normalizer
 import java.util.Locale
 
 // Pure. How a reply to a message goes out, decided by code. The recipient is the notification's own
@@ -75,6 +75,8 @@ sealed class ReplyPlan {
 }
 
 object ReplyPlanner {
+    private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
+
     const val MAX_CHARS = 2_000
     const val STOP_WINDOW_MS = 3_000L
 
@@ -122,6 +124,12 @@ object ReplyPlanner {
         if (p.confirm != Confirm.STOP_WINDOW) p else p.copy(confirm = if (s.voiceYesSends) Confirm.VOICE_OR_TAP else Confirm.TAP)
 
     /**
+     * A spoken yes to a card that names its conversation for sure always counts; to one matched by a name alone (fix-sec-14-f),
+     * only once the card's spoken line ([saidWho]) said who it goes to (their number or address, or "not in People").
+     */
+    fun voiceYesKnowsWho(sure: Boolean, saidWho: Boolean): Boolean = sure || saidWho
+
+    /**
      * "Reply to Mom": the conversations whose title or sender is called [name] (the caller adds People aliases by key).
      * Several make a pick card; none, "No message from Mom right now", and the usual texting route.
      */
@@ -163,8 +171,8 @@ object ReplyPlanner {
         ReplyNote.OPENS_APP -> null
     }
 
-    private fun fold(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
-        .lowercase(Locale.ROOT).replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    private fun fold(s: String): String = Fold.marks(s)
+        .lowercase(Locale.ROOT).replace(NOT_WORD, " ").trim()
 }
 
 /** The notification read again just before sending. */
@@ -185,6 +193,17 @@ object ReplyGuard {
      * a message"): as with a reply, never one the app wants only from an unlocked phone while the phone is [locked].
      */
     fun markable(ref: ActionRef, locked: Boolean): Boolean = !(locked && ref.authRequired)
+
+    /**
+     * The mark-as-read action to fire for the [held] conversation, from [fresh] (its notification read again,
+     * getActiveNotifications([key])): null when it is gone, now carries another conversation (its app re-posted the key,
+     * as [recheck] stops a reply) or has no such action. The caller then asks [markable].
+     */
+    fun markTarget(held: MessageThread, fresh: MessageThread?): ActionRef? {
+        if (fresh == null) return null
+        if (fresh.app != held.app || fresh.conversationId != held.conversationId || fresh.isGroup != held.isGroup) return null
+        return fresh.markRead
+    }
 
     /** [fresh]: the same notification read again (getActiveNotifications([key])), null when it is gone. */
     fun recheck(p: ReplyPlan.Send, fresh: MessageThread?): Recheck {

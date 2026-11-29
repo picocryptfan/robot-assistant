@@ -8,6 +8,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.PowerManager
 import android.view.View
 import android.widget.RemoteViews
@@ -339,12 +340,12 @@ object ListsWidgets {
 
     /** The list [id]'s page in the app (AppPages.LISTS): an id only. Immutable. */
     private fun openList(ctx: Context, widget: Int, id: ListsId): PendingIntent = PendingIntent.getActivity(ctx, widget,
-        Intent(ctx, MainActivity::class.java).putExtra(AppPages.EXTRA, AppPages.listRoute(id.hex)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setIdentifier(identity(widget)),
+        Intent(ctx, MainActivity::class.java).putExtra(AppPages.EXTRA, AppPages.listRoute(id.hex)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).identified(widget),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     /** The window that picks [widget]'s list. Immutable. */
     private fun pick(ctx: Context, widget: Int): PendingIntent = PendingIntent.getActivity(ctx, widget,
-        Intent(ctx, ListsWidgetSetup::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).setIdentifier(identity(widget)),
+        Intent(ctx, ListsWidgetSetup::class.java).putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widget).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).identified(widget),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
 
     /**
@@ -354,6 +355,9 @@ object ListsWidgets {
      * where FLAG_UPDATE_CURRENT would set the page for both.
      */
     private fun identity(widget: Int): String = "lists-widget:$widget" // l10n: not text (a PendingIntent's identity)
+
+    /** setIdentifier is API 29 and minSdk is 28: on API 28 it would crash, so there the request code alone keeps each widget's intents apart (1.4.3). */
+    private fun Intent.identified(widget: Int): Intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) setIdentifier(identity(widget)) else this
 
     /**
      * The tick boxes' template: explicit to ListsTickReceiver, its action set, the widget's id in it. Mutable only because

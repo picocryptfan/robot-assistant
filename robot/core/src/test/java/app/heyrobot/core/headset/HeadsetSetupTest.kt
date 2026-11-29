@@ -84,7 +84,7 @@ class HeadsetSetupTest {
         val events = listOf(app.heyrobot.core.CalendarEvent(at(8), at(8) + 1_800_000, false, "Gym", null),
             app.heyrobot.core.CalendarEvent(at(15), at(16), false, "Dentist", null), app.heyrobot.core.CalendarEvent(at(0), at(23), true, "Holiday", null))
         assertEquals("Next: Dentist at 3:00 PM.", app.heyrobot.core.car.WhatsNext.line(events, now, app.heyrobot.core.i18n.Lang.EN))
-        assertEquals("Prochain: Dentist à 15 heures.", app.heyrobot.core.car.WhatsNext.line(events, now, app.heyrobot.core.i18n.Lang.FR))
+        assertEquals("Prochain\u00A0: Dentist à 15 h.", app.heyrobot.core.car.WhatsNext.line(events, now, app.heyrobot.core.i18n.Lang.FR))
         assertEquals("Nothing else on your calendar today.", app.heyrobot.core.car.WhatsNext.line(events.take(1), now, app.heyrobot.core.i18n.Lang.EN))
         assertEquals("Now: Dentist.", app.heyrobot.core.car.WhatsNext.line(events, now.withHour(15).withMinute(30), app.heyrobot.core.i18n.Lang.EN))
     }

@@ -2,6 +2,7 @@
 package app.heyrobot.core.messages
 
 import app.heyrobot.core.ScreenText
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.TokenEstimate
 import app.heyrobot.core.ToolCalls
 import app.heyrobot.core.i18n.Arg
@@ -183,6 +184,9 @@ class SummaryRequest(val system: String, val user: String, val conversations: In
 }
 
 object MessageSummaries {
+    private val LINE_BREAK = Regex("\\s*\\n\\s*")
+    private val BRACKETS = Regex("[\\[\\]]")
+
     const val PER_THREAD = 25
     const val MESSAGE_CHARS = 600
     /** Estimated tokens per request (the 0.5.0 summary budget); more conversations make several, then a merge. */
@@ -270,7 +274,7 @@ object MessageSummaries {
     }
 
     /** Message text as data on one line: control tokens out, line breaks shown as " / ". */
-    private fun oneLine(s: String): String = ScreenText.sanitize(s).replace(Regex("\\s*\\n\\s*"), " / ").replace(Regex("\\s+"), " ").trim()
+    private fun oneLine(s: String): String = ScreenText.sanitize(s).replace(LINE_BREAK, " / ").replace(Spaces.RUN, " ").trim()
 
-    private fun name(s: String): String = oneLine(s).replace(Regex("[\\[\\]]"), "").take(NotificationParsing.MAX_NAME)
+    private fun name(s: String): String = oneLine(s).replace(BRACKETS, "").take(NotificationParsing.MAX_NAME)
 }

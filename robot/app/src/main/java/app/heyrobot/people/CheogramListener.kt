@@ -43,6 +43,8 @@ class CheogramListener : NotificationListenerService() {
         MessageTap.connected(this)
         MissedTap.connected(this)
         HoldTap.connected(this)
+        DirectionsTap.connected(this)
+        DirectionsPanelTap.connected(this)
         // Turning a switch on asks for this binding before the settings are written: look a little later.
         worker.schedule({ unbindIfIdle() }, OFF_CHECK_S, TimeUnit.SECONDS)
     }
@@ -50,17 +52,25 @@ class CheogramListener : NotificationListenerService() {
     override fun onListenerDisconnected() {
         MessageTap.disconnected(this)
         HoldTap.disconnected(this)
+        DirectionsPanelTap.disconnected(this)
+        DirectionsTap.disconnected()
         if (!app.heyrobot.sys.NotificationAccess.granted(applicationContext)) { MissedTap.drop(); HoldTap.drop(applicationContext) }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val n = sbn ?: return
+        // car-directions-1, the gate: an ongoing notification reaches none of the readers below (as when Android kept them
+        // all from Robot); DirectionsTap reads only your maps app's navigation one, while the car screen shows Directions.
+        if (n.isOngoing) return DirectionsTap.posted(applicationContext, n)
+        DirectionsTap.gone(n.key)
         // 1.3: a held app's notification is snoozed until the hold's end (HoldTap) and nothing else reads it.
         if (HoldTap.posted(this, n, try { currentRanking } catch (_: Throwable) { null })) return
         // 0.7: an app turned on in Settings › Messages, into RAM; every other package is dropped there at once.
         MessageTap.posted(applicationContext, n)
         // 1.3: an app picked for "What did I miss?", its title and kind into RAM (MissedTap).
         MissedTap.posted(applicationContext, n, try { currentRanking } catch (_: Throwable) { null })
+        // 1.4: car mode's Directions panel, your maps app's navigation notification only (DirectionsPanelTap; ongoing ones reach it through DirectionsTap).
+        DirectionsPanelTap.posted(applicationContext, n)
         if (!learnsFrom(n)) return
         worker.execute {
             if (!on()) return@execute unbindIfIdle()
@@ -73,12 +83,17 @@ class CheogramListener : NotificationListenerService() {
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
-        sbn?.let(MessageTap::removed)
-        sbn?.let(MissedTap::removed)
+        val n = sbn ?: return
+        DirectionsTap.removed(n)
+        if (n.isOngoing) return
+        MessageTap.removed(n)
+        MissedTap.removed(n)
     }
 
     override fun onDestroy() {
         MessageTap.disconnected(this)
+        DirectionsPanelTap.disconnected(this)
+        DirectionsTap.disconnected()
         worker.shutdown()
         super.onDestroy()
     }
@@ -88,9 +103,9 @@ class CheogramListener : NotificationListenerService() {
     /** [unbindIfIdle] off the main thread (it reads the settings file). */
     fun checkIdle() = try { worker.execute { unbindIfIdle() } } catch (_: Throwable) {}
 
-    /** Neither name learning nor reading messages is on: Android may unbind the listener (a switch turned on binds it again). */
+    /** Neither name learning, reading messages, What did I miss, a hold nor car mode's Directions is on: Android may unbind the listener (a switch turned on binds it again). */
     private fun unbindIfIdle() {
-        if (on() || MessageTap.on(applicationContext) || MissedTap.on(applicationContext) || HoldTap.on(applicationContext)) return
+        if (on() || MessageTap.on(applicationContext) || MissedTap.on(applicationContext) || HoldTap.on(applicationContext) || DirectionsPanelTap.carOn || DirectionsTap.on(applicationContext)) return
         try { requestUnbind() } catch (_: Throwable) {}
     }
 

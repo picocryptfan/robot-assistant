@@ -24,6 +24,7 @@ import app.heyrobot.core.link.requests.LsOffer
 import app.heyrobot.core.link.requests.QAsk
 import app.heyrobot.core.link.requests.QReply
 import app.heyrobot.core.link.requests.RemOffer
+import app.heyrobot.core.link.requests.RequestType
 import app.heyrobot.core.link.requests.SpRequest
 import app.heyrobot.core.web.Invisible
 import java.time.Instant
@@ -76,7 +77,14 @@ object LinkCardText {
         is FileAsk -> LinkStrings.askFileRequest("name" to name)
         is CardOffer -> LinkStrings.askContact("name" to name)
         is EtaTell -> LinkStrings.askEta(b.minutes, "name" to name)
-        is RemOffer -> Instant.ofEpochSecond(b.whenAt).atZone(zone).let { t -> LinkStrings.askReminder("name" to name, "day" to t.toLocalDate(), "time" to t.toLocalTime()) }
+        // A reminder for a day shows that day, from its date: its whenAt is your midnight, the day before west of you (rem-5-b).
+        is RemOffer -> b.day?.let { LinkStrings.askReminderDay("name" to name, "day" to it) } ?: Instant.ofEpochSecond(b.whenAt).atZone(zone).let { t ->
+            when (dayOnly(b, r.at, zone)) {
+                true -> LinkStrings.askReminderToday("name" to name)
+                false -> LinkStrings.askReminderDay("name" to name, "day" to t.toLocalDate())
+                null -> LinkStrings.askReminder("name" to name, "day" to t.toLocalDate(), "time" to t.toLocalTime())
+            }
+        }
         is QAsk -> LinkStrings.askQuestion("name" to name)
         is FoldJoin -> LinkStrings.askFolder("name" to name)
         is LsOffer -> LinkStrings.askList("name" to name)
@@ -126,6 +134,10 @@ object LinkCardText {
         else -> null
     }
 
+    /** What became of [e], as Requests says it: a timed reminder your Yes put in the brief (no event, polish-r2r-1-e) says it has no alert. */
+    fun state(e: DeskEntry, name: Phrase): Phrase =
+        if (e.state == DeskState.ANSWERED && e.type == RequestType.REM_AT.code && e.undo?.startsWith(DeskEntry.EVENT_UNDO) != true) LinkStrings.answeredNoAlert() else state(e.state, name)
+
     /** What became of an entry of yours, as Requests says it. */
     fun state(s: DeskState, name: Phrase): Phrase = when (s) {
         DeskState.HANDLED -> LinkStrings.handledOne()
@@ -135,6 +147,7 @@ object LinkCardText {
         DeskState.EXPIRED -> LinkStrings.expired()
         DeskState.UNDONE -> LinkStrings.undone()
         DeskState.SENT -> LinkStrings.sent()
+        DeskState.WAITING_TO_SEND -> LinkStrings.waitingToSend()
         DeskState.DELIVERED -> LinkStrings.delivered()
         DeskState.WAITING_FOR_THEM -> LinkStrings.waitingFor("name" to name)
         DeskState.ANSWERED_BY_THEM -> LinkStrings.answeredByThem()
@@ -154,6 +167,25 @@ object LinkCardText {
         XferState.ARRIVED -> LinkStrings.xferWaiting()
         XferState.FILED -> LinkStrings.xferFiled()
         XferState.DECLINED, XferState.EXPIRED, XferState.FAILED -> if (v.out) LinkStrings.xferNotSent() else LinkStrings.xferNotReceived()
+    }
+
+    /**
+     * The Yes button for [r]: a reminder with a time said (rem.at) says it adds it with an alert then, in [zone], while that time
+     * is after [now] (Unix seconds) and [alert] says the calendar can take it (polish-r2r-1-e); else [yes].
+     */
+    fun yes(y: DeskYes?, r: LinkRequest, zone: ZoneId, now: Long = Long.MIN_VALUE, alert: () -> Boolean = { true }): Phrase? =
+        (r.body as? RemOffer)?.takeIf { y == DeskYes.ADD_REMINDER && it.at && it.whenAt > now && alert() }
+        ?.let { LinkStrings.addReminderAt("time" to Instant.ofEpochSecond(it.whenAt).atZone(zone).toLocalTime()) } ?: yes(y)
+
+    /**
+     * polish-r2r-4-e: the line under a plan Robot can't add (its yes is Accept): [access] off asks for calendar access (the
+     * screen offers Allow), else [target] false says there's no calendar Robot may write to. Null for anything else.
+     */
+    fun calendarLine(yes: DeskYes?, request: app.heyrobot.core.link.requests.LinkRequest, access: Boolean, target: () -> Boolean): Phrase? = when {
+        yes != DeskYes.ACCEPT || request.body !is app.heyrobot.core.link.requests.EvPropose -> null
+        !access -> LinkStrings.planNeedsAccess()
+        !target() -> LinkStrings.planNoCalendar()
+        else -> null
     }
 
     fun yes(y: DeskYes?): Phrase? = when (y) {
@@ -193,7 +225,8 @@ object LinkCardText {
     /** L10: what Robot did on its own with [r] from [name], said in the panel (an ETA, a reminder into your brief); null otherwise. */
     fun handled(r: LinkRequest, name: Phrase, zone: ZoneId): Phrase? = when (val b = r.body) {
         is EtaTell -> LinkStrings.askEta(b.minutes, "name" to name)
-        is RemOffer -> LinkStrings.handledReminder("name" to name, "day" to Instant.ofEpochSecond(b.whenAt).atZone(zone).toLocalDate())
+        is RemOffer -> if (b.day == null && dayOnly(b, r.at, zone) == true) LinkStrings.handledReminderToday("name" to name)
+            else LinkStrings.handledReminder("name" to name, "day" to (b.day ?: Instant.ofEpochSecond(b.whenAt).atZone(zone).toLocalDate()))
         else -> null
     }
 
@@ -202,12 +235,38 @@ object LinkCardText {
         if (e.place == null) LinkStrings.toEta(e.minutes, "name" to name) else LinkStrings.toEtaPlace(e.minutes, "name" to name, "place" to e.place)
 
     /** L10: ask_robot's card for a reminder: its words and when. */
-    fun toReminder(r: RemOffer, name: Phrase, zone: ZoneId): Phrase = Instant.ofEpochSecond(r.whenAt).atZone(zone).let { t ->
-        LinkStrings.toReminder("name" to name, "day" to t.toLocalDate(), "time" to t.toLocalTime(), "text" to r.text)
+    fun toReminder(r: RemOffer, name: Phrase, zone: ZoneId): Phrase = r.day?.let { LinkStrings.toReminderDay("name" to name, "day" to it, "text" to r.text) } ?: Instant.ofEpochSecond(r.whenAt).atZone(zone).let { t ->
+        when {
+            r.at -> LinkStrings.toReminderAt("name" to name, "day" to t.toLocalDate(), "time" to t.toLocalTime(), "text" to r.text)
+            r.forToday -> LinkStrings.toReminderToday("name" to name, "text" to r.text)
+            else -> LinkStrings.toReminder("name" to name, "day" to t.toLocalDate(), "time" to t.toLocalTime(), "text" to r.text)
+        }
+    }
+
+    /**
+     * polish-r2r-1: a reminder with no time said, for its day only: true when that day is the day it was sent ([sent], in
+     * [zone]: "today"), false for another day, null when a time was said. A body with no time said carries the minute it
+     * was sent (LinkAsk.reminder), so any Robot's whenAt at or before [sent] is one; a time said is always later.
+     */
+    private fun dayOnly(b: RemOffer, sent: Long, zone: ZoneId): Boolean? {
+        if (b.at || !b.forToday && b.whenAt > sent) return null
+        return Instant.ofEpochSecond(b.whenAt).atZone(zone).toLocalDate() == Instant.ofEpochSecond(sent).atZone(zone).toLocalDate()
     }
 
     /** L10: ask_robot's card for a question. */
     fun toQuestion(q: QAsk, name: Phrase): Phrase = LinkStrings.toQuestion("name" to name, "q" to q.question)
+
+    /** files-1.5-link.md job 2: the file [file] as it goes ([stripped]: without its location) and every field that goes with it. */
+    fun toFileSend(name: Phrase, file: String, stripped: Boolean, fields: app.heyrobot.core.link.requests.OfferFields?): Phrase {
+        val values = fields?.let { f ->
+            listOfNotNull(f.merchant, f.title, f.date, f.total?.let { t -> "%d.%02d %s".format(java.util.Locale.ROOT, t / 100, t % 100, f.currency.orEmpty()).trim() }, f.due) // l10n: not text (an amount's digits)
+        }.orEmpty()
+        return LinkStrings.toFileSend("name" to name, "file" to file, "copy" to (if (stripped) LinkStrings.fileSendStripped() else LinkStrings.fileSendAsIs()),
+            "fields" to (if (values.isEmpty()) LinkStrings.fileSendNoFields() else LinkStrings.fileSendFields("fields" to values.joinToString(", ")))) // l10n: not text (a list's separator)
+    }
+
+    /** files-1.5-link.md job 3: ask_robot's card for a file asked for: your words, and that a file comes back as an offer. */
+    fun toFileAsk(f: app.heyrobot.core.link.requests.FileAsk, name: Phrase): Phrase = LinkStrings.toFileAsk("name" to name, "what" to f.what)
 
     /** L10: ask_robot's card for a contact card: whose, and every number and address that goes. */
     fun toContact(c: ContactCard, name: Phrase): Phrase =

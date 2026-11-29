@@ -54,6 +54,7 @@ import app.heyrobot.core.lock.RecordLine
 import app.heyrobot.lock.LockAccess
 import app.heyrobot.lock.LockSignals
 import app.heyrobot.lock.LockStore
+import app.heyrobot.sys.AppLabels
 import app.heyrobot.sys.NotificationAccess
 import app.heyrobot.sys.PeopleFiles
 import app.heyrobot.ui.AppActions
@@ -449,9 +450,7 @@ private fun endDetail(e: EndEarly): String = stringResource(when (e) {
     EndEarly.CODE -> R.string.lock_end_code_detail
 })
 
-private fun appName(ctx: Context, pkg: String): String = try {
-    ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
-} catch (_: Throwable) { pkg }
+private fun appName(ctx: Context, pkg: String): String = AppLabels.of(ctx, pkg) ?: pkg
 
 // ---------------------------------------------------------------------------------------------- setup (§11)
 

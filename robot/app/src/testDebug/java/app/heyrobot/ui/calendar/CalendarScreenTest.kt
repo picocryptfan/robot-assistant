@@ -24,8 +24,9 @@ import app.heyrobot.core.calendar.PrivateEvent
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -33,6 +34,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.robolectric.shadows.ShadowSettings
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -61,12 +63,15 @@ class CalendarScreenTest {
     }
 
     private val taps = mutableListOf<String>()
-    private val actions = CalendarActions(history = { taps += "history" }, allow = { taps += "allow" }, jump = { taps += "jump:$it" },
-        openInApp = { taps += "app:${it.title}" }, addInApp = { taps += "addapp" }, directions = { taps += "maps:$it" },
+    private val friday = app.heyrobot.sys.Calendars.Series("FREQ=WEEKLY;WKST=MO;BYDAY=FR", ZonedDateTime.of(2026, 11, 20, 17, 0, 0, 0, zone).toInstant().toEpochMilli(), false)
+    private fun actions(opens: Boolean = true, series: (Long) -> app.heyrobot.sys.Calendars.Series? = { null },
+        seriesResult: () -> app.heyrobot.core.calendar.PrivateRefusal? = { null }) =
+        CalendarActions(history = { taps += "history" }, allow = { taps += "allow" }, jump = { taps += "jump:$it" },
+        openInApp = { taps += "app:${it.title}"; opens }, deleteSeries = { taps += "series:${it.title}:${it.instance}"; seriesResult() }, series = series, addInApp = { taps += "addapp" }, directions = { taps += "maps:$it" },
         save = { taps += "save:${it.title}"; null }, delete = { taps += "delete:${it.title}" }, startOver = { taps += "startOver" })
 
-    private fun page(v: CalendarView = view(), lang: Lang = Lang.EN, dark: Boolean = false) =
-        rule.show(dark = dark) { CalendarScreen(v, lang, actions) }
+    private fun page(v: CalendarView = view(), lang: Lang = Lang.EN, dark: Boolean = false, a: CalendarActions = actions()) =
+        rule.show(dark = dark) { CalendarScreen(v, lang, a) }
 
     private fun nothingCut() {
         val width = rule.onRoot().fetchSemanticsNode().size.width
@@ -83,7 +88,7 @@ class CalendarScreenTest {
 
     private fun checks() {
         rule.waitForIdle()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         nothingCut()
     }
 
@@ -111,11 +116,172 @@ class CalendarScreenTest {
         rule.onNode(hasText("Private")).assertExists()
     }
 
+    // feat-calendar-series-delete: a series Robot added could lose one day only; the whole of it needed another app.
+    @Test fun aSeriesRobotAddedDeletesOneOrAllOnceNamed() {
+        page(a = actions(series = { if (it == 12L) friday else null }))
+        tap("Pick up the car")
+        rule.onNode(hasText("Delete this event")).assertDoesNotExist()
+        rule.onNode(hasText("Delete this one") and hasClickAction()).assertExists()
+        tap("Delete the series")
+        rule.onNode(hasText("This deletes every event in the series: Every Friday, from Fri Nov 20.")).assertExists()
+        rule.waitForIdle()
+        rule.assertNoTouchProblems()
+        tap("Keep the series")
+        rule.onNode(hasText("This deletes every event", substring = true)).assertDoesNotExist()
+        assertEquals(emptyList<String>(), taps)
+        tap("Delete the series")
+        tap("Delete them all")
+        assertEquals(listOf("series:Pick up the car:${added.begin}"), taps)
+        tap("Pick up the car")
+        tap("Delete this one")
+        tap("Delete it") // polish-rem-6 (R-6.4): an event Robot added goes once you say so.
+        assertEquals(listOf("series:Pick up the car:${added.begin}", "delete:Pick up the car"), taps)
+    }
+
+    // feat-calendar-series-delete-b: a changed day is named in the confirm; a refused delete keeps the form open and says so.
+    @Test fun theConfirmCountsAChangedDayAndARefusalKeepsTheForm() {
+        var result: app.heyrobot.core.calendar.PrivateRefusal? = app.heyrobot.core.calendar.PrivateRefusal.REFUSED
+        page(a = actions(series = { if (it == 12L) friday.copy(changed = 1) else null }, seriesResult = { result }))
+        tap("Pick up the car")
+        tap("Delete the series")
+        rule.onNode(hasText("This deletes every event in the series, including 1 day you changed: Every Friday, from Fri Nov 20.")).assertExists()
+        tap("Delete them all")
+        rule.onNode(hasText("Robot couldn't delete the series. It's still in your calendar.")).assertExists()
+        rule.onNode(hasText("Delete them all") and hasClickAction()).assertExists()
+        result = null
+        tap("Delete them all")
+        rule.onNode(hasText("Delete them all")).assertDoesNotExist()
+        assertEquals(2, taps.count { it.startsWith("series:") })
+    }
+
+    @Test fun twoChangedDaysArePlural() {
+        page(a = actions(series = { if (it == 12L) friday.copy(changed = 2) else null }))
+        tap("Pick up the car")
+        tap("Delete the series")
+        rule.onNode(hasText("including 2 days you changed: Every Friday", substring = true)).assertExists()
+    }
+
+    @Test @Config(qualifiers = "fr-rCA-w360dp-h740dp-xhdpi")
+    fun twoChangedDaysArePluralInFrench() {
+        page(a = actions(series = { if (it == 12L) friday.copy(changed = 2) else null }))
+        tap("Pick up the car")
+        tap("Supprimer la série")
+        rule.onNode(hasText("y compris 2 jours que tu as modifiés\u00a0: ", substring = true)).assertExists()
+    }
+
+    @Test @Config(qualifiers = "fr-rCA-w360dp-h740dp-xhdpi", fontScale = 2f)
+    fun theSeriesDeleteInFrenchAtTwiceTheTextSize() {
+        page(lang = Lang.FR, a = actions(series = { if (it == 12L) friday else null }))
+        tap("Pick up the car")
+        tap("Supprimer la série")
+        rule.onNode(hasText("Cela supprime tous les événements de la série", substring = true)).assertExists()
+        rule.onNode(hasText("Tout supprimer") and hasClickAction()).assertExists()
+        rule.waitForIdle()
+        rule.assertNoTouchProblems()
+    }
+
+    @Test fun anEventThatDoesntRepeatHasNoSeriesDelete() {
+        page(a = actions(series = { if (it == 11L) friday else null }))
+        tap("Pick up the car")
+        rule.onNode(hasText("Delete this event") and hasClickAction()).assertExists()
+        rule.onNode(hasText("Delete the series")).assertDoesNotExist()
+        rule.onNode(hasText("Delete this one")).assertDoesNotExist()
+    }
+
+    // fix-calendar-occ-tap: with no app for the view intent the tap only logged and nothing showed.
+    @Test fun withNoAppForItAnEventShowsRobotsOwnDetail() {
+        page(a = actions(opens = false, series = { if (it == 11L) friday else null }))
+        val places = rule.onAllNodes(hasText("214 Main St")).fetchSemanticsNodes().size
+        tap("Dentist")
+        assertEquals(listOf("app:Dentist"), taps)
+        rule.onNode(hasText("No app opened this event, so here it is as Robot reads it.")).assertExists()
+        rule.onNode(hasText("Every Friday, from Fri Nov 20")).assertExists()
+        rule.onAllNodes(hasText("214 Main St")).assertCountEquals(places + 1)
+        rule.onNode(hasText("Delete", substring = true)).assertDoesNotExist()
+        rule.waitForIdle()
+        rule.assertNoTouchProblems()
+        rule.onNode(hasText("OK") and hasClickAction()).performClick()
+        rule.mainClock.advanceTimeBy(1_000)
+        rule.onNode(hasText("No app opened", substring = true)).assertDoesNotExist()
+    }
+
     @Test fun leaveByIsTheNextPlaceAndOneTapToTheMapsApp() {
         page()
         rule.onNode(hasText("Next: Dentist", substring = true)).assertExists()
         rule.onNode(hasContentDescription("Directions to 214 Main St in your maps app") and hasClickAction()).performScrollTo().performClick()
         assertEquals(listOf("maps:214 Main St"), taps)
+    }
+
+    // m09-1: the agenda row, the Next line and the event's own detail read "2:30" with no PM on the base.
+    @Test fun englishTimesSayAmOrPm() {
+        page(a = actions(opens = false))
+        rule.onNode(hasText("Next: Dentist at 2:30 PM")).assertExists()
+        rule.onNode(hasText("5:00 PM", substring = true)).assertExists()
+        rule.onNode(hasText("7:00 PM", substring = true)).assertExists()
+        val shown = rule.onAllNodes(hasText("2:30 PM", substring = true)).fetchSemanticsNodes().size
+        tap("Dentist")
+        rule.onAllNodes(hasText("2:30 PM", substring = true)).assertCountEquals(shown + 1)
+    }
+
+    // m09-1: the finding's case, tomorrow's 6 AM flight and 6 PM dinner: both rows read "6:00" on the base.
+    @Test fun aMorningAndAnEveningEventReadApart() {
+        val flight = CalendarEvent(ms(6, day = 4), ms(7, day = 4), false, "Flight", null, id = 31, calendar = "Family")
+        val dinner = CalendarEvent(ms(18, day = 4), ms(19, day = 4), false, "Dinner", null, id = 32, calendar = "Family")
+        page(CalendarRead(now.toLocalDate(), listOf(flight, dinner), true, PrivateState.OK, emptySet()).view(now))
+        rule.onNode(hasText("6:00 AM", substring = true)).assertExists()
+        rule.onNode(hasText("6:00 PM", substring = true)).assertExists()
+    }
+
+    // m09-1: a phone set to 24-hour time still gets "2:30" on the base. The tab reads the phone's setting itself
+    // (DateFormat.is24HourFormat), so the row, the Next line and the detail follow it.
+    @Test fun aPhoneOn24HourTimeGets24HourTimes() {
+        ShadowSettings.set24HourTimeFormat(true)
+        try {
+            page(a = actions(opens = false))
+            rule.onNode(hasText("Next: Dentist at 14:30")).assertExists()
+            rule.onNode(hasText("17:00", substring = true)).assertExists()
+            rule.onNode(hasText("19:00", substring = true)).assertExists()
+            val shown = rule.onAllNodes(hasText("14:30", substring = true)).fetchSemanticsNodes().size
+            tap("Dentist")
+            rule.onAllNodes(hasText("14:30", substring = true)).assertCountEquals(shown + 1)
+            rule.onNode(hasText("2:30", substring = true)).assertDoesNotExist()
+        } finally { ShadowSettings.set24HourTimeFormat(false) }
+    }
+
+    private fun read(vararg es: CalendarEvent) = CalendarRead(now.toLocalDate(), es.toList(), true, PrivateState.OK, emptySet())
+    private val evening = ZonedDateTime.of(2026, 11, 3, 20, 0, 0, 0, zone)
+    private val nextWeek = CalendarEvent(ms(9, day = 10), ms(10, day = 10), false, "Dentist", "214 Main St", id = 41, calendar = "Family")
+
+    // m09-2: today only (question 4). On the base next is the earliest timed event in the 14 days read, so next Tuesday's
+    // dentist is the leave-by line, "Next: Dentist at 9:00" with Directions and no day.
+    @Test fun onlyANextWeekEventShowsNoLeaveByLine() {
+        val v = read(nextWeek).view(now)
+        assertNull(v.next)
+        assertTrue(v.days.any { d -> d.events.any { it.title == "Dentist" } }) // still in the agenda, under its day
+        page(v)
+        rule.onNode(hasText("Next:", substring = true)).assertDoesNotExist()
+        rule.onNode(hasContentDescription("Directions to 214 Main St in your maps app")).assertDoesNotExist()
+    }
+
+    // m09-2: the evening, nothing left today: tomorrow's 8:00 is not tonight's leave-by, nor 00:15 said at 23:30. Both are next on the base.
+    @Test fun tomorrowsFirstEventIsNotTodaysLeaveBy() {
+        val breakfast = CalendarEvent(ms(8, day = 4), ms(9, day = 4), false, "Breakfast", "12 Elm St", id = 42, calendar = "Family")
+        assertNull(read(breakfast, nextWeek).view(evening).next)
+        val bus = CalendarEvent(ms(0, 15, day = 4), ms(1, day = 4), false, "Meet the bus", "Bus station", id = 43, calendar = "Family")
+        assertNull(read(bus).view(ZonedDateTime.of(2026, 11, 3, 23, 30, 0, 0, zone)).next)
+        page(read(breakfast, nextWeek).view(evening))
+        rule.onNode(hasText("Next:", substring = true)).assertDoesNotExist()
+    }
+
+    // m09-2: later today is still the leave-by line, ahead of next week's (a guard, as on the base); once it has begun, none
+    // (fails on the base: next week's dentist takes its place).
+    @Test fun laterTodayIsStillTheLeaveByLine() {
+        val tonight = CalendarEvent(ms(21), ms(22), false, "Concert", "5 Hall Rd", id = 44, calendar = "Family")
+        val r = read(nextWeek, tonight)
+        assertEquals("Concert", r.view(evening).next?.title)
+        assertNull(r.view(ZonedDateTime.of(2026, 11, 3, 21, 5, 0, 0, zone)).next)
+        page(r.view(evening))
+        rule.onNode(hasText("Next: Concert", substring = true)).assertExists()
     }
 
     @Test fun historyIsBehindTheClock() {
@@ -147,7 +313,7 @@ class CalendarScreenTest {
         rule.onNode(hasText("Where (optional)") and hasSetTextAction()).performTextReplacement("Point Pleasant Park")
         rule.waitForIdle()
         assertEquals(emptyList<String>(), taps)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNode(hasText("Save") and hasClickAction()).performClick()
         rule.waitForIdle()
         assertEquals(1, taps.size)
@@ -161,7 +327,7 @@ class CalendarScreenTest {
         tap("Surprise party planning")
         rule.waitForIdle()
         rule.onNode(hasText("Surprise party planning") and hasSetTextAction()).assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun withoutTheCalendarPrivateEventsStillShowAndItAsks() {

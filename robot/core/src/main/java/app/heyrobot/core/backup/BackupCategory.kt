@@ -185,7 +185,17 @@ enum class BackupCategory(
      * ([LOGBOOK_SETTINGS]). Appended after the chain's last category: the voice log's category bits follow this order, and
      * a Robot without it skips "logbook" by name. Sealed again under this phone's key on restore.
      */
-    LOGBOOK("logbook", true, RestoreProcess.VOICE, 2);
+    LOGBOOK("logbook", true, RestoreProcess.VOICE, 2),
+    /**
+     * fix-ha-spoken-yes-c: your Home Assistant operations' switches ("A spoken yes may approve this", [CONN_VOICE_FILE],
+     * SpokenYesFile's own form), apart from connections.json, which goes without them so a 1.4 Robot reads it whole (it
+     * refuses the whole Connections category at a switch, and at an entry name it doesn't know, so the file can't share
+     * Connections either). A Robot without this category skips "conn_spoken_yes" by name and restores the connections
+     * with every switch off. Shown in Connections' row ([coveredBy]); put back on the connections as the backup is read
+     * (RestoreReader), so RestoreSafety.connection decides as before: someone else's never brings one. Appended last:
+     * the voice log's category bits follow this order.
+     */
+    CONN_VOICE("conn_spoken_yes", true, RestoreProcess.VOICE, 1);
 
     /** Whether [name] is one of this category's entry names. */
     fun validName(name: String): Boolean = rule(name) != null
@@ -260,6 +270,7 @@ enum class BackupCategory(
                 app.heyrobot.core.connect.ConnectionCodec.VERSION) else null
             SKILL_TRUST -> if (name == SKILL_KEYS_FILE) NameRule(BackupCaps.KEY_LIST, app.heyrobot.core.skills.SkillShare.VERSION)
                 else mcpOf(name)?.let { NameRule(app.heyrobot.core.connect.McpToolsCodec.MAX_BYTES.toLong(), app.heyrobot.core.connect.McpToolsCodec.VERSION) }
+            CONN_VOICE -> if (name == CONN_VOICE_FILE) NameRule(app.heyrobot.core.connect.SpokenYesFile.MAX_BYTES, app.heyrobot.core.connect.SpokenYesFile.VERSION) else null
             CONN_KEYS -> connOf(name)?.let { NameRule(app.heyrobot.core.connect.ConnSecretsCodec.MAX_BYTES.toLong(), app.heyrobot.core.connect.ConnSecretsCodec.VERSION) }
         }
     }
@@ -325,6 +336,7 @@ enum class BackupCategory(
         const val LINK_SETTINGS = app.heyrobot.core.link.LinkSettingsCodec.FILE
         /** Connections' one entry: files/robot/connections.json (never skills_state.json's counts, never Test's facts). */
         const val CONNECTIONS_FILE = app.heyrobot.core.connect.ConnStore.FILE
+        const val CONN_VOICE_FILE = app.heyrobot.core.connect.SpokenYesFile.FILE
         /** Connection keys' entries: "conn/<id>", one per connection with a key. */
         const val CONN_KEY = "conn/"
 
@@ -347,6 +359,7 @@ enum class BackupCategory(
          */
         fun coveredBy(c: BackupCategory): BackupCategory = when (c) {
             CONN_KEYS -> KEYS
+            CONN_VOICE -> CONNECTIONS
             SKILL_TRUST, SKILL_OPENS -> SKILLS
             OPEN_APPS -> SETTINGS
             MOMENTS -> ROUTINES

@@ -24,8 +24,13 @@ import java.time.ZoneId
 
 /** Reminders from someone: one line of your brief reminders, "From Sam: bring the charger" (never your calendar). */
 class LinkDeskReminders(private val app: Context, private val st: LinkStateStore) : DeskReminders {
-    override fun add(pairing: String, text: String, whenAt: Long): String? {
-        val day = Instant.ofEpochSecond(whenAt).atZone(ZoneId.systemDefault()).toLocalDate()
+    override fun add(pairing: String, text: String, whenAt: Long): String? = add(pairing, text, whenAt, null)
+
+    /** On [day], the date the sender said, when there is one; else the day of [whenAt] here. */
+    override fun add(pairing: String, text: String, whenAt: Long, day: LocalDate?): String? =
+        addOn(pairing, text, day ?: Instant.ofEpochSecond(whenAt).atZone(ZoneId.systemDefault()).toLocalDate())
+
+    private fun addOn(pairing: String, text: String, day: LocalDate): String? {
         val line = BriefText.clean(LinkRest.reminderLine(name(pairing), text, AppLanguage.langs(app).ui), BriefReminders.MAX_TEXT)
         if (line.isEmpty()) return null
         val after = RoutineFiles.store(app).editReminders { BriefReminders.addFromOthers(it, line, day) } ?: return null

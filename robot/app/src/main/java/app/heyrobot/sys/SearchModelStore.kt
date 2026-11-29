@@ -53,6 +53,13 @@ object SearchModelStore {
 
     private fun downloadId(ctx: Context): Long? = prefs(ctx).getLong("download_id", -1L).takeIf { it >= 0 }
 
+    /** What the search model's download under way will still write (0 when none runs), for the others' checks (Downloads). */
+    fun pendingBytes(ctx: Context): Long {
+        val r = row(ctx) ?: return 0L
+        val flying = r.first == DownloadManager.STATUS_PENDING || r.first == DownloadManager.STATUS_RUNNING || r.first == DownloadManager.STATUS_PAUSED
+        return if (flying) (SearchModel.BYTES - r.second.coerceAtLeast(0)).coerceAtLeast(0) else 0L
+    }
+
     /** DownloadManager's status and bytes so far for our download, or null when it has none. */
     private fun row(ctx: Context): Triple<Int, Long, Long>? {
         val id = downloadId(ctx) ?: return null
@@ -86,7 +93,7 @@ object SearchModelStore {
     /** Null when the download started, else why not, in plain words. */
     fun startDownload(ctx: Context): String? {
         if (verifiedPath(ctx) != null || downloadId(ctx) != null) return null
-        val pending = VoiceModelStore.pendingBytes(ctx) + ModelStore.pendingBytes(ctx) + MtModelStore.pendingBytes(ctx)
+        val pending = Downloads.pending(ctx, search = true)
         if (!SearchModelLogic.room(VoiceModelStore.freeBytes(ctx), pending)) return ctx.getString(R.string.memory_search_no_room)
         val dest = staged(ctx) ?: return ctx.getString(R.string.memory_search_no_room)
         dest.parentFile?.mkdirs()

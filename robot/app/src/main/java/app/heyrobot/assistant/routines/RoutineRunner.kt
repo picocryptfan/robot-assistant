@@ -55,7 +55,6 @@ import app.heyrobot.core.i18n.RoutineStrings
 import app.heyrobot.core.i18n.ReplyLang
 import app.heyrobot.sys.AppLanguage
 import app.heyrobot.sys.Assistant
-import app.heyrobot.sys.Calendars
 import app.heyrobot.sys.RoutineFiles
 import app.heyrobot.sys.SettingsStore
 import java.time.ZonedDateTime
@@ -70,6 +69,8 @@ import java.time.ZonedDateTime
 /** What the morning brief is made of, read now: the clock, the weather (cached 15 minutes), today's calendar, brief reminders. */
 object BriefSource {
     @Volatile private var cached: Pair<Long, BriefWeather>? = null
+    /** F3: the reminders the last brief composed (BriefReminders.said): only these are marked read when it ends. */
+    @Volatile var composedReminders: List<app.heyrobot.core.BriefReminder> = emptyList()
     /** Weather fetched while the alarm rang is kept this long ("Get ready while the alarm rings"). */
     private const val KEEP_MS = 15 * 60_000L
 
@@ -130,12 +131,14 @@ object BriefSource {
         val home = try { app.heyrobot.sys.HomeSettingsStore.current(ctx).takeIf { it.today } } catch (t: Throwable) { RLog.w("brief_home", t); null }
         val open = withWeather && home != null && !Assistant.locked(ctx)
         var privateLocked = false
-        val events = if (home != null && BriefItem.CALENDAR in items) {
+        // polish-rem-5 R-5.3: whatever the home page, your private events with the phone's, so "what's on today" and
+        // "how's my day" agree.
+        val events = if (BriefItem.CALENDAR in items) {
             app.heyrobot.sys.TodaySource.day(ctx, now, DayRange(day.atStartOfDay(now.zone), day.plusDays(1).atStartOfDay(now.zone))).also { privateLocked = it.privateLocked }.events
-        } else if (BriefItem.CALENDAR in items && Calendars.readGranted(ctx)) {
-            try { Calendars.events(ctx, DayRange(day.atStartOfDay(now.zone), day.plusDays(1).atStartOfDay(now.zone))) } catch (t: Throwable) { RLog.w("brief_calendar", t); null }
         } else null
-        val reminders = BriefReminders.due(RoutineFiles.store(ctx).reminders(), day, now.zone).map { it.text }
+        val dueNow = BriefReminders.due(RoutineFiles.store(ctx).reminders(), day, now.zone)
+        composedReminders = BriefReminders.said(dueNow, day, now.zone)
+        val reminders = dueNow.map { it.text }
         // 1.1, Phone lock (§9.2): "Your phone opens at 8:00", from locks.json and the alarm that just ended, so it is right
         // even before :lock has written the lock it starts.
         val opens = try {
@@ -229,10 +232,11 @@ object BriefSource {
     @Volatile private var alarmSetAt = 0L
     private const val ALARM_FRESH_MS = 10 * 60_000L
 
-    /** The reminders the brief just said are read: kept to the end of the day, then gone. */
+    /** The reminders the brief just said (those it composed, F3) are read: kept to the end of the day, then gone. */
     fun remindersSaid(ctx: Context) {
         val now = ZonedDateTime.now()
-        RoutineFiles.store(ctx).editReminders { BriefReminders.prune(BriefReminders.markRead(it, now.toLocalDate(), now.zone, System.currentTimeMillis()), now.toLocalDate(), now.zone) }
+        val said = composedReminders.also { composedReminders = emptyList() }
+        RoutineFiles.store(ctx).editReminders { BriefReminders.prune(BriefReminders.markSaid(it, said, now.toLocalDate(), System.currentTimeMillis()), now.toLocalDate(), now.zone) }
     }
 }
 
@@ -280,6 +284,8 @@ object RoutineRunner {
         val quiet = r.output != RoutineOutput.SILENT && RoutineVoice.quiet(kind, key, r.output)
         val speaks = r.output != RoutineOutput.SILENT && !quiet
         val silent = StringBuilder()
+        // m05-1: reminders shown in the notice instead of said are read too (not those held for the unlock: they aren't shown yet).
+        var remindersShown = false
         val session = if (speaks) RoutineVoice.open(r, RoutineVoice.Surface.SERVICE, rs.briefLock == BriefLock.EVERYTHING, locked) { end ->
             RoutineHub.spoken(ctx, r, kind, end)
         }.also { it.resumed = resumed } else null
@@ -287,7 +293,10 @@ object RoutineRunner {
             val parts = SomeoneElseLock.spoken(all, someoneElse)
             if (parts.isEmpty()) return
             if (session != null) RoutineVoice.add(session, parts)
-            else parts.forEach { silent.append(it.shownText).append(' ') }
+            else {
+                if (parts.any { it.item == BriefItem.REMINDERS }) remindersShown = true
+                parts.forEach { silent.append(it.shownText).append(' ') }
+            }
         }
         // 1.4 F10: the files part a locked brief left for the unlock, read now that the phone is unlocked (or dropped).
         say(before.flatMap { if (it.item == BriefItem.FILES && it.lines.isEmpty()) BriefSource.filesNow(ctx, briefLang) else if (it.item == BriefItem.CALENDAR && it.lines.isEmpty()) BriefSource.calendarNow(ctx, briefLang) else listOf(it) })
@@ -311,7 +320,8 @@ object RoutineRunner {
                         VoiceLog.add(VoiceEvent.BRIEF_SPOKEN, spoken.sumOf { it.lines.size }, held.sumOf { it.lines.size }, spoken.sumOf { it.chars })
                     }
                     is RoutineStep.Say -> say(listOf(part(step.text, true, StepCode.SAY)))
-                    RoutineStep.Reminders -> BriefComposer.remindersText(BriefReminders.due(store.reminders(), now.toLocalDate(), now.zone).map { it.text }, briefLang)
+                    RoutineStep.Reminders -> BriefComposer.remindersText(BriefReminders.due(store.reminders(), now.toLocalDate(), now.zone)
+                        .also { BriefSource.composedReminders = BriefReminders.said(it, now.toLocalDate(), now.zone) }.map { it.text }, briefLang)
                         ?.let { say(listOf(part(it, langs.copy(say = briefLang), true, StepCode.REMINDERS, BriefItem.REMINDERS))) }
                     // 0.7's messages, counted by app (never who or what): nothing while Settings › Messages is off.
                     RoutineStep.Messages -> BriefSource.unread(ctx).unread()?.let { say(listOf(part(BriefComposer.messagesText(it), langs.copy(say = briefLang), false, StepCode.MESSAGES))) }
@@ -326,7 +336,10 @@ object RoutineRunner {
         }
         say(RoutinePlan.closingText(ready, waiting.size).map { part(it, langs, false, StepCode.SAY) })
         if (quiet && silent.isNotBlank()) silent.insert(0, ' ').insert(0, RoutineStrings.stayedQuiet().render(langs))
-        if (session != null) RoutineVoice.close(session) else RoutineNotices.silent(ctx, r, silent.toString().trim())
+        // fix-cr-14-rem-6-b break 3: a quiet run's reminders are read only once its notice is up (a lock for someone else
+        // starting mid-run drops it).
+        val posted = if (session != null) { RoutineVoice.close(session); false } else RoutineNotices.silent(ctx, r, silent.toString().trim())
+        if (posted && remindersShown) BriefSource.remindersSaid(ctx)
         if (waiting.isNotEmpty() || heldParts.isNotEmpty()) RoutineHub.waitForUnlock(Waiting(r, kind, waiting, heldParts, ZonedDateTime.now()))
         // The rest after the unlock isn't a run of its own: the last run stays the one that started it.
         if (!resumed) store.editState { st ->
@@ -349,9 +362,12 @@ object RoutineRunner {
      * The brief, said through [say] as it comes: the greeting at once, the rest once the weather and the calendar are read,
      * at the lock level (BriefComposer). Returns what was said now and what waits for the unlock.
      */
-    fun brief(ctx: Context, s: RobotSettings, rs: RoutineSettings, routine: Routine, locked: Boolean, say: (List<SpokenPart>) -> Unit,
+    fun brief(ctx: Context, s: RobotSettings, settings: RoutineSettings, routine: Routine, locked: Boolean, say: (List<SpokenPart>) -> Unit,
         origin: RunOrigin = RunOrigin.UNATTENDED, langs: Langs = BriefSource.langs(ctx, s),
         read: (List<app.heyrobot.core.CalendarEvent>?) -> Unit = {}): Pair<List<SpokenPart>, List<SpokenPart>> {
+        // Idea 33: the parts you left out from the card are neither read nor said, until Settings › Routines puts them back.
+        val out = settings.briefLeftOut - app.heyrobot.core.BriefSkips.NEVER_LEFT_OUT
+        val rs = if (out.isEmpty()) settings else settings.copy(briefItems = settings.briefItems - out)
         val missing = RoutineGate.briefWeather(routine, origin, rs)
         val first = BriefSource.input(ctx, s, rs, missing, withWeather = false, langs = langs)
         val greeting = if (BriefItem.GREETING in rs.briefItems && !(locked && rs.briefLock == BriefLock.NOTHING))
@@ -359,11 +375,12 @@ object RoutineRunner {
         say(greeting)
         val input = BriefSource.input(ctx, s, rs, missing, langs = langs).also { read(it.events) }
         val b: Brief = BriefComposer.compose(input, locked, rs.briefLock)
-        val rest = BriefParts.of(b.spoken).filter { greeting.isEmpty() || it.item != BriefItem.GREETING }
+        val rest = BriefParts.of(b.spoken).filter { (greeting.isEmpty() || it.item != BriefItem.GREETING) && it.item !in out }
         say(rest)
-        val held = calendarLater(BriefParts.of(b.held), locked && input.privateLocked)
+        val held = calendarLater(BriefParts.of(b.held).filter { it.item !in out }, locked && input.privateLocked)
         // 1.4 F10: locked, the files part can't be read (its key needs the unlock): its place waits for it, before the closing,
         // only when the brief already holds parts for the unlock (at "Everything" nothing waits, and the files part is skipped).
+        if (BriefItem.FILES in out) return (greeting + rest) to held
         if (!locked || held.isEmpty() || !BriefSource.filesWanted(ctx)) return (greeting + rest) to held
         val at = held.indexOfFirst { it.item == BriefItem.CLOSING }.let { if (it < 0) held.size else it }
         return (greeting + rest) to (held.take(at) + FILES_LATER + held.drop(at))

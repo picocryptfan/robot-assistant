@@ -17,6 +17,8 @@ class RobotApp : Application() {
         // review-link-net M1: home addresses only over the network that holds them, in every process (core net/HomeNet.kt).
         app.heyrobot.core.net.HomeNets.start(this)
         val p = getProcessName()
+        // r2r-msg-2-d F2: in :link only, the push receiver's way into the encrypted state store (does nothing elsewhere).
+        app.heyrobot.link.LinkProcessStart.start(p)
         RLog.i("proc_start", "proc" to RLog.Code(if (p.contains(':')) p.substringAfter(':') else "main"))
         // 1.1: a restore's settings files and locks.json, staged by :voice, written by their one writer (sys/RestoreApply).
         if (!p.contains(':')) app.heyrobot.sys.RestoreApply.recover(this)
@@ -38,7 +40,9 @@ class RobotApp : Application() {
         // 1.4: sealed reports' copies that are due and their next alarm, in main and :voice (sys/ReportOut.kt).
         app.heyrobot.sys.ReportOut.start(this)
         // 1.4: the report card's kept turn, deleted once stale, so a reboot or a page that never opened leaves none (sys/Feedback.kt).
-        if (!p.contains(':') || p.endsWith(":voice")) app.heyrobot.sys.FeedbackFiles.dropStaleTurn(this)
+        // fix-feedback-voice-log-d 3: :voice starts with Car mode off, so a Car mode mark ends 10 minutes on (FeedbackFiles.voiceStarted).
+        if (p.endsWith(":voice")) app.heyrobot.sys.FeedbackFiles.voiceStarted(this)
+        else if (!p.contains(':')) app.heyrobot.sys.FeedbackFiles.dropStaleTurn(this)
         // Skills 1.3 (S3.2): routines become skills, once, in main and :voice, whichever starts first (sys/Routines.kt).
         app.heyrobot.sys.RoutineSkillsStart.start(this, p)
         strictMode()

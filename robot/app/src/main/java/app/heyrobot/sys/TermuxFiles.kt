@@ -154,7 +154,7 @@ object TermuxFacts {
     fun otherHolders(ctx: Context): List<String> = try {
         ctx.packageManager.getPackagesHoldingPermissions(arrayOf(TermuxIntents.PERMISSION_RUN_COMMAND), PackageManager.PackageInfoFlags.of(0))
             .map { it.packageName }.filter { it != ctx.packageName && it != TermuxIntents.PACKAGE }
-            .map { pkg -> try { ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg } }
+            .map { pkg -> AppLabels.of(ctx, pkg) ?: pkg }
     } catch (_: Exception) { emptyList() }
 
     fun hex(b: ByteArray): String = b.joinToString("") { "%02X".format(it.toInt() and 0xff) }

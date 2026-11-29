@@ -81,6 +81,9 @@ class FakeEnv(start: Long) : LinkEnv {
     /** review-fix-bridges-lows-b L2: checks made on Link's Tor thread, each counted once its answer is read. */
     val torChecks = AtomicInteger()
     override fun networkAllowed(): Boolean = network.get().also { if (Thread.currentThread().name == "robot-link-tor") torChecks.incrementAndGet() } // l10n: not text (a thread's name)
+    /** r2r-msg-2-b F1: each time the node asked for the outbox job (seconds; null cancels it), in order. */
+    val outboxAsked = CopyOnWriteArrayList<Long?>()
+    override fun outboxDue(at: Long?) { outboxAsked += at }
 }
 
 /** What a node handed on. */
@@ -135,6 +138,8 @@ class LoopbackLan {
     val dials = AtomicInteger()
     /** L5-fix: the network both phones are on is gone (each dial fails), while the listeners stay up. */
     @Volatile var down = false
+    /** fix-link-flake-143: how long a listener takes to open (a slow phone's :link thread), on the thread that opens it. */
+    @Volatile var listenDelayMs: Long = 0
     /** fix-1.2.1-b: each Robot's listening port now; one that slept may come back on another (its old one taken meanwhile). */
     private val listening = ConcurrentHashMap<Int, Int>()
     fun port(n: Int): Int = listening.getValue(n)
@@ -144,6 +149,7 @@ class LoopbackLan {
         private var last = 0
         override fun listen(accept: (Duplex) -> Unit): Int {
             server?.let { return it.localPort }
+            if (listenDelayMs > 0) Thread.sleep(listenDelayMs)
             val s = (if (last != 0) try { ServerSocket(last, 50, InetAddress.getLoopbackAddress()) } catch (_: IOException) { null } else null)
                 ?: ServerSocket(0, 50, InetAddress.getLoopbackAddress())
             last = s.localPort
@@ -299,6 +305,8 @@ class FakePushServer {
     val bodies: MutableList<ByteArray> = Collections.synchronizedList(ArrayList())
     /** The same, with the push address each went to. */
     val sentTo: MutableList<Pair<String, ByteArray>> = Collections.synchronizedList(ArrayList())
+    /** r2r-msg-2 M2-3: each push as the phone's receiver gets it (its instance, the PushEvent's bytes), for a test to spool. */
+    val plains = CopyOnWriteArrayList<Pair<String, ByteArray>>()
     @Volatile var down = false
     /** Holding: posts are taken (201) but delivered only at [release], as a slow push server would. */
     @Volatile var hold = false
@@ -334,6 +342,7 @@ class FakePushServer {
         bodies += body.copyOf()
         sentTo += route.endpoint to body.copyOf()
         val plain = WebPushHybridDecrypt.Builder().withAuthSecret(i.auth).withRecipientPublicKey(i.pub).withRecipientPrivateKey(i.priv).build().decrypt(body, null)
+        plains += i.name to plain.copyOf()
         val deliver = { i.node()?.onPush(PushEvent(PushEvent.Kind.MESSAGE, i.name, plain)); Unit }
         if (hold) held += deliver else deliver()
     }
@@ -361,13 +370,16 @@ class TestRobot(
     more: (LinkStateStore) -> List<DeskHandler> = { emptyList() },
     /** review-fix-bridges-lows-b L3: a real Tor runtime in place of the fake network's carrier. */
     realTor: TorNet? = null,
+    /** r2r-pair-walkthrough T1: a restart is a Robot on the same [dir], [env] and key (its state is sealed with it), with [restart] set. */
+    val key: SoftLinkKey = SoftLinkKey(),
+    /** Set: :link restarted, so the stores and state already in [dir] are read back, not made anew. */
+    restart: Boolean = false,
 ) {
-    val key = SoftLinkKey()
     val records = LinkRecords(File(dir, "state"), key)
     val sink = RecordingSink()
     val log = LinkLog(null) { env.now() }
-    val stores: LinkStores = LinkStores.create(records, env.now())
-    val state = LinkStateStore(records).also { it.load(emptyMap()) }
+    val stores: LinkStores = if (restart) LinkStores.open(records) else LinkStores.create(records, env.now())
+    val state = LinkStateStore(records).also { if (restart) it.load() else it.load(emptyMap()) }
     @Volatile var node: LinkNode? = null
     val direct = lan?.carrier(lanIndex)
     val tor: TorNet? = realTor ?: torNet?.carrier()
@@ -377,10 +389,12 @@ class TestRobot(
     /** L4: as on the phone, the plaintext read as :linkparse reads it, answered in its frame, and checked again as :link does. */
     /** This many reads end with :linkparse failing on the request, as LinkParseLink.decode's Bad(PARSER). */
     val parseBad = java.util.concurrent.atomic.AtomicInteger(0)
+    /** rem-5-b: how this Robot reads a request's plaintext once the counters above let it (a test may read as an older Robot). */
+    @Volatile var reads: (ByteArray, Int) -> app.heyrobot.core.link.requests.RequestRead? = { plain, cap -> StandInParser.decode(plain, cap) }
     val decoder = RequestDecoder { plain, cap ->
         if (parseAway.getAndUpdate { maxOf(0, it - 1) } > 0) null
         else if (parseBad.getAndUpdate { maxOf(0, it - 1) } > 0) app.heyrobot.core.link.requests.RequestRead.Bad(app.heyrobot.core.link.LinkProblem.PARSER)
-        else StandInParser.decode(plain, cap)
+        else reads(plain, cap)
     }
 
     /** L6: the waiting inbox, in memory (sealed only on the phone): it opens only while [deskEnv] says unlocked. */

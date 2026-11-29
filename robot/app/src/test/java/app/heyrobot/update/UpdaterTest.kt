@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.update
 
+import app.heyrobot.Repo
 import android.content.pm.PackageInstaller
 import app.heyrobot.BuildConfig
 import app.heyrobot.core.LicenceBook
@@ -25,7 +26,7 @@ import java.io.File
  * settings.json without being in it.
  */
 class UpdaterTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
 
     @Test fun thisVersionParses() {
         val v = RobotVersion.parse(BuildConfig.VERSION_NAME)

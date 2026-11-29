@@ -166,6 +166,13 @@ object MessageStrings : Strings("msg", area = "messages") {
     val sendIn = s("send_in", "Send in {lang}", "Envoyer en {lang}")
     val alwaysFor = s("always_for", "Always for {name}", "Toujours pour {name}")
     val replyToHead = s("reply_to_head", "Reply to {name}:", "Répondre à {name} :")
+    // fix-sec-14-f: a reply matched by a name alone says who it goes to: their number or address, or [notInPeople].
+    val replyToHeadWho = s("reply_to_head_who", "Reply to {name}, {who}:", "Répondre à {name}, {who} :")
+    val headlineWho = s("headline_who", "Reply to {name} ({who}) · {appName}", "Répondre à {name} ({who}) · {appName}")
+    val headlineWhoSaid = s("headline_who_said", "Reply to {name} ({who}) · {appName}.", "Répondre à {name} ({who}) · {appName}.")
+    val notInPeople = s("not_in_people", "not in People", "pas dans Personnes")
+    // fix-sec-14-f-b: someone in People matched by a name alone, on an app that gives no address.
+    val inPeopleByName = s("in_people_by_name", "in People by name only on {appName}", "dans Personnes par le nom seulement sur {appName}")
     val sendIt = s("send_it", "Send it?", "Je l'envoie ?")
     val sendingIn = s("sending_in", "Sending in 3 seconds. Say stop or tap {stop}.", "Envoi dans 3 secondes. Dis « arrête » ou touche {stop}.")
     val sendingTo = s("sending_to", "Sending to {name}:", "J'envoie à {name} :")

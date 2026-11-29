@@ -43,6 +43,7 @@ import app.heyrobot.core.BriefItem
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.BriefLock
 import app.heyrobot.core.BriefReminder
+import app.heyrobot.core.BriefReminders
 import app.heyrobot.core.BriefRoutine
 import app.heyrobot.core.ClockNeed
 import app.heyrobot.core.DeviceKind
@@ -165,6 +166,8 @@ class RoutineActions(
     val openReady: (String) -> Unit = {},
     val removeReminder: (BriefReminder) -> Unit = {},
     val removeMoment: (MomentReminder) -> Unit = {},
+    /** Idea 33: a part you left out goes back in the brief. */
+    val putBack: (BriefItem) -> Unit = {},
     /** The routines file can't be read: keep it aside and start over. */
     val startOver: () -> Unit = {},
 )
@@ -195,6 +198,7 @@ fun RoutinesRoute(route: String, s: RobotSettings, snap: Snapshot, a: AppActions
         removeReminder = { r -> store.editReminders { list -> list.filterNot { it == r } }; tick++ },
         removeMoment = { r -> store.editMoments { list -> MomentReminders.remove(list, r.id) }; changed() },
         startOver = { store.reset(); changed() },
+        putBack = { i -> store.editSkips { it.putBack(i) }; tick++ },
     )
     when {
         route == SettingsRoutes.ROUTINES -> RoutinesScreen(data, s, snap.facts, act, a, snackbar, onBack)
@@ -282,11 +286,13 @@ fun RoutinesScreen(d: RoutinesData, s: RobotSettings, facts: AssistantFacts?, ac
                 if (assistant == true) Mark.OK else Mark.WARN, onClick = a.openSetup)
             if (f != null) {
                 val allow = stringResource(R.string.routine_allow)
+                val ctx = LocalContext.current
                 StatusPreference(stringResource(R.string.routine_exact_alarms), stringResource(if (f.exactAlarms) R.string.routine_exact_alarms_ok else R.string.routine_exact_alarms_no),
                     if (f.exactAlarms) Mark.OK else Mark.WARN)
                 StatusPreference(stringResource(R.string.routine_notifications), stringResource(if (f.notifications) R.string.routine_notifications_ok else R.string.routine_notifications_no),
                     if (f.notifications) Mark.OK else Mark.TODO,
-                    action = if (f.notifications) null else ({ TextButton(onClick = a.askPermissions, modifier = Modifier.heightIn(min = 48.dp)) { Text(allow) } }))
+                    // polish-rem-3-c M1: with the permission granted Android's dialog asks nothing; the app's switch and a muted channel are on its notification page.
+                    action = if (f.notifications) null else ({ TextButton(onClick = { if (facts?.notificationsGranted == true) openNotificationPage(ctx) else a.askPermissions() }, modifier = Modifier.heightIn(min = 48.dp)) { Text(allow) } }))
                 // 1.2: a warning, not a to-do, when a routine that is on (or the brief) waits for an alarm it won't hear.
                 val clockNow = f.clockNow(d.settings.clockApp)
                 StatusPreference(stringResource(R.string.routine_clock), when {
@@ -340,7 +346,7 @@ internal fun BriefCardDialog(rs: RoutineSettings, onDismiss: () -> Unit, onConfi
 
 // ---------------------------------------------------------------------------------------------- the morning brief
 
-private fun itemTitle(i: BriefItem): Int = when (i) {
+internal fun briefItemTitle(i: BriefItem): Int = when (i) {
     BriefItem.GREETING -> R.string.brief_item_greeting
     BriefItem.WEATHER -> R.string.brief_item_weather
     BriefItem.CALENDAR -> R.string.brief_item_calendar
@@ -348,9 +354,9 @@ private fun itemTitle(i: BriefItem): Int = when (i) {
     BriefItem.MESSAGES -> R.string.brief_item_messages
     BriefItem.CLOSING -> R.string.brief_item_closing
     // 1.4: never listed here (above); Settings › Files' row names it.
-    BriefItem.FILES -> R.string.brief_item_reminders
+    BriefItem.FILES -> R.string.brief_item_files
     // 1.5 L6: never listed here either; Settings › Robot to Robot's "Show in morning brief" names it.
-    BriefItem.LINK -> R.string.brief_item_reminders
+    BriefItem.LINK -> R.string.brief_item_link
     // Today H5: never listed here; they come with Today's page.
     BriefItem.LISTS -> R.string.today_part_lists
     BriefItem.NOTE -> R.string.today_part_note
@@ -419,12 +425,18 @@ fun BriefSettingsScreen(d: RoutinesData, act: RoutineActions, snackbar: Snackbar
         preferenceGroup(tWhat, "items") {
             // 1.4: Robot Files' part is Settings › Files' "Show in morning brief", not a switch here.
             for (i in BriefItem.DEFAULTS) {
-                val on = i in rs.briefItems
+                val on = i in rs.briefItems && i !in rs.briefLeftOut
                 // 0.8: how many messages, by app, from Settings › Messages (never who or what); nothing while it is off.
                 val detail = if (i == BriefItem.MESSAGES) stringResource(R.string.brief_messages_detail) else null
-                SwitchPreference(stringResource(itemTitle(i)), detail, on) {
-                    act.settings(rs.copy(briefItems = BriefItem.DEFAULTS.filter { e -> if (e == i) it else e in rs.briefItems }))
+                SwitchPreference(stringResource(briefItemTitle(i)), detail, on) {
+                    // Review M2: off or on, the part's count starts again.
+                    act.putBack(i)
+                    act.settings(rs.copy(briefItems = BriefItem.DEFAULTS.filter { e -> if (e == i) it else e in rs.briefItems }, briefLeftOut = rs.briefLeftOut - i))
                 }
+            }
+            // Idea 33: what the home page's card left out; a tap puts it back (Settings' switch above does too).
+            for (i in BriefItem.entries.filter { it in rs.briefLeftOut && it !in BriefItem.DEFAULTS }) {
+                PreferenceItem(stringResource(briefItemTitle(i)), stringResource(R.string.brief_skip_left_out), RIcons.Robot, onClick = { act.putBack(i); act.settings(rs.copy(briefLeftOut = rs.briefLeftOut - i)) })
             }
         }
         preferenceGroup(tPrivacy, "privacy") {
@@ -445,11 +457,12 @@ fun BriefSettingsScreen(d: RoutinesData, act: RoutineActions, snackbar: Snackbar
             PreferenceItem(stringResource(R.string.brief_hear_now), stringResource(R.string.brief_hear_now_detail), RIcons.Robot,
                 onClick = { act.runNow(BriefRoutine.ID) })
         }
-        val reminders = d.reminders.filter { it.readAt == null }
+        // R-3.3: the ones said today stay listed, as Today shows them until midnight.
+        val reminders = BriefReminders.listed(d.reminders, java.time.LocalDate.now(), java.time.ZoneId.systemDefault())
         preferenceGroup(tReminders, "reminders") {
             if (reminders.isEmpty() && d.moments.isEmpty()) PreferenceItem(stringResource(R.string.brief_none_waiting), stringResource(R.string.brief_none_hint), RIcons.Note)
             for (r in reminders) {
-                PreferenceItem(r.text, Fmt.day(r.day, langs.say), RIcons.Note, trailing = {
+                PreferenceItem(r.text, if (r.readAt != null) stringResource(R.string.brief_said_today) else Fmt.day(r.day, langs.say), RIcons.Note, trailing = {
                     IconButton(onClick = { act.removeReminder(r) }) { Icon(RIcons.Delete, stringResource(R.string.brief_remove, r.text)) }
                 })
             }
@@ -748,4 +761,9 @@ private fun DaysDialog(title: String, days: Set<DayOfWeek>, onDismiss: () -> Uni
         } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.routine_cancel)) } },
     )
+}
+
+/** Android's notification page for Robot (the permission, the app's switch and each channel), as the moment card's button opens. */
+private fun openNotificationPage(ctx: android.content.Context) {
+    app.heyrobot.sys.SettingsIntents.of(ctx, app.heyrobot.core.SettingsPage.NOTIFICATIONS).any { i -> try { ctx.startActivity(i); true } catch (_: Exception) { false } }
 }

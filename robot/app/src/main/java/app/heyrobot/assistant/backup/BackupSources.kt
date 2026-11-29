@@ -600,7 +600,17 @@ internal object BackupSources {
                 }
             }
             // C10: connections.json as saved (no key is ever in it), only while it reads whole; a restore decides what comes back.
-            BackupCategory.CONNECTIONS -> if (ConnFiles.store(ctx).file() is ConnFile.Ok) small(c, connectionsFile(ctx), BackupCategory.CONNECTIONS_FILE)
+            // fix-ha-spoken-yes-c: without your operations' switches, as ConnStore writes it (1.4 reads it whole); they go in
+            // CONN_VOICE, below, which an older Robot skips by name.
+            BackupCategory.CONNECTIONS -> (ConnFiles.store(ctx).file() as? ConnFile.Ok)?.let { ok ->
+                val b = app.heyrobot.core.connect.ConnectionCodec.encode(app.heyrobot.core.connect.SpokenYesFile.strip(ok.connections)).toByteArray(Charsets.UTF_8)
+                out += Source.bytes(c, BackupCategory.CONNECTIONS_FILE, b.size.toLong()) { b }
+            }
+            // fix-ha-spoken-yes-c: the switches in spoken_yes.json's form, only when one is on.
+            BackupCategory.CONN_VOICE -> (ConnFiles.store(ctx).file() as? ConnFile.Ok)?.let { ok ->
+                app.heyrobot.core.connect.SpokenYesFile.encode(ok.connections)?.toByteArray(Charsets.UTF_8)
+                    ?.let { b -> out += Source.bytes(c, BackupCategory.CONN_VOICE_FILE, b.size.toLong()) { b } }
+            }
             // C10: each connection's key, decrypted here, in :voice, straight into the backup's encryption (BackupSecrets).
             BackupCategory.SKILL_TRUST -> for ((name, f) in skillTrustFiles(ctx)) small(c, f, name)
             BackupCategory.CONN_KEYS -> {

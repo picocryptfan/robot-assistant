@@ -382,7 +382,14 @@ mark it in its connection's settings. Each Home Assistant operation and each web
 only ever adds to what Robot found itself: "It can spend money", "It locks, unlocks or opens something" and "It deletes
 something" each take a tap every time, never a spoken yes; "It tells people" is named on the card and takes no spoken
 yes. A Home Assistant domain Robot doesn't know (a switch, a button, a number, a select), a `send_command` in any
-domain, and a script, scene, group or automation count as code Robot can't see: a tap, never a spoken yes. Anyone who can make your Home Assistant's devices' names can
+domain, and a script, scene, group or automation count as code Robot can't see: a tap, never a spoken yes. One
+exception is yours to make: on an operation that turns a `switch` or an `input_boolean` on or off or toggles it, or
+presses a `button` or an `input_button`, with no mark set, you can turn on "A spoken yes may approve this" for something
+safe to approve by voice, like a lamp on a plug. It's off unless you turn it on, it holds only while every device the
+operation reaches is of that same kind, a mark turns it off for good, and a connection or backup someone else made
+comes with it off. Every other domain Robot can't place (a number, a select, a text, an update, a spoken announcement)
+never offers it. It's kept in its own file beside your connections, so an older Robot reads them as before and asks for
+a tap. Anyone who can make your Home Assistant's devices' names can
 put words in what Robot shows you; they are shown as information and never act.
 
 Robot's voices for other apps (Robot as the phone's text-to-speech engine, Settings › Voice) read text that any app can

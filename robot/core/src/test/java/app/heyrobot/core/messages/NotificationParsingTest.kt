@@ -210,6 +210,21 @@ class NotificationParsingTest {
         assertFalse(Character.isHighSurrogate(cut.last()))
     }
 
+    /** Security 1.4 round 6: fillers that draw nothing (Arabic letter mark, Hangul fillers) never make a blank-looking name. */
+    @Test fun blankLookingLettersLeaveNoName() {
+        val blanks = listOf("\u061C", "\u115F", "\u1160", "\u3164", "\uFFA0")
+        for (b in blanks) {
+            assertNull(b, NotificationParsing.cleanName(b))
+            assertNull(b, NotificationParsing.cleanName("$b $b$b"))
+            assertEquals(b, "Mom Martin", NotificationParsing.cleanName("${b}Mom $b Martin$b"))
+            assertEquals(b, "ab", NotificationParsing.cleanText("a${b}b"))
+        }
+        assertNull(NotificationParsing.cleanName(blanks.joinToString("")))
+        // Real Hangul and Arabic stay.
+        assertEquals("\uD55C\uAE00", NotificationParsing.cleanName("\uD55C\uAE00"))
+        assertEquals("\u0633\u0627\u0645", NotificationParsing.cleanName("\u0633\u0627\u0645"))
+    }
+
     @Test fun idsAreStableAndHoldNoText() {
         val a = NotificationParsing.messageId(MessageApp.SIGNAL, "42", T, "signal-42", "secret words", null)
         assertEquals(a, NotificationParsing.messageId(MessageApp.SIGNAL, "42", T, "signal-42", "secret words", null))

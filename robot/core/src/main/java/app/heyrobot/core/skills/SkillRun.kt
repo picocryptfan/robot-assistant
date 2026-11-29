@@ -74,6 +74,13 @@ enum class SkillRunCode(override val id: Int, override val title: String) : LogC
     CONTINUED(9, "continued after a tap"),
     /** Connections plan §5.2: a step's connection, app or script is gone (SkillCheck.attention). */
     NEEDS_ATTENTION(10, "needs attention"),
+    /** Skills 1.2: a home-screen shortcut's skill is gone, was renamed, or its secret doesn't match (SkillShortcut). */
+    SHORTCUT_GONE(11, "shortcut: skill gone"), SHORTCUT_RENAMED(12, "shortcut: skill renamed"), SHORTCUT_WRONG(13, "shortcut: wrong secret"),
+    SHORTCUT_CARD(14, "shortcut: card shown"),
+    /** Skills 1.2: skills.json couldn't be read for a tap; the tap's one-time token was used or past its minute. */
+    SHORTCUT_UNREADABLE(15, "shortcut: skills unreadable"), SHORTCUT_EXPIRED(16, "shortcut: tap expired or used"),
+    /** A home-screen shortcut's skill isn't among those read, and some skills couldn't be read (SkillShortcut.skipped). */
+    SHORTCUT_SKIPPED(17, "shortcut: skill maybe unreadable"),
 }
 
 /** The voice log's codes for a skill made or changed (SKILL_EDIT's a). Stable numbers. */

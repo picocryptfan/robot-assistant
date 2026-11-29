@@ -1,6 +1,5 @@
 package app.heyrobot.core
 
-import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -78,7 +77,7 @@ class LiveHedge(question: String, private val hold: Int = HOLD) {
         private val LIVE_ASK = Regex("""\b(?:$TOPICS|right\s+now|today|tonight|currently|aujourd'hui|maintenant|ce\s+soir|en\s+ce\s+moment)\b""")
 
         private fun plain(s: String): String =
-            Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").replace('’', '\'').lowercase(Locale.ROOT)
+            Fold.marks(s).replace('’', '\'').lowercase(Locale.ROOT)
 
         /** A question about something live: its reply is never changed. */
         fun live(question: String): Boolean = LIVE_ASK.containsMatchIn(plain(question))

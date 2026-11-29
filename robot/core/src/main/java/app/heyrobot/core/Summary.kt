@@ -11,7 +11,6 @@ import app.heyrobot.core.i18n.Langs
 import app.heyrobot.core.i18n.ListKind
 import app.heyrobot.core.i18n.Phrase
 import org.json.JSONObject
-import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -81,7 +80,7 @@ object SummaryPlanner {
 
     /** "[14:03] Marie (fr): text", the line format Gemma reads. */
     fun line(time: String, speaker: String, lang: String?, text: String): String =
-        "[$time] $speaker (${lang ?: "?"}): " + text.replace(Regex("\\s+"), " ").trim()
+        "[$time] $speaker (${lang ?: "?"}): " + Spaces.oneLine(text)
 
     /**
      * A speaker as Gemma reads them: the name you gave, else "User" for you, "Speaker 2" for S2, "Unknown speaker" for
@@ -90,8 +89,7 @@ object SummaryPlanner {
     fun speakerName(t: Transcript, label: String): String = t.names[label] ?: when {
         label == t.me || label == SpeakerClusterer.ME -> "User" // l10n: not text (the transcript as the model reads it, English)
         label == SpeakerClusterer.UNKNOWN -> "Unknown speaker" // l10n: not text (the transcript as the model reads it, English)
-        Regex("S(\\d+)\\D*").matches(label) -> "Speaker " + Regex("\\d+").find(label)!!.value // l10n: not text (the transcript as the model reads it, English)
-        else -> label
+        else -> SPEAKER_LABEL.matchEntire(label)?.let { "Speaker " + it.groupValues[1] } ?: label // l10n: not text (the transcript as the model reads it, English)
     }
 
     /** A transcript's lines as Gemma reads them. Translations are left out: Gemma reads both languages. */
@@ -154,6 +152,7 @@ object SummaryPlanner {
     }
 
     private val TIME = Regex("""^\[(\d{1,2}:\d{2})]""")
+    private val SPEAKER_LABEL = Regex("S(\\d+)\\D*")
 
     /** The "14:03" a line starts with. */
     fun timeOf(line: String): String = TIME.find(line)?.groupValues?.get(1) ?: ""
@@ -223,9 +222,12 @@ data class SummaryMiss(val text: String, val kind: Kind) {
  * cheap and deterministic, and catches the worst small-model mistake: a number or a name made up.
  */
 object SummaryCheck {
-    private val TIME_REF = Regex("""\[(\d{1,2}):(\d{2})]""")
+    internal val TIME_REF = Regex("""\[(\d{1,2}):(\d{2})]""")
     private val NUMBER = Regex("""\d+(?:[.,\u00A0\u202F ]\d+)*(?:\s?(?:h\b|min\b|%|\$|€))?""")
     private val WORD = Regex("""\p{L}[\p{L}'’]*""")
+
+    /** A [TIME_REF] match as the "09:05" key a transcript line's time is found by. */
+    internal fun key(m: MatchResult): String = m.groupValues[1].padStart(2, '0') + ":" + m.groupValues[2]
 
     /** Number words up to twenty and the tens, English and French: "five" in the transcript backs a "5" in the summary. */
     private val NUMBER_WORDS: Map<String, Int> = run {
@@ -265,7 +267,7 @@ object SummaryCheck {
         "avant", "puis", "ensuite", "aussi", "quand", "si", "dans", "pour", "avec", "par", "de", "et", "mais", "ou", "pas", "rien", "qui", "quoi",
         "pourquoi", "comment", "lequel", "resume", "points", "questions", "ouvertes", "chiffres", "faire", "a")
 
-    private fun plain(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+    private fun plain(s: String): String = Fold.marks(s)
         .lowercase(Locale.ROOT).replace('’', '\'').removeSuffix("'s")
 
     private fun digits(s: String): String = s.filter(Char::isDigit)
@@ -290,7 +292,7 @@ object SummaryCheck {
 
         // [hh:mm] references point at lines.
         for (m in TIME_REF.findAll(summary)) {
-            val t = m.groupValues[1].padStart(2, '0') + ":" + m.groupValues[2]
+            val t = key(m)
             if (times.isNotEmpty() && t !in timeSet) out.getOrPut("t$t") { SummaryMiss(t, SummaryMiss.Kind.TIME) }
         }
         val text = summary.replace(TIME_REF, " ")
@@ -518,7 +520,7 @@ class ConsentCard private constructor(
             // The names you gave go wherever they appear, when you asked: the card says what is left.
             val swap = if (anonymize) NameSwap.of(t, label) else null
             val lines = t.lines.joinToString("\n") { l ->
-                var text = l.text.replace(Regex("\\s+"), " ").trim()
+                var text = Spaces.oneLine(l.text)
                 if (swap != null) text = swap(text)
                 SummaryPlanner.line(TranscriptExport.clock(meta, l.t0, zone), label.getValue(l.speaker), l.lang, text)
             }

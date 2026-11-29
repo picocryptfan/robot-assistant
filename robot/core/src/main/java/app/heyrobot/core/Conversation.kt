@@ -111,7 +111,7 @@ data class ChatTurn(
 
 data class StoredConversation(val id: String, val created: Long, val updated: Long, val turns: List<ChatTurn>) {
     val title: String get() = titleOf(turns)
-    val preview: String get() = turns.lastOrNull { it.role == TurnRole.ASSISTANT && !it.error }?.text?.let(::oneLine)?.take(120) ?: ""
+    val preview: String get() = turns.lastOrNull { it.role == TurnRole.ASSISTANT && !it.error }?.text?.let(Spaces::oneLine)?.take(120) ?: ""
     /** A helper took part: the History screen shows a small cloud (or a house for a server on your network). */
     val fromHelper: Boolean get() = turns.any { it.fromHelper }
 
@@ -127,7 +127,7 @@ data class StoredConversation(val id: String, val created: Long, val updated: Lo
         /** A conversation's title: its first question, cut to 60 characters, or what it began with. */
         fun titleTextOf(turns: List<ChatTurn>): Phrase {
             val first = turns.firstOrNull { it.role == TurnRole.USER } ?: return TurnStrings.newConversation()
-            val t = oneLine(first.text)
+            val t = Spaces.oneLine(first.text)
             if (t.isEmpty()) return when (first.attachment) {
                 Attachment.PHOTO -> TurnStrings.titlePhoto()
                 Attachment.SCREEN -> TurnStrings.titleScreen()
@@ -137,7 +137,6 @@ data class StoredConversation(val id: String, val created: Long, val updated: Lo
             return Phrase.plain(if (t.length <= 60) t else t.take(57).trimEnd() + "…")
         }
 
-        private fun oneLine(s: String) = s.replace(Regex("\\s+"), " ").trim()
     }
 }
 
@@ -275,7 +274,7 @@ object ConversationCodec {
             // information and which makes every later action ask. "compat" marks it, so this Robot reads it back as nothing.
             // Skills connections (C4): so does a connection's answer (content), which an older Robot drops with its record.
             // 1.4 Lists: the same for a list read aloud, whose add_to_list record an older Robot drops too.
-            if (t.actions.any { it.tool in FILE_TOOLS || (it.tool == ToolName.CONNECTION && it.content) } || app.heyrobot.core.lists.ListQuote.of(t))
+            if (t.actions.any { it.tool in FILE_TOOLS || (it.tool == ToolName.CONNECTION && it.content) } || app.heyrobot.core.lists.ListQuote.of(t) || Quoted.other(t))
                 put(JSONObject().put("tool", Quoted.record().tool.id).put("summary", Quoted.record().summary)
                 .put("status", ActionStatus.DONE.name).put("content", true).put(COMPAT, true))
         })

@@ -22,8 +22,11 @@ object ReadOnlyCommands {
     private val API = setOf("termux-battery-status", "termux-audio-info", "termux-camera-info", "termux-tts-engines")
     private val GREP = setOf("grep", "egrep", "fgrep")
 
-    /** Features allowed at all: | (into a filter), globs (for listings), ~ and $HOME. */
-    private val FEATURES = setOf(ShellFeature.PIPE, ShellFeature.GLOB, ShellFeature.TILDE, ShellFeature.PARAMETER)
+    /**
+     * Features allowed at all: | (into a filter), ~ and $HOME. 1.4 (security-14): no unquoted glob or brace list, not even
+     * for a listing: bash makes their words after Robot checked them (a file named -delete matched by "find ~ -type f *").
+     */
+    private val FEATURES = setOf(ShellFeature.PIPE, ShellFeature.TILDE, ShellFeature.PARAMETER)
 
     /** [parse] is on the allowlist. */
     fun allows(parse: ShellParse): Boolean {
@@ -42,7 +45,7 @@ object ReadOnlyCommands {
 
     /** No substitution, $'…', or parameter but $HOME; a name of the program without a path. */
     private fun wordOk(w: ShellWord): Boolean =
-        !w.substitutes && !w.ansiC && w.params.all { it == "HOME" } && w.value.length <= 1024 && !CommandAnalyzer.hidden(w.value)
+        !w.substitutes && !w.ansiC && !w.glob && !w.brace && w.params.all { it == "HOME" } && w.value.length <= 1024 && !CommandAnalyzer.hidden(w.value)
 
     private fun first(c: ShellCommand, piped: Boolean): Boolean {
         val name = c.words[0].value
@@ -54,7 +57,7 @@ object ReadOnlyCommands {
             "date" -> v.none { it == "-s" || it.startsWith("--set") || it == "-f" || it.startsWith("--file") || (it.startsWith("-") && !it.startsWith("--") && 's' in it) } &&
                 positionals(v).all { it.startsWith("+") }
             "hostname" -> v.all { it in setOf("-s", "-f", "-i", "-I", "-d", "-a", "-A", "--short", "--fqdn", "--long", "--ip-address", "--all-ip-addresses", "--domain", "--alias") }
-            in METADATA -> v.none { it.startsWith("--files0-from") || it == "-C" || it == "--compile" } && paths(args, content = false)
+            in METADATA -> v.none { it.startsWith("--files0-from") || it == "-C" || it == "--compile" } && !followsLinks(name, v) && paths(args, content = false)
             in CONTENT -> v.none { it == "-f" || it == "-F" || it.startsWith("--follow") || it == "--retry" || it.startsWith("--pid") ||
                 (name == "tail" && it.startsWith("-") && !it.startsWith("--") && ('f' in it || 'F' in it)) } && paths(args, content = true)
             "find" -> find(args)
@@ -94,8 +97,8 @@ object ReadOnlyCommands {
     }
 
     /**
-     * Every argument that isn't an option is a path in ~ or $PREFIX, not private; [content] (the program reads what is in
-     * it): no glob and nothing hidden (dotfiles such as ~/.bash_history hold what you typed).
+     * Every argument that isn't an option is a path in ~ or $PREFIX, not private, not in shared storage, without a glob;
+     * [content] (the program reads what is in it): nothing hidden (dotfiles such as ~/.bash_history hold what you typed).
      */
     private fun paths(args: List<ShellWord>, content: Boolean, skip: Set<Int> = emptySet()): Boolean {
         var rest = false
@@ -113,13 +116,32 @@ object ReadOnlyCommands {
         val path = TermuxPaths.resolve(w) ?: return false
         if (!(TermuxPaths.inHome(path) || TermuxPaths.inPrefix(path))) return false
         if (CommandAnalyzer.privatePath(w.value) || CommandAnalyzer.privatePath(path)) return false
-        if (content) {
-            if (w.glob) return false
-            if (path.removePrefix(TermuxPaths.FILES).split('/').any { it.startsWith(".") }) return false
-            // Shared storage holds your own documents and photos: reading them asks first.
-            if (TermuxPaths.shared(path)) return false
-        }
+        if (w.glob) return false
+        // Shared storage holds your own documents and photos: reading them, or listing their names, asks first.
+        if (TermuxPaths.shared(path)) return false
+        if (content && path.removePrefix(TermuxPaths.FILES).split('/').any { it.startsWith(".") }) return false
         return true
+    }
+
+    /**
+     * security-14 -h-b: options that follow links (ls -L and -H, du -L, -H and -D, stat -L, file -L, grep -R), alone, in a
+     * cluster (-RL) or abbreviated (--deref): a link in ~ can lead to shared storage, which Robot only knows by its name.
+     */
+    private val LINK_SHORT = mapOf("ls" to "LH", "du" to "LHD", "stat" to "L", "file" to "L", "grep" to "R")
+    private val LINK_LONG = mapOf(
+        "ls" to listOf("--dereference", "--dereference-command-line", "--dereference-command-line-symlink-to-dir"),
+        "du" to listOf("--dereference", "--dereference-args"), "stat" to listOf("--dereference"), "file" to listOf("--dereference"),
+        "grep" to listOf("--dereference-recursive"))
+
+    private fun followsLinks(name: String, v: List<String>): Boolean {
+        val short = LINK_SHORT[name] ?: return false
+        val long = LINK_LONG[name].orEmpty()
+        for (a in v) {
+            if (a == "--") break
+            if (a.startsWith("--")) { val n = a.substringBefore('='); if (long.any { it.startsWith(n) }) return true }
+            else if (a.startsWith("-") && a.any { it in short }) return true
+        }
+        return false
     }
 
     private fun positionals(v: List<String>): List<String> {
@@ -140,6 +162,8 @@ object ReadOnlyCommands {
     private fun find(args: List<ShellWord>): Boolean {
         val forbidden = setOf("-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls")
         if (args.any { it.value in forbidden }) return false
+        // security-14 -h-b: -follow is -L written as a test; -files0-from reads the start points from a file Robot never saw.
+        if (args.any { it.value == "-follow" || it.value.startsWith("-files0-from") }) return false
         val leadArgs = args.takeWhile { it.value in setOf("-H", "-L", "-P") }
         // -L follows every link and -H a start path that is a link (~/link to /etc): either can read outside ~ and
         // $PREFIX, so they aren't read-only here (the command shows its card). -P, never following links, is.
@@ -157,6 +181,7 @@ object ReadOnlyCommands {
     /** grep: files as for cat; -r only below a folder in ~ (not ~ itself, whose hidden folders hold keys). */
     private fun grep(args: List<ShellWord>): Boolean {
         val v = args.map { it.value }
+        if (followsLinks("grep", v)) return false
         val recursive = v.any { it == "--recursive" || it == "--dereference-recursive" || it.startsWith("--directories=recurse") ||
             (it.startsWith("-") && !it.startsWith("--") && ('r' in it || 'R' in it)) } || (v.indexOf("-d").let { it >= 0 && v.getOrNull(it + 1) == "recurse" })
         val patternGiven = v.any { it == "-e" || it == "-f" || it.startsWith("--regexp") || it.startsWith("--file") || (it.startsWith("-e") && it.length > 2) }

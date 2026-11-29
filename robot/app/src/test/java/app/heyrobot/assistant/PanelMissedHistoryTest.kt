@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant
 
+import app.heyrobot.Repo
 import app.heyrobot.core.ChatTurn
 import app.heyrobot.core.ConversationCodec
 import app.heyrobot.core.StoredConversation
@@ -54,7 +55,7 @@ class PanelMissedHistoryTest {
      * VoiceHub's context, so no JVM test reaches that branch: this reads it, and goes red if the guard goes.
      */
     @Test fun thePanelsMissedBranchKeepsTheCountsBeforeItSpeaks() {
-        val root = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+        val root = Repo.root
         val code = File(root, "app/src/main/java/app/heyrobot/assistant/PanelMessages.kt").readText()
         val start = code.indexOf("if (cmd is MessageCommand.Missed) {")
         val end = code.indexOf("return say(replyId, reply, lang)", start)

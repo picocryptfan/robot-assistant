@@ -39,6 +39,12 @@ object SkillPolicy {
         else -> SkillGo.Run
     }
 
+    /**
+     * Skills 1.2: a home-screen shortcut's tap shows the card even at Just do it (design §4.6), and as at Ask first only a
+     * tap answers it while a message someone sent is in the conversation ([messages]); a refusal stays one.
+     */
+    fun shortcut(go: SkillGo, messages: Boolean): SkillGo = if (go == SkillGo.Run) SkillGo.Card(tapOnly = messages) else go
+
     /** "“Good night” needs attention. Check its steps in Settings › Skills." */
     fun needsAttention(s: Skill): Phrase = SkillStrings.needsAttention("name" to s.name, "page" to UiStrings.inSettings(UiStrings.skills))
 

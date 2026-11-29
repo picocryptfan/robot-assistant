@@ -6,6 +6,7 @@ import app.heyrobot.core.link.requests.Ack
 import app.heyrobot.core.link.requests.AckState
 import app.heyrobot.core.link.requests.Bodies
 import app.heyrobot.core.link.requests.Caps
+import app.heyrobot.core.link.requests.WalkStep
 import app.heyrobot.core.link.requests.CardOffer
 import app.heyrobot.core.link.requests.EtaTell
 import app.heyrobot.core.link.requests.EvAccept
@@ -85,6 +86,7 @@ class LinkRequestsTest {
         /** One body of every type, as the code that sends it would make it. */
         fun samples(): List<LinkBody> = listOf(
             Caps.of("Sam"), NetHint(LinkMode.PRIVATE, push, OnionKey(ByteArray(32) { 5 }), listOf(lan), A, ByteArray(32) { 6 }), ModeRaise(), ModeLower(), Unpair(), Ack(A, AckState.HANDLED),
+            WalkStep(PairWalk.COMPARE, PairWalk.MATCH),
             FbAsk(T, T + 21_600), FbReply(A, T, T + 21_600, listOf(Span(T, T + 1_800), Span(T + 3_600, T + 21_600))),
             EvPropose(A, 1, dinner), EvAccept(A, 1, T + 3_600), EvDecline(A, 1, "Busy that night"), EvChange(A, 2, dinner.copy(times = listOf(T + 90_000))),
             EvCancel(A, 3),
@@ -95,7 +97,7 @@ class LinkRequestsTest {
             app.heyrobot.core.link.requests.GrpStatus(A, 1, listOf(app.heyrobot.core.link.requests.GrpPerson("Sam", app.heyrobot.core.link.requests.GrpWho.IN))), FoldJoin(A, "Cottage"), FoldOp(A, B, 1, FoldOpKind.ADD, C), FoldLeave(A),
             // L4: as a sender makes one, the canonical subset (LinkVCard; LinkVCardTest reads it in :linkparse's place).
             CardOffer.of(ContactCard("Sam Tremblay", phones = listOf("+15145550101"))),
-            EtaTell(10, "the station"), RemOffer("Bring the charger", T + 86_400),
+            EtaTell(10, "the station"), RemOffer("Bring the charger", T + 86_400), RemOffer("Pick up the kids", T + 86_400, at = true), RemOffer("Bring the tent", T + 86_400, java.time.LocalDate.of(2026, 10, 23)),
             QAsk("What's the wifi password at the cottage?"), QReply(A, text = "It's on the fridge."),
             LsOffer(A, "Shopping", 1, 1, listOf(ListItem(B, 3, "Oat milk", false, 1_000, "2 L"))),
             LsOp(A, listOf(ListOp(B, 4, ListItem(B, 4, "Oat milk", true, 1_000, "2 L")), ListOp(C, 2))),

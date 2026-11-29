@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant
 
+import app.heyrobot.Repo
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -8,7 +9,7 @@ import java.io.File
 
 /** The copy's turn in the panel (PanelWiki): review-wikipedia-p4's and -b's Lows. */
 class WikiPanelLowsTest {
-    private val wiki = File("src/main/java/app/heyrobot/assistant/PanelWiki.kt").readText()
+    private val wiki = File(Repo.root, "app/src/main/java/app/heyrobot/assistant/PanelWiki.kt").readText()
 
     /** L5 and review-b's :46: a stop is never taken for a failure, and the copies' JSON is read only for the copy's kind of question. */
     @Test fun aStopIsRethrownAndTheRouteComesFirst() {

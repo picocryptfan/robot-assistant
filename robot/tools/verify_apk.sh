@@ -59,6 +59,10 @@ ROBOT="$(cd "$(dirname "$0")/.." && pwd)"
 BT="${ANDROID_HOME:-/opt/android-sdk}/build-tools/$(sed -n "s/^ *robotBuildTools = '\([^']*\)'.*/\1/p" "$ROBOT/build.gradle")"
 [ -x "$BT/aapt2" ] || { echo "No build tools at $BT (set ANDROID_HOME)"; exit 1; }
 NDK_BIN="${ANDROID_NDK_HOME:-${ANDROID_HOME:-/opt/android-sdk}/ndk/27.1.12297006}/toolchains/llvm/prebuilt/linux-x86_64/bin"
+# llvm-readelf: the NDK's, any NDK's, or the system's.
+RE="$NDK_BIN/llvm-readelf"
+[ -x "$RE" ] || RE=$(ls "${ANDROID_HOME:-/opt/android-sdk}"/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf 2>/dev/null | head -1)
+[ -n "$RE" ] || RE=readelf
 EXPECT_CERT=402557a46a491750688a3dff714100fe1d20b2f61193a912358c2edd341a6b6a
 fails=0
 pass() { echo "PASS  $*"; }
@@ -72,6 +76,32 @@ hasnt() { grep -qF -- "$1" <<<"$2" && fail "$3" || pass "$3"; }
 subtree() { echo "$mf" | awk -v n="\"$1\"" '/^ *E: (service|receiver|activity|provider) /{ on=0 } index($0, n){ on=1 } on'; }
 # The element's own attribute lines (before its first child element).
 elem() { echo "$mf" | awk -v n="\"$1\"" '/^ *E: /{ if (index(b, n)) print b; b="" } { b = b "\n" $0 } END { if (index(b, n)) print b }'; }
+# One component's intent-filter actions, sorted, space-separated (BLOCK is its subtree).
+actions_of() { grep -A1 'E: action' <<<"$1" | grep -o 'name(0x01010003)="[^"]*"' | sed 's/.*="//; s/"$//' | sort | tr '\n' ' '; }
+# BLOCK has exactly one intent filter; NAME names it in the line.
+one_filter() { [ "$(grep -c 'E: intent-filter' <<<"$1")" = 1 ] && pass "$2 has one intent filter" || fail "$2 filters: $(grep -c 'E: intent-filter' <<<"$1")"; }
+# CLASS (after app.heyrobot.) is a private receiver: in the manifest, the main process, not exported, no filter.
+private_receiver() {
+  local e; e=$(elem "app.heyrobot.$1")
+  has "\"app.heyrobot.$1\"" "$mf" "manifest has $1"
+  hasnt 'process(0x01010011)' "$e" "${1##*.} in the main process"
+  has 'exported(0x01010010)=false' "$e" "${1##*.} not exported"
+  hasnt 'intent-filter' "$(subtree "app.heyrobot.$1")" "${1##*.} has no intent filter"
+}
+# CLASS (after app.heyrobot.) is a home-screen widget's provider: main process, exported for the system's broadcasts
+# alone, one filter of exactly APPWIDGET_UPDATE with no data, and its widget meta-data.
+widget_provider() {
+  local n=${1##*.} e s acts; e=$(elem "app.heyrobot.$1"); s=$(subtree "app.heyrobot.$1")
+  has "\"app.heyrobot.$1\"" "$mf" "manifest has $1"
+  hasnt 'process(0x01010011)' "$e" "$n in the main process"
+  has 'exported(0x01010010)=true' "$e" "$n exported (a widget provider)"
+  has 'permission(0x01010006)="android.permission.BIND_APPWIDGET"' "$e" "$n takes only the system's broadcasts"
+  one_filter "$s" "$n"
+  acts=$(actions_of "$s")
+  [ "$acts" = "android.appwidget.action.APPWIDGET_UPDATE " ] && pass "$n takes exactly APPWIDGET_UPDATE" || fail "$n actions: $acts"
+  hasnt 'E: data' "$s" "$n's filter takes no data"
+  has '"android.appwidget.provider"' "$s" "$n has its widget meta-data"
+}
 
 cert=$("$BT/apksigner" verify --print-certs "$APK" 2>/dev/null | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)
 [ "$cert" = "$EXPECT_CERT" ] && pass "signer $cert (Robot release key)" || fail "signer '$cert'"
@@ -102,7 +132,8 @@ grep -qw 0x504b4453 <<<"$blockids" && fail "dependency-info block 0x504b4453 in 
 # its fingerprint or its class, in any entry (tools/report_key_hits.py; main's ReportKeys names the class to look it up).
 keyhits=$(python3 -I "$ROBOT/tools/report_key_hits.py" "$APK" "$ROBOT/app/src/debug/java/app/heyrobot/sys/ReportTestKey.kt"); kv=$?
 [ "$kv" = 0 ] && [ -z "$keyhits" ] && pass "no debug report key in the APK" || fail "the debug report key (or its class) in: ${keyhits:-nothing read}"
-grep -qx 'META-INF/version-control-info.textproto' <<<"$(unzip -Z1 "$APK")" && fail "META-INF/version-control-info.textproto in the APK" || pass "no META-INF/version-control-info.textproto"
+entries=$(unzip -Z1 "$APK")
+grep -qx 'META-INF/version-control-info.textproto' <<<"$entries" && fail "META-INF/version-control-info.textproto in the APK" || pass "no META-INF/version-control-info.textproto"
 badging=$("$BT/aapt2" dump badging "$APK" 2>/dev/null)
 # The version is app/build.gradle's (tools/bump_version.sh sets it), never repeated here.
 vcode=$(sed -nE "s/^ +versionCode ([0-9]+)$/\1/p" "$ROBOT/app/build.gradle")
@@ -129,8 +160,13 @@ has '="ai.robot_app.files_out"' "$idattrs" "Robot Files' hand-off provider's aut
 has '="ai.robot_app.capture"' "$idattrs" "capture provider's authority ai.robot_app.capture"
 has '="ai.robot_app.androidx-startup"' "$idattrs" "AndroidX Startup's provider named after the ID too (its library's own placeholder)"
 # 1.1: the Phone lock cover's own task (ai.robot_app.lock) makes ten; 1.4 Lists' widget picker (ai.robot_app.widget) eleven;
-# the app pause cover's own task (ai.robot_app.pause) twelve.
-[ "$(grep -c 'taskAffinity(' <<<"$idattrs")" = 12 ] && pass "twelve task affinities" || fail "task affinities: $(grep 'taskAffinity(' <<<"$idattrs")"
+# the app pause cover's own task (ai.robot_app.pause) twelve; Skills 1.2's shortcut window (ai.robot_app.shortcut) thirteen.
+# L12: the exact names, not their count, so a wrong one in a right count fails, naming it (a repeat counts as extra).
+want_aff=$(printf 'ai.robot_app.%s\n' capture car check delete headset lock pause pick shortcut summary transcribe voiceprint widget | sort)
+got_aff=$(grep -o 'taskAffinity([^)]*)="[^"]*"' <<<"$idattrs" | sed -E 's/.*="([^"]*)"$/\1/' | sort)
+aff_missing=$(comm -23 <(echo "$want_aff") <(echo "$got_aff") | tr '\n' ' ')
+aff_extra=$(comm -13 <(echo "$want_aff") <(echo "$got_aff") | tr '\n' ' ')
+[ -z "$aff_missing$aff_extra" ] && pass "the thirteen task affinities, by name" || fail "task affinities: missing [${aff_missing% }], extra [${aff_extra% }]"
 [ -z "$(grep -v '="ai\.robot_app\.' <<<"$idattrs")" ] && pass "authorities and task affinities all ai.robot_app.*" || fail "not ai.robot_app: $(grep -v '="ai\.robot_app\.' <<<"$idattrs")"
 hasnt '"app.heyrobot.permission.' "$mf" "no app.heyrobot permission (0.9's)"
 for c in assistant.RobotVoiceService assistant.RobotSessionService assistant.RobotRecognitionService assistant.CaptureActivity brain.BrainService mt.MtService boot.BootReceiver boot.BootCheckReceiver ui.MainActivity \
@@ -184,66 +220,40 @@ has 'process(0x01010011)=":voice"' "$chk" "GpuCheckService in :voice"
 has 'exported(0x01010010)=false' "$chk" "GpuCheckService not exported"
 has 'permission(0x01010006)="ai.robot_app.permission.INTERNAL"' "$chk" "GpuCheckService guarded by the signature permission"
 hasnt 'intent-filter' "$(subtree app.heyrobot.assistant.GpuCheckService)" "GpuCheckService has no intent filter"
+# isolated_service CLASS PROC NAME: a service in an isolated process of its own, bound only by Robot's own code by class name:
+# in ":PROC", isolated, not exported, no permission either way, no shared isolated process, not from the app zygote, not
+# external, no foreground service type, not direct-boot aware, no intent filter, and nothing else in its process
+# (simplify-14 b02-35: one list for all five, which had drifted apart).
+isolated_service() {
+  local cls=$1 proc=$2 name=$3 e n a
+  e=$(elem "$cls")
+  has "\"$cls\"" "$mf" "manifest has ${cls#app.heyrobot.}"
+  has "process(0x01010011)=\":$proc\"" "$e" "$name in :$proc"
+  has 'isolatedProcess(0x010103a9)=true' "$e" "$name runs in an isolated process"
+  has 'exported(0x01010010)=false' "$e" "$name not exported"
+  for a in 'permission(0x01010006)' allowSharedIsolatedProcess useAppZygote externalService foregroundServiceType directBootAware; do
+    hasnt "$a" "$e" "$name has no $a"
+  done
+  hasnt 'intent-filter' "$(subtree "$cls")" "$name has no intent filter"
+  n=$(grep -c "process(0x01010011)=\":$proc\"" <<<"$mf")
+  [ "$n" = 1 ] && pass "nothing else runs in :$proc" || fail "components in :$proc: $n"
+}
 # 0.4.5: llama.cpp runs in its own isolated process (a uid of its own: no permissions, no network, none of Robot's files),
 # which only :brain binds: not exported, no permission either way, no shared isolated process, not from the app zygote.
-llm=$(elem app.heyrobot.brain.LlamaService)
-has '"app.heyrobot.brain.LlamaService"' "$mf" "manifest has brain.LlamaService"
-has 'process(0x01010011)=":llama"' "$llm" "LlamaService in :llama"
-has 'isolatedProcess(0x010103a9)=true' "$llm" "LlamaService runs in an isolated process"
-has 'exported(0x01010010)=false' "$llm" "LlamaService not exported"
-for a in 'permission(0x01010006)' allowSharedIsolatedProcess useAppZygote externalService; do
-  hasnt "$a" "$llm" "LlamaService has no $a"
-done
-hasnt '"android.intent.action' "$(subtree app.heyrobot.brain.LlamaService)" "LlamaService has no intent filter"
+isolated_service app.heyrobot.brain.LlamaService llama LlamaService
 # 1.4, Robot Files: the isolated reader, :files (files-1.4-plan.md §4.3, §5.5), set up as :llama is: bound only by Robot's
 # FileParseLink (a fresh isolated instance each time), not exported, no permission either way, no shared isolated process,
 # not from the app zygote, no intent filter, and nothing else in its process.
-fps=$(elem app.heyrobot.parse.FileParseService)
-has '"app.heyrobot.parse.FileParseService"' "$mf" "manifest has parse.FileParseService"
-has 'process(0x01010011)=":files"' "$fps" "FileParseService in :files"
-has 'isolatedProcess(0x010103a9)=true' "$fps" "FileParseService runs in an isolated process"
-has 'exported(0x01010010)=false' "$fps" "FileParseService not exported"
-for a in 'permission(0x01010006)' allowSharedIsolatedProcess useAppZygote externalService foregroundServiceType; do
-  hasnt "$a" "$fps" "FileParseService has no $a"
-done
-hasnt '"android.intent.action' "$(subtree app.heyrobot.parse.FileParseService)" "FileParseService has no intent filter"
-[ "$(grep -c 'process(0x01010011)=":files"' <<<"$mf")" = 1 ] && pass "nothing else runs in :files" || fail "components in :files: $(grep -c 'process(0x01010011)=":files"' <<<"$mf")"
+isolated_service app.heyrobot.parse.FileParseService files FileParseService
 # 1.5, Robot to Robot (robot-to-robot-plan.md §5.1, §5.3; job L4): the isolated reader of what other Robots send, :linkparse,
 # set up as :files is: bound only by :link's LinkParseLink (a fresh isolated instance while :link is awake), not exported, no
 # permission either way, no shared isolated process, not from the app zygote, no intent filter, nothing else in its process.
-lps=$(elem app.heyrobot.linkparse.LinkParseService)
-has '"app.heyrobot.linkparse.LinkParseService"' "$mf" "manifest has linkparse.LinkParseService"
-has 'process(0x01010011)=":linkparse"' "$lps" "LinkParseService in :linkparse"
-has 'isolatedProcess(0x010103a9)=true' "$lps" "LinkParseService runs in an isolated process"
-has 'exported(0x01010010)=false' "$lps" "LinkParseService not exported"
-for a in 'permission(0x01010006)' allowSharedIsolatedProcess useAppZygote externalService foregroundServiceType directBootAware; do
-  hasnt "$a" "$lps" "LinkParseService has no $a"
-done
-hasnt 'intent-filter' "$(subtree app.heyrobot.linkparse.LinkParseService)" "LinkParseService has no intent filter"
-[ "$(grep -c 'process(0x01010011)=":linkparse"' <<<"$mf")" = 1 ] && pass "nothing else runs in :linkparse" || fail "components in :linkparse: $(grep -c 'process(0x01010011)=":linkparse"' <<<"$mf")"
+isolated_service app.heyrobot.linkparse.LinkParseService linkparse LinkParseService
 # Today H7b (home-design §6.1): the isolated reader of news feeds, :feedparse, set up as :linkparse is: bound only by a round of
 # news fetching (FeedParseLink, a fresh isolated instance a round), not exported, no permission, no intent filter, alone.
-fps=$(elem app.heyrobot.feedparse.FeedParseService)
-has '"app.heyrobot.feedparse.FeedParseService"' "$mf" "manifest has feedparse.FeedParseService"
-has 'process(0x01010011)=":feedparse"' "$fps" "FeedParseService in :feedparse"
-has 'isolatedProcess(0x010103a9)=true' "$fps" "FeedParseService runs in an isolated process"
-has 'exported(0x01010010)=false' "$fps" "FeedParseService not exported"
-for a in 'permission(0x01010006)' allowSharedIsolatedProcess useAppZygote externalService foregroundServiceType directBootAware; do
-  hasnt "$a" "$fps" "FeedParseService has no $a"
-done
-hasnt 'intent-filter' "$(subtree app.heyrobot.feedparse.FeedParseService)" "FeedParseService has no intent filter"
-[ "$(grep -c 'process(0x01010011)=":feedparse"' <<<"$mf")" = 1 ] && pass "nothing else runs in :feedparse" || fail "components in :feedparse: $(grep -c 'process(0x01010011)=":feedparse"' <<<"$mf")"
+isolated_service app.heyrobot.feedparse.FeedParseService feedparse FeedParseService
 # Wikipedia P1: libzim reads downloaded ZIM files in :wiki, isolated like the parsers above (wikipedia-offline-plan.md §3).
-wks=$(elem app.heyrobot.wiki.WikiService)
-has '"app.heyrobot.wiki.WikiService"' "$mf" "manifest has wiki.WikiService"
-has 'process(0x01010011)=":wiki"' "$wks" "WikiService in :wiki"
-has 'isolatedProcess(0x010103a9)=true' "$wks" "WikiService runs in an isolated process"
-has 'exported(0x01010010)=false' "$wks" "WikiService not exported"
-for a in 'permission(0x01010006)' allowSharedIsolatedProcess useAppZygote externalService foregroundServiceType directBootAware; do
-  hasnt "$a" "$wks" "WikiService has no $a"
-done
-hasnt 'intent-filter' "$(subtree app.heyrobot.wiki.WikiService)" "WikiService has no intent filter"
-[ "$(grep -c 'process(0x01010011)=":wiki"' <<<"$mf")" = 1 ] && pass "nothing else runs in :wiki" || fail "components in :wiki: $(grep -c 'process(0x01010011)=":wiki"' <<<"$mf")"
+isolated_service app.heyrobot.wiki.WikiService wiki WikiService
 # 1.5, Robot to Robot (robot-to-robot-plan.md §5.1, §5.3; job L3): ":link". LinkService, bound by name from main and :voice
 # only (not exported, Robot's signature permission, no filter); the push job's service (only the system binds it); Robot's
 # push receiver, exported with exactly the connector's five actions and nothing else in its filter; the connector's own
@@ -264,8 +274,8 @@ lprs=$(subtree app.heyrobot.r2r.LinkPushReceiver)
 has '"app.heyrobot.r2r.LinkPushReceiver"' "$mf" "manifest has r2r.LinkPushReceiver"
 has 'process(0x01010011)=":link"' "$lpr" "LinkPushReceiver in :link"
 has 'exported(0x01010010)=true' "$lpr" "LinkPushReceiver exported (a distributor app reaches it)"
-[ "$(grep -c 'E: intent-filter' <<<"$lprs")" = 1 ] && pass "LinkPushReceiver has one intent filter" || fail "LinkPushReceiver filters: $(grep -c 'E: intent-filter' <<<"$lprs")"
-lpracts=$(grep -A1 'E: action' <<<"$lprs" | grep -o 'name(0x01010003)="[^"]*"' | sed 's/.*="//; s/"$//' | sort | tr '\n' ' ')
+one_filter "$lprs" "LinkPushReceiver"
+lpracts=$(actions_of "$lprs")
 [ "$lpracts" = "org.unifiedpush.android.connector.MESSAGE org.unifiedpush.android.connector.NEW_ENDPOINT org.unifiedpush.android.connector.REGISTRATION_FAILED org.unifiedpush.android.connector.TEMP_UNAVAILABLE org.unifiedpush.android.connector.UNREGISTERED " ] \
   && pass "LinkPushReceiver takes exactly the connector's five actions" || fail "LinkPushReceiver actions: $lpracts"
 for a in 'E: data' 'E: category' directBootAware; do
@@ -289,8 +299,8 @@ for a in 'permission(0x01010006)' showWhenLocked turnScreenOn directBootAware; d
   hasnt "$a" "$fsa" "FilesShareActivity has no $a"
 done
 has 'excludeFromRecents(0x01010017)=true' "$fsa" "FilesShareActivity out of Recents"
-[ "$(grep -c 'E: intent-filter' <<<"$fss")" = 1 ] && pass "FilesShareActivity has one intent filter" || fail "FilesShareActivity filters: $(grep -c 'E: intent-filter' <<<"$fss")"
-fsacts=$(grep -A1 'E: action' <<<"$fss" | grep -o 'name(0x01010003)="[^"]*"' | sed 's/.*="//; s/"$//' | sort | tr '\n' ' ')
+one_filter "$fss" "FilesShareActivity"
+fsacts=$(actions_of "$fss")
 [ "$fsacts" = "android.intent.action.SEND android.intent.action.SEND_MULTIPLE " ] && pass "FilesShareActivity takes exactly SEND and SEND_MULTIPLE" || fail "FilesShareActivity actions: $fsacts"
 has '"android.intent.category.DEFAULT"' "$fss" "FilesShareActivity's filter has the DEFAULT category"
 has 'mimeType(0x01010026)="*/*"' "$fss" "FilesShareActivity takes any type"
@@ -309,8 +319,8 @@ has 'exported(0x01010010)=true' "$tts" "RobotTtsService exported (the phone's te
 for a in 'permission(0x01010006)' isolatedProcess directBootAware; do
   hasnt "$a" "$tts" "RobotTtsService has no $a"
 done
-[ "$(grep -c 'E: intent-filter' <<<"$tsub")" = 1 ] && pass "RobotTtsService has one intent filter" || fail "RobotTtsService filters: $(grep -c 'E: intent-filter' <<<"$tsub")"
-tacts=$(grep -A1 'E: action' <<<"$tsub" | grep -o 'name(0x01010003)="[^"]*"' | sed 's/.*="//; s/"$//' | sort | tr '\n' ' ')
+one_filter "$tsub" "RobotTtsService"
+tacts=$(actions_of "$tsub")
 [ "$tacts" = "android.intent.action.TTS_SERVICE " ] && pass "RobotTtsService takes exactly TTS_SERVICE" || fail "RobotTtsService actions: $tacts"
 has '"android.speech.tts"' "$tsub" "RobotTtsService has the android.speech.tts meta-data"
 [ "$(grep -c '"android.intent.action.TTS_SERVICE"' <<<"$mf")" = 2 ] && pass "one text-to-speech engine service (and the engines' <queries> entry)" || fail "TTS_SERVICE in the manifest: $(grep -c '"android.intent.action.TTS_SERVICE"' <<<"$mf")"
@@ -325,8 +335,8 @@ for pair in TtsCheckDataActivity:CHECK_TTS_DATA TtsSampleTextActivity:GET_SAMPLE
   done
   has 'theme(0x01010000)=@0x01030055' "$ta" "$c shows nothing (Theme.NoDisplay)"
   has 'excludeFromRecents(0x01010017)=true' "$ta" "$c out of Recents"
-  [ "$(grep -c 'E: intent-filter' <<<"$ts")" = 1 ] && pass "$c has one intent filter" || fail "$c filters: $(grep -c 'E: intent-filter' <<<"$ts")"
-  aacts=$(grep -A1 'E: action' <<<"$ts" | grep -o 'name(0x01010003)="[^"]*"' | sed 's/.*="//; s/"$//' | sort | tr '\n' ' ')
+  one_filter "$ts" "$c"
+  aacts=$(actions_of "$ts")
   [ "$aacts" = "$act " ] && pass "$c takes exactly ${act##*.}" || fail "$c actions: $aacts"
   hasnt 'E: data' "$ts" "$c's filter has no data"
 done
@@ -345,7 +355,7 @@ done
 has 'excludeFromRecents(0x01010017)=true' "$ara" "AskRobotActivity out of Recents"
 has 'noHistory(0x0101022d)=true' "$ara" "AskRobotActivity keeps no history"
 [ "$(grep -c 'E: intent-filter' <<<"$ars")" = 2 ] && pass "AskRobotActivity has two intent filters" || fail "AskRobotActivity filters: $(grep -c 'E: intent-filter' <<<"$ars")"
-aracts=$(grep -A1 'E: action' <<<"$ars" | grep -o 'name(0x01010003)="[^"]*"' | sed 's/.*="//; s/"$//' | sort | tr '\n' ' ')
+aracts=$(actions_of "$ars")
 [ "$aracts" = "android.intent.action.PROCESS_TEXT android.intent.action.SEND " ] && pass "AskRobotActivity takes exactly PROCESS_TEXT and SEND" || fail "AskRobotActivity actions: $aracts"
 [ "$(grep -c '"android.intent.category.DEFAULT"' <<<"$ars")" = 2 ] && pass "AskRobotActivity's filters have the DEFAULT category" || fail "AskRobotActivity's categories"
 artypes=$(grep -o 'mimeType(0x01010026)="[^"]*"' <<<"$ars" | sed 's/.*="//; s/"$//' | sort | tr '\n' ' ')
@@ -361,67 +371,23 @@ hasnt 'process(0x01010011)' "$fop" "FilesOutProvider in the main process"
 has 'exported(0x01010010)=false' "$fop" "FilesOutProvider not exported"
 has 'grantUriPermissions(0x0101001b)=true' "$fop" "FilesOutProvider grants per URI"
 hasnt 'permission(0x01010006)' "$fop" "FilesOutProvider guarded by no permission (grants only)"
-foe=$(elem app.heyrobot.sys.FilesOutExpiry)
-has '"app.heyrobot.sys.FilesOutExpiry"' "$mf" "manifest has sys.FilesOutExpiry"
-hasnt 'process(0x01010011)' "$foe" "FilesOutExpiry in the main process"
-has 'exported(0x01010010)=false' "$foe" "FilesOutExpiry not exported"
-hasnt 'intent-filter' "$(subtree app.heyrobot.sys.FilesOutExpiry)" "FilesOutExpiry has no intent filter"
+private_receiver sys.FilesOutExpiry
 # 1.3: the alarm that ends a hold of notifications (main, not exported, no filter).
-hoe=$(elem app.heyrobot.people.HoldEnd)
-has '"app.heyrobot.people.HoldEnd"' "$mf" "manifest has people.HoldEnd"
-hasnt 'process(0x01010011)' "$hoe" "HoldEnd in the main process"
-has 'exported(0x01010010)=false' "$hoe" "HoldEnd not exported"
-hasnt 'intent-filter' "$(subtree app.heyrobot.people.HoldEnd)" "HoldEnd has no intent filter"
+private_receiver people.HoldEnd
 # 1.4, RP6: Send's chooser answers ReportPicked when an app is picked (main, not exported, no filter).
-rpk=$(elem app.heyrobot.sys.ReportPicked)
-has '"app.heyrobot.sys.ReportPicked"' "$mf" "manifest has sys.ReportPicked"
-hasnt 'process(0x01010011)' "$rpk" "ReportPicked in the main process"
-has 'exported(0x01010010)=false' "$rpk" "ReportPicked not exported"
-hasnt 'intent-filter' "$(subtree app.heyrobot.sys.ReportPicked)" "ReportPicked has no intent filter"
+private_receiver sys.ReportPicked
 # RP5: AlarmManager's ReportExpiry, the sealed copies' sweep (main, not exported, no filter).
-rex=$(elem app.heyrobot.sys.ReportExpiry)
-has '"app.heyrobot.sys.ReportExpiry"' "$mf" "manifest has sys.ReportExpiry"
-hasnt 'process(0x01010011)' "$rex" "ReportExpiry in the main process"
-has 'exported(0x01010010)=false' "$rex" "ReportExpiry not exported"
-hasnt 'intent-filter' "$(subtree app.heyrobot.sys.ReportExpiry)" "ReportExpiry has no intent filter"
+private_receiver sys.ReportExpiry
 # 1.4 Lists (LS6; lists-plan.md §7.6, §7.7): the home-screen widget. The provider in the main process, exported (a widget
 # provider must be), one filter of exactly APPWIDGET_UPDATE, the provider meta-data, no permission; the tick receiver in the
 # main process, not exported, no filter; the setup window in the main process, exported for the home-screen app with exactly
 # APPWIDGET_CONFIGURE, no permission, never over the lock screen, out of Recents.
-lwp=$(elem app.heyrobot.ui.lists.ListsWidgetProvider)
-lws=$(subtree app.heyrobot.ui.lists.ListsWidgetProvider)
-has '"app.heyrobot.ui.lists.ListsWidgetProvider"' "$mf" "manifest has ui.lists.ListsWidgetProvider"
-hasnt 'process(0x01010011)' "$lwp" "ListsWidgetProvider in the main process"
-has 'exported(0x01010010)=true' "$lwp" "ListsWidgetProvider exported (a widget provider)"
-has 'permission(0x01010006)="android.permission.BIND_APPWIDGET"' "$lwp" "ListsWidgetProvider takes only the system's broadcasts"
-[ "$(grep -c 'E: intent-filter' <<<"$lws")" = 1 ] && pass "ListsWidgetProvider has one intent filter" || fail "ListsWidgetProvider filters: $(grep -c 'E: intent-filter' <<<"$lws")"
-lwacts=$(grep -A1 'E: action' <<<"$lws" | grep -o 'name(0x01010003)="[^"]*"' | sed 's/.*="//; s/"$//' | sort | tr '\n' ' ')
-[ "$lwacts" = "android.appwidget.action.APPWIDGET_UPDATE " ] && pass "ListsWidgetProvider takes exactly APPWIDGET_UPDATE" || fail "ListsWidgetProvider actions: $lwacts"
-hasnt 'E: data' "$lws" "ListsWidgetProvider's filter takes no data"
-has '"android.appwidget.provider"' "$lws" "ListsWidgetProvider has its widget meta-data"
-ltr=$(elem app.heyrobot.ui.lists.ListsTickReceiver)
-has '"app.heyrobot.ui.lists.ListsTickReceiver"' "$mf" "manifest has ui.lists.ListsTickReceiver"
-hasnt 'process(0x01010011)' "$ltr" "ListsTickReceiver in the main process"
-has 'exported(0x01010010)=false' "$ltr" "ListsTickReceiver not exported"
-hasnt 'intent-filter' "$(subtree app.heyrobot.ui.lists.ListsTickReceiver)" "ListsTickReceiver has no intent filter"
+widget_provider ui.lists.ListsWidgetProvider
+private_receiver ui.lists.ListsTickReceiver
 # Today H9: the home-screen widget's provider (main, exported with exactly APPWIDGET_UPDATE and its meta-data, no
 # permission) and its refresh receiver (main, not exported, no filter).
-twp=$(elem app.heyrobot.ui.today.TodayWidgetProvider)
-tws=$(subtree app.heyrobot.ui.today.TodayWidgetProvider)
-has '"app.heyrobot.ui.today.TodayWidgetProvider"' "$mf" "manifest has ui.today.TodayWidgetProvider"
-hasnt 'process(0x01010011)' "$twp" "TodayWidgetProvider in the main process"
-has 'exported(0x01010010)=true' "$twp" "TodayWidgetProvider exported (a widget provider)"
-has 'permission(0x01010006)="android.permission.BIND_APPWIDGET"' "$twp" "TodayWidgetProvider takes only the system's broadcasts"
-[ "$(grep -c 'E: intent-filter' <<<"$tws")" = 1 ] && pass "TodayWidgetProvider has one intent filter" || fail "TodayWidgetProvider filters: $(grep -c 'E: intent-filter' <<<"$tws")"
-twacts=$(grep -A1 'E: action' <<<"$tws" | grep -o 'name(0x01010003)="[^"]*"' | sed 's/.*="//; s/"$//' | sort | tr '\n' ' ')
-[ "$twacts" = "android.appwidget.action.APPWIDGET_UPDATE " ] && pass "TodayWidgetProvider takes exactly APPWIDGET_UPDATE" || fail "TodayWidgetProvider actions: $twacts"
-hasnt 'E: data' "$tws" "TodayWidgetProvider's filter takes no data"
-has '"android.appwidget.provider"' "$tws" "TodayWidgetProvider has its widget meta-data"
-trr=$(elem app.heyrobot.ui.today.TodayRefresh)
-has '"app.heyrobot.ui.today.TodayRefresh"' "$mf" "manifest has ui.today.TodayRefresh"
-hasnt 'process(0x01010011)' "$trr" "TodayRefresh in the main process"
-has 'exported(0x01010010)=false' "$trr" "TodayRefresh not exported"
-hasnt 'intent-filter' "$(subtree app.heyrobot.ui.today.TodayRefresh)" "TodayRefresh has no intent filter"
+widget_provider ui.today.TodayWidgetProvider
+private_receiver ui.today.TodayRefresh
 lsa=$(elem app.heyrobot.ui.lists.ListsWidgetSetup)
 lss=$(subtree app.heyrobot.ui.lists.ListsWidgetSetup)
 has '"app.heyrobot.ui.lists.ListsWidgetSetup"' "$mf" "manifest has ui.lists.ListsWidgetSetup"
@@ -432,8 +398,10 @@ for a in 'permission(0x01010006)' showWhenLocked turnScreenOn directBootAware; d
 done
 has 'excludeFromRecents(0x01010017)=true' "$lsa" "ListsWidgetSetup out of Recents"
 has 'taskAffinity(0x01010012)="ai.robot_app.widget"' "$lsa" "ListsWidgetSetup in its own task (ai.robot_app.widget)"
-[ "$(grep -c 'E: intent-filter' <<<"$lss")" = 1 ] && pass "ListsWidgetSetup has one intent filter" || fail "ListsWidgetSetup filters: $(grep -c 'E: intent-filter' <<<"$lss")"
-lsacts=$(grep -A1 'E: action' <<<"$lss" | grep -o 'name(0x01010003)="[^"]*"' | sed 's/.*="//; s/"$//' | sort | tr '\n' ' ')
+# Skills 1.2: a skill shortcut's window in its own task, so its tap never clears Robot's open Settings.
+has 'taskAffinity(0x01010012)="ai.robot_app.shortcut"' "$(elem app.heyrobot.assistant.skills.SkillShortcutActivity)" "SkillShortcutActivity in its own task (ai.robot_app.shortcut)"
+one_filter "$lss" "ListsWidgetSetup"
+lsacts=$(actions_of "$lss")
 [ "$lsacts" = "android.appwidget.action.APPWIDGET_CONFIGURE " ] && pass "ListsWidgetSetup takes exactly APPWIDGET_CONFIGURE" || fail "ListsWidgetSetup actions: $lsacts"
 hasnt 'E: data' "$lss" "ListsWidgetSetup's filter takes no data"
 scp=$(elem app.heyrobot.sys.ScanProvider)
@@ -625,6 +593,13 @@ hasnt 'process(0x01010011)' "$bridge" "MessagesBridge in the main process"
 has 'exported(0x01010010)=false' "$bridge" "MessagesBridge not exported"
 has '"ai.robot_app.permission.INTERNAL"' "$bridge" "MessagesBridge guarded by the signature permission"
 hasnt 'intent-filter' "$(subtree app.heyrobot.people.MessagesBridge)" "MessagesBridge has no intent filter"
+# car-directions: the car screen's way to your next turn, the same four checks.
+turns=$(elem app.heyrobot.people.DirectionsBridge)
+has '"app.heyrobot.people.DirectionsBridge"' "$mf" "manifest has DirectionsBridge"
+hasnt 'process(0x01010011)' "$turns" "DirectionsBridge in the main process"
+has 'exported(0x01010010)=false' "$turns" "DirectionsBridge not exported"
+has '"ai.robot_app.permission.INTERNAL"' "$turns" "DirectionsBridge guarded by the signature permission"
+hasnt 'intent-filter' "$(subtree app.heyrobot.people.DirectionsBridge)" "DirectionsBridge has no intent filter"
 # "Pick in Cheogram" runs in :voice and isn't exported (only the panel's card starts it).
 has ':voice' "$(elem app.heyrobot.assistant.CheogramPickActivity)" "CheogramPickActivity in :voice"
 has 'exported(0x01010010)=false' "$(elem app.heyrobot.assistant.CheogramPickActivity)" "CheogramPickActivity not exported"
@@ -638,6 +613,11 @@ conv=$(elem app.heyrobot.assistant.conversation.ConversationService)
 has ':voice' "$conv" "ConversationService in :voice"
 has 'exported(0x01010010)=false' "$conv" "ConversationService not exported"
 has 'foregroundServiceType' "$conv" "ConversationService declares its foreground service type (microphone)"
+# r2r-pair-walkthrough F3: the pairing hold is a shortService in main (no permission of its own), not exported.
+hold=$(elem app.heyrobot.sys.PairHoldService)
+hasnt 'process(0x01010011)' "$hold" "PairHoldService in the main process"
+has 'exported(0x01010010)=false' "$hold" "PairHoldService not exported"
+has 'foregroundServiceType' "$hold" "PairHoldService declares its foreground service type (shortService)"
 for c in ConversationActivity TranscriptionCheckActivity VoiceprintActivity SummaryActivity; do
   has ':voice' "$(elem app.heyrobot.assistant.conversation.$c)" "$c in :voice"
   has 'exported(0x01010010)=false' "$(elem app.heyrobot.assistant.conversation.$c)" "$c not exported"
@@ -664,6 +644,16 @@ for a in BOOT_COMPLETED TIME_SET TIMEZONE_CHANGED MY_PACKAGE_REPLACED; do
   has "\"android.intent.action.$a\"" "$rtn" "RoutineAlarmReceiver gets $a"
 done
 hasnt 'LOCKED_BOOT_COMPLETED' "$rtn" "RoutineAlarmReceiver waits for the first unlock (routines.json is credential-encrypted)"
+# polish-rem-alerts: Robot's own reminder alert (sys/OwnAlerts.kt), in :voice, not exported, boot and updates only.
+has '"app.heyrobot.sys.OwnAlertReceiver"' "$mf" "manifest has OwnAlertReceiver"
+has ':voice' "$(elem app.heyrobot.sys.OwnAlertReceiver)" "OwnAlertReceiver in :voice"
+has 'exported(0x01010010)=false' "$(elem app.heyrobot.sys.OwnAlertReceiver)" "OwnAlertReceiver not exported"
+oar=$(subtree app.heyrobot.sys.OwnAlertReceiver)
+# 2.0 (d45f30aad): a clock or time zone change works each reminder's time out again, so TIME_SET and TIMEZONE_CHANGED too.
+for a in BOOT_COMPLETED MY_PACKAGE_REPLACED TIME_SET TIMEZONE_CHANGED; do
+  has "\"android.intent.action.$a\"" "$oar" "OwnAlertReceiver gets $a"
+done
+[ "$(grep -c 'E: action ' <<<"$oar")" = 4 ] && pass "OwnAlertReceiver has exactly four actions" || fail "OwnAlertReceiver actions: $(grep -c 'E: action ' <<<"$oar")"
 hasnt 'com.android.deskclock' "$mf" "Clock's alarm broadcasts aren't a manifest receiver (a runtime one in :voice)"
 for p in SCHEDULE_EXACT_ALARM FOREGROUND_SERVICE_SHORT_SERVICE; do
   hasnt "android.permission.$p\"" "$mf" "no $p permission"
@@ -688,6 +678,7 @@ for p in READ_PHONE_STATE BLUETOOTH_SCAN MANAGE_OWN_CALLS ANSWER_PHONE_CALLS; do
   hasnt "android.permission.$p\"" "$mf" "no $p permission"
 done
 intent_has '"android.intent.action.DIAL"' 'scheme(0x01010027)="tel"' && pass "<queries> has DIAL tel: (calls)" || fail "<queries> DIAL tel:"
+intent_has '"android.intent.action.EVENT_REMINDER"' 'scheme(0x01010027)="content"' && pass "<queries> has EVENT_REMINDER content: (who shows calendar alerts)" || fail "<queries> EVENT_REMINDER content:"
 intent_has '"android.intent.action.VOICE_COMMAND"' && pass "<queries> has VOICE_COMMAND (who answers the headset button)" || fail "<queries> VOICE_COMMAND"
 # Helpers (0.6.0): the connection window (keys, Test connection) runs in :voice and isn't exported (the main app never sees a key).
 has ':voice' "$(elem app.heyrobot.assistant.HelperConnectionActivity)" "HelperConnectionActivity in :voice"
@@ -737,6 +728,22 @@ done
 has '"system"' "$nsc" "trusts the system's CAs"
 hasnt '"user"' "$nsc" "never trusts user-added CAs"
 libs=$(unzip -Z1 "$APK" 'lib/*')
+# lib/arm64-v8a/SO is the library third_party/PINFILE pins (WHAT, in the pass line; NEED, why its absence fails).
+pinned_lib() { # SO PINFILE WHAT NEED
+  local re=${1//./\\.} pin got
+  pin=$(sed -nE "s|^([0-9a-f]{64})  lib/arm64-v8a/$re\$|\\1|p" "$ROBOT/third_party/$2")
+  if grep -qx "lib/arm64-v8a/$1" <<<"$libs"; then
+    got=$(unzip -p "$APK" "lib/arm64-v8a/$1" | sha256sum | cut -d' ' -f1)
+    [ -n "$pin" ] && [ "$got" = "$pin" ] && pass "$1 is $3 ($got)" || fail "$1 sha256 $got, pinned '$pin'"
+  else
+    fail "no lib/arm64-v8a/$1: $4"
+  fi
+}
+# No other ABI's copy of SO anywhere in the APK.
+one_copy() { # SO
+  local s; s=$(echo "$entries" | grep -E "(^|/)${1//./\\.}\$" | grep -vx "lib/arm64-v8a/$1" | tr '\n' ' ')
+  [ -z "$s" ] && pass "no other copy of $1 in the APK" || fail "other $1 copies: $s"
+}
 # 0.8: every native library and dex file compressed in the APK (Android unpacks the libraries into nativeLibraryDir at
 # install: extractNativeLibs), so the APK stays under GitHub's 100 MB per file; nothing loads them from the APK.
 stored=$(unzip -v "$APK" | awk '$2 == "Stored" && ($8 ~ /^lib\/.*\.so$/ || $8 ~ /^classes[0-9]*\.dex$/) { print $8 }' | tr '\n' ' ')
@@ -771,36 +778,16 @@ if named=$(bash "$(dirname "$0")/make_source_bundle.sh" --check-apk "$APK" 2>&1)
 # with debug info, which would break the size budget), and none of libsignal's other builds is anywhere in the APK: not the
 # testing library (it carries test-only functions), not the desktop libraries its client jar holds as resources (.so,
 # .dylib, .dll for Linux, macOS and Windows), not the AAR's libsignal-testing.md.
-sigpin=$(sed -nE 's|^([0-9a-f]{64})  lib/arm64-v8a/libsignal_jni\.so$|\1|p' "$ROBOT/third_party/libsignal-0.105.2.sha256")
-if grep -qx 'lib/arm64-v8a/libsignal_jni.so' <<<"$libs"; then
-  sig=$(unzip -p "$APK" lib/arm64-v8a/libsignal_jni.so | sha256sum | cut -d' ' -f1)
-  [ -n "$sigpin" ] && [ "$sig" = "$sigpin" ] && pass "libsignal_jni.so is the stripped, pinned library ($sig)" || fail "libsignal_jni.so sha256 $sig, pinned '$sigpin'"
-else
-  fail "no lib/arm64-v8a/libsignal_jni.so: Robot to Robot's sessions (1.5) need it"
-fi
-strays=$(unzip -Z1 "$APK" | grep -E '\.(dylib|dll)$|libsignal_jni_|signal_jni.*\.dll|libsignal-testing|(^|/)libsignal_jni\.so$' | grep -vx 'lib/arm64-v8a/libsignal_jni.so' | tr '\n' ' ')
+pinned_lib libsignal_jni.so libsignal-0.105.2.sha256 "the stripped, pinned library" "Robot to Robot's sessions (1.5) need it"
+strays=$(echo "$entries" | grep -E '\.(dylib|dll)$|libsignal_jni_|signal_jni.*\.dll|libsignal-testing|(^|/)libsignal_jni\.so$' | grep -vx 'lib/arm64-v8a/libsignal_jni.so' | tr '\n' ' ')
 # 1.5 L3: Tor's executable is the arm64 one its pin names (third_party/link-carriers.sha256: tor-android 0.4.9.14's, as Briar
 # built it, already stripped), and no other ABI's copy is anywhere in the APK.
-torpin=$(sed -nE 's|^([0-9a-f]{64})  lib/arm64-v8a/libtor\.so$|\1|p' "$ROBOT/third_party/link-carriers.sha256")
-if grep -qx 'lib/arm64-v8a/libtor.so' <<<"$libs"; then
-  torsha=$(unzip -p "$APK" lib/arm64-v8a/libtor.so | sha256sum | cut -d' ' -f1)
-  [ -n "$torpin" ] && [ "$torsha" = "$torpin" ] && pass "libtor.so is Tor 0.4.9.14's pinned arm64 executable ($torsha)" || fail "libtor.so sha256 $torsha, pinned '$torpin'"
-else
-  fail "no lib/arm64-v8a/libtor.so: Robot to Robot's Tor (1.5) needs it"
-fi
-torstrays=$(unzip -Z1 "$APK" | grep -E '(^|/)libtor\.so$' | grep -vx 'lib/arm64-v8a/libtor.so' | tr '\n' ' ')
-[ -z "$torstrays" ] && pass "no other copy of libtor.so in the APK" || fail "other libtor.so copies: $torstrays"
+pinned_lib libtor.so link-carriers.sha256 "Tor 0.4.9.14's pinned arm64 executable" "Robot to Robot's Tor (1.5) needs it"
+one_copy libtor.so
 # 1.5 L-bridges: lyrebird's executable is the arm64 one its pin names (tools/build_lyrebird.sh's, lyrebird 0.9.0, reproducible,
 # already stripped), and no other ABI's copy is anywhere in the APK.
-lyrepin=$(sed -nE 's|^([0-9a-f]{64})  lib/arm64-v8a/liblyrebird\.so$|\1|p' "$ROBOT/third_party/link-carriers.sha256")
-if grep -qx 'lib/arm64-v8a/liblyrebird.so' <<<"$libs"; then
-  lyresha=$(unzip -p "$APK" lib/arm64-v8a/liblyrebird.so | sha256sum | cut -d' ' -f1)
-  [ -n "$lyrepin" ] && [ "$lyresha" = "$lyrepin" ] && pass "liblyrebird.so is lyrebird 0.9.0's pinned arm64 executable ($lyresha)" || fail "liblyrebird.so sha256 $lyresha, pinned '$lyrepin'"
-else
-  fail "no lib/arm64-v8a/liblyrebird.so: Robot to Robot's Tor bridges (1.5) need it"
-fi
-lyrestrays=$(unzip -Z1 "$APK" | grep -E '(^|/)liblyrebird\.so$' | grep -vx 'lib/arm64-v8a/liblyrebird.so' | tr '\n' ' ')
-[ -z "$lyrestrays" ] && pass "no other copy of liblyrebird.so in the APK" || fail "other liblyrebird.so copies: $lyrestrays"
+pinned_lib liblyrebird.so link-carriers.sha256 "lyrebird 0.9.0's pinned arm64 executable" "Robot to Robot's Tor bridges (1.5) need it"
+one_copy liblyrebird.so
 [ -z "$strays" ] && pass "no libsignal testing or desktop library anywhere in the APK" || fail "libsignal builds that must not ship: $strays"
 llama=0
 if grep -qx 'lib/arm64-v8a/librobot_llama.so' <<<"$libs"; then
@@ -829,9 +816,6 @@ fi
 # 0.6.0 ships the fast translation engine: a build without librobotmt.so (tools/build_robotmt.sh) is not this release.
 if grep -qx 'lib/arm64-v8a/librobotmt.so' <<<"$libs"; then
   pass "packages librobotmt.so (the fast translation engine)"
-  RE="$NDK_BIN/llvm-readelf"
-  [ -x "$RE" ] || RE=$(ls "${ANDROID_HOME:-/opt/android-sdk}"/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf 2>/dev/null | head -1)
-  [ -n "$RE" ] || RE=readelf
   mtdir=$(mktemp -d)
   unzip -q -o "$APK" lib/arm64-v8a/librobotmt.so -d "$mtdir"
   needed=$("$RE" -d "$mtdir/lib/arm64-v8a/librobotmt.so" 2>/dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort | tr '\n' ' ')
@@ -852,9 +836,6 @@ if grep -qx 'lib/arm64-v8a/librobotzim.so' <<<"$libs"; then
   zimpin=$(sed -n 's/^BUILT_SHA=\([0-9a-f]\{64\}\).*/\1/p' "$(dirname "$0")/build_libzim.sh")
   zimgot=$(sha256sum "$zimso" | cut -d' ' -f1)
   [ -n "$zimpin" ] && [ "$zimgot" = "$zimpin" ] && pass "librobotzim.so is tools/build_libzim.sh's build" || fail "librobotzim.so is $zimgot, not the pinned build '$zimpin'"
-  RE="$NDK_BIN/llvm-readelf"
-  [ -x "$RE" ] || RE=$(ls "${ANDROID_HOME:-/opt/android-sdk}"/ndk/*/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf 2>/dev/null | head -1)
-  [ -n "$RE" ] || RE=readelf
   needed=$("$RE" -d "$zimso" 2>/dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' | sort | tr '\n' ' ')
   [ "$needed" = "libc.so libdl.so libm.so libz.so " ] && pass "librobotzim.so needs only libc, libdl, libm and libz" || fail "librobotzim.so needs: $needed"
   exports=$("$RE" --dyn-syms "$zimso" 2>/dev/null | awk '$5 == "GLOBAL" && $7 != "UND" { print $8 }' | grep -v '^Java_app_heyrobot_wiki_LibZim_native' | tr '\n' ' ')
@@ -867,127 +848,120 @@ grep -q CompilerPlugin <<<"$libs" && fail "compiler plugin packaged" || pass "no
 # sherpa-onnx's JNI calls the TTS callback through GetMethodID(cls, "invoke", "([F)Ljava/lang/Integer;")
 # (v1.13.8 jni/offline-tts.cc). A Kotlin lambda has no such method and every voice is silent (0.1.2), so the
 # callback class must really declare it, public and not as a bridge, in the dex code that ships.
-dexdir=$(mktemp -d)
+# Each dex is disassembled once per mode (-d, the code, runs large), into files on disk: /tmp is memory here.
+mkdir -p "${XDG_CACHE_HOME:-$HOME/.cache}"
+dexdir=$(mktemp -d "${XDG_CACHE_HOME:-$HOME/.cache}/verify_apk.XXXXXX")
 trap 'rm -rf "$dexdir"' EXIT
 unzip -q -o "$APK" 'classes*.dex' -d "$dexdir" 2>/dev/null
-cbclass=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0 } index($0, "Class descriptor  : '\''Lapp/heyrobot/voice/TtsCallback;'\''"){ on=1 } on')
+dexplain="$dexdir/dump.plain" dexcode="$dexdir/dump.code"
+for d in "$dexdir"/classes*.dex; do "$BT/dexdump" "$d" 2>/dev/null; done > "$dexplain"
+for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done > "$dexcode"
+# A process's own package app/heyrobot/PKG: nothing outside it refers to it, it refers to nothing RE matches, N classes ship.
+refs_outside() { # PKG WHO
+  local n; n=$(awk -v re="Class descriptor  : .Lapp/heyrobot/$1/" '/^Class #/{ on=0 } /Class descriptor  : .L/{ on = ($0 !~ re) } on' "$dexcode" | grep -c "Lapp/heyrobot/$1/")
+  [ "$n" = "0" ] && pass "no class outside app/heyrobot/$1 refers to $2 classes (dex)" || fail "classes outside $1 refer to it: $n"
+}
+refs_from() { # PKG WHO RE WHAT
+  local n; n=$(awk -v re="Class descriptor  : .Lapp/heyrobot/$1/" '/^Class #/{ on=0 } $0 ~ re { on=1 } on' "$dexcode" | grep -cE "$3")
+  [ "$n" = "0" ] && pass "$2 classes refer to no $4 (dex)" || fail "$2 classes refer to forbidden classes: $n"
+}
+classes_in_dex() { # N RE WHAT WHO
+  local n; n=$(grep -cE "$2" "$dexplain")
+  [ "$n" = "$1" ] && pass "$3 in the dex" || fail "$4 classes in the dex: $n"
+}
+cbclass=$(awk '/^Class #/{ on=0 } index($0, "Class descriptor  : '\''Lapp/heyrobot/voice/TtsCallback;'\''"){ on=1 } on' "$dexplain")
 # The main process never reaches an engine: no class of ui/, sys/, boot/, people/, core/ (pure, loaded everywhere) or RobotApp
 # refers to sherpa-onnx, LiteRT or the assistant, voice and brain packages in its code (ProcessIsolationTest checks the
 # sources; this checks the dex). 0.9: nor to jsoup or web search's clients and page reader (app.heyrobot.helpers.web).
-engine_refs=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0 } /Class descriptor  : .Lapp\/heyrobot\/(ui|sys|boot|people|core|update)\//{ on=1 } /Class descriptor  : .Lapp\/heyrobot\/RobotApp;/{ on=1 } on' |
-  grep -cE 'Lcom/k2fsa/|Lcom/google/ai/edge/|Lcom/anthropic/|Lokhttp3/|Lorg/jsoup/|Lorg/signal/|Lorg/unifiedpush/|Lcom/google/crypto/tink/|Lapp/heyrobot/(assistant|voice|brain|helpers|mt|r2r|link|linkparse)/')
+# 2.0 (r2r-msg-2-d F2, as ProcessIsolationTest allows): RobotApp names one thing of :link's, LinkProcessStart.start, which
+# returns at once outside :link; its two references (the object and the call) are counted apart, nothing else of :link's.
+eng_rx='Lcom/k2fsa/|Lcom/google/ai/edge/|Lcom/anthropic/|Lokhttp3/|Lorg/jsoup/|Lorg/signal/|Lorg/unifiedpush/|Lcom/google/crypto/tink/|Lapp/heyrobot/(assistant|voice|brain|helpers|mt|r2r|link|linkparse)/'
+lps='Lapp/heyrobot/link/LinkProcessStart;'
+pkg_refs=$(awk '/^Class #/{ on=0 } /Class descriptor  : .Lapp\/heyrobot\/(ui|sys|boot|people|core|update)\//{ on=1 } on' "$dexcode" | grep -cE "$eng_rx")
+app_refs=$(awk '/^Class #/{ on=0 } /Class descriptor  : .Lapp\/heyrobot\/RobotApp;/{ on=1 } on' "$dexcode" | grep -E "$eng_rx")
+app_entry=$(grep -cF "$lps" <<<"$app_refs"); app_other=$(grep -vF "$lps" <<<"$app_refs" | grep -c .)
+[ "$app_entry" -ge 1 ] && [ "$app_entry" -le 2 ] && pass "RobotApp refers to :link only through LinkProcessStart ($app_entry references)" || fail "RobotApp's LinkProcessStart references: $app_entry"
+engine_refs=$((pkg_refs + app_other))
 [ "$engine_refs" = "0" ] && pass "no main-process class refers to an engine, the Anthropic SDK, jsoup or Robot to Robot's :link side (dex)" || fail "main-process classes refer to engines, the SDK, jsoup or :link's classes: $engine_refs"
 # 1.5: libsignal's classes ship (the client jar's, and the AAR's TLS verifier its Android start-up sets up) with the link
 # module's stores.
-sig_classes=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" "$d" 2>/dev/null | grep -E "Class descriptor  : 'L(org/signal/libsignal/protocol/SessionCipher|org/rustls/platformverifier/CertificateVerifier|app/heyrobot/r2r/LinkStores);'"; done | wc -l)
+sig_classes=$(grep -E "Class descriptor  : 'L(org/signal/libsignal/protocol/SessionCipher|org/rustls/platformverifier/CertificateVerifier|app/heyrobot/r2r/LinkStores);'" "$dexplain" | wc -l)
 [ "$sig_classes" = "3" ] && pass "libsignal's SessionCipher, the AAR's CertificateVerifier and the link module's LinkStores in the dex" || fail "libsignal classes in the dex: $sig_classes"
 # 1.5 L3: the carriers ship: the node, Robot's Tor controller and push receiver, the connector's receiver base and its copy of
 # Tink's web push encryption, and the Tink class it needs; none of Briar's onionwrapper or jtorctl, no protobuf.
-car_classes=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" "$d" 2>/dev/null | grep -E "Class descriptor  : 'L(app/heyrobot/r2r/LinkNode|app/heyrobot/r2r/TorControl|app/heyrobot/r2r/LinkPushReceiver|org/unifiedpush/android/connector/MessagingReceiver|com/google/crypto/tink/apps/fixed_webpush/WebPushHybridEncrypt|com/google/crypto/tink/subtle/EllipticCurves);'"; done | wc -l)
+car_classes=$(grep -E "Class descriptor  : 'L(app/heyrobot/r2r/LinkNode|app/heyrobot/r2r/TorControl|app/heyrobot/r2r/LinkPushReceiver|org/unifiedpush/android/connector/MessagingReceiver|com/google/crypto/tink/apps/fixed_webpush/WebPushHybridEncrypt|com/google/crypto/tink/subtle/EllipticCurves);'" "$dexplain" | wc -l)
 [ "$car_classes" = "6" ] && pass "the carriers, the push connector and the Tink classes it uses in the dex" || fail "carrier classes in the dex: $car_classes"
-car_absent=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" "$d" 2>/dev/null | grep -cE "Class descriptor  : 'L(org/briarproject/|net/freehaven/tor/|com/google/protobuf/)"; done | awk '{ s += $1 } END { print s + 0 }')
+car_absent=$(grep -cE "Class descriptor  : 'L(org/briarproject/|net/freehaven/tor/|com/google/protobuf/)" "$dexplain")
 [ "$car_absent" = "0" ] && pass "no onionwrapper, jtorctl or protobuf class in the dex" || fail "classes that shouldn't ship: $car_absent"
 # 0.9 web search: jsoup and the copy of Readability4J are packaged (for the :voice process), and its set-up window, where a
 # search key is pasted, runs in :voice and isn't exported.
-web_classes=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" "$d" 2>/dev/null | grep -E "Class descriptor  : 'L(org/jsoup/Jsoup|app/heyrobot/helpers/web/readability/Readability4J|app/heyrobot/helpers/web/PageFetcher);'"; done | wc -l)
+web_classes=$(grep -E "Class descriptor  : 'L(org/jsoup/Jsoup|app/heyrobot/helpers/web/readability/Readability4J|app/heyrobot/helpers/web/PageFetcher);'" "$dexplain" | wc -l)
 [ "$web_classes" = "3" ] && pass "jsoup, Readability4J's copy and the page fetcher in the dex" || fail "web search classes in the dex: $web_classes"
 # 1.1: backups' Argon2id is Robot's copy of Bouncy Castle's generator (core's app.heyrobot.thirdparty.bouncycastle), in the
 # dex with core's BackupKdf, the one class that uses it; no Bouncy Castle library is (no provider, no JCA class), and of the
 # copy only the 20 files Robot took (and D8's synthetic "-IA" classes of them).
-bc_classes=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" "$d" 2>/dev/null | grep -E "Class descriptor  : 'L(app/heyrobot/thirdparty/bouncycastle/crypto/generators/Argon2BytesGenerator|app/heyrobot/core/backup/BackupKdf);'"; done | wc -l)
+bc_classes=$(grep -E "Class descriptor  : 'L(app/heyrobot/thirdparty/bouncycastle/crypto/generators/Argon2BytesGenerator|app/heyrobot/core/backup/BackupKdf);'" "$dexplain" | wc -l)
 [ "$bc_classes" = "2" ] && pass "Bouncy Castle's Argon2BytesGenerator (Robot's copy) and core's BackupKdf in the dex" || fail "backup KDF classes in the dex: $bc_classes"
-bc_other=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" "$d" 2>/dev/null | grep -oE "Class descriptor  : 'L(org|app/heyrobot/thirdparty)/bouncycastle/[^';]*" | sed "s/.*'//"; done |
+bc_other=$(grep -oE "Class descriptor  : 'L(org|app/heyrobot/thirdparty)/bouncycastle/[^';]*" "$dexplain" | sed "s/.*'//" |
   grep -vE '^Lapp/heyrobot/thirdparty/bouncycastle/(crypto/(generators/Argon2BytesGenerator|params/Argon2Parameters|digests/Blake2bDigest|CharToByteConverter|CipherParameters|CryptoServicePurpose|DataLengthException|Digest|ExtendedDigest|OutputLengthException|PBEParametersGenerator|PasswordConverter|RuntimeCryptoException)|util/(Arrays|Longs|Objects|Pack|StringList|Strings|encoders/UTF8))([$-][A-Za-z0-9_$-]+)?$' | tr '\n' ' ')
 [ -z "$bc_other" ] && pass "no Bouncy Castle class but the 20 Robot copied (no library, no provider)" || fail "other Bouncy Castle classes in the dex: $bc_other"
 # 0.4.5: llama.cpp's bridge is :brain's alone: no class outside app/heyrobot/brain refers to it or to its engine.
-llama_refs=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0 } /Class descriptor  : .L/{ on = ($0 !~ /Class descriptor  : .Lapp\/heyrobot\/brain\//) } on' |
+llama_refs=$(awk '/^Class #/{ on=0 } /Class descriptor  : .L/{ on = ($0 !~ /Class descriptor  : .Lapp\/heyrobot\/brain\//) } on' "$dexcode" |
   grep -cE 'Lapp/heyrobot/brain/(LlamaNative|LlamaEngine)')
 [ "$llama_refs" = "0" ] && pass "only :brain's classes refer to LlamaNative and LlamaEngine (dex)" || fail "classes outside :brain refer to llama.cpp's bridge: $llama_refs"
 # 0.4.5: of those, only the isolated service's own classes reach the bridge (it loads the library only in that process).
-native_refs=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0 } /Class descriptor  : .L/{ on = ($0 !~ /Class descriptor  : .Lapp\/heyrobot\/brain\/(LlamaNative|LlamaService)[;$]/) } on' |
+native_refs=$(awk '/^Class #/{ on=0 } /Class descriptor  : .L/{ on = ($0 !~ /Class descriptor  : .Lapp\/heyrobot\/brain\/(LlamaNative|LlamaService)[;$]/) } on' "$dexcode" |
   grep -c 'Lapp/heyrobot/brain/LlamaNative')
 [ "$native_refs" = "0" ] && pass "only LlamaService's classes refer to LlamaNative: llama.cpp loads only in the isolated process (dex)" || fail "classes besides LlamaService refer to LlamaNative: $native_refs"
 # 1.4, Robot Files: a file's bytes are decoded only by :files' own classes (app/heyrobot/parse/): no other Robot class
 # refers to the platform's image or PDF decoders, but for today's two users, which a file's bytes never reach (the panel's
 # camera and picker, Capture.kt's Images and CaptureActivity, in :voice; Chat's pictures, ui/common/ChatKt, in the main app).
-dec_refs=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0 } /Class descriptor  : .Lapp\/heyrobot\//{ on = ($0 !~ /Class descriptor  : .Lapp\/heyrobot\/(parse\/|assistant\/(Images|CaptureActivity)[;$]|ui\/common\/ChatKt[;$])/) } on' |
+dec_refs=$(awk '/^Class #/{ on=0 } /Class descriptor  : .Lapp\/heyrobot\//{ on = ($0 !~ /Class descriptor  : .Lapp\/heyrobot\/(parse\/|assistant\/(Images|CaptureActivity)[;$]|ui\/common\/ChatKt[;$])/) } on' "$dexcode" |
   grep -cE 'Landroid/graphics/(ImageDecoder|BitmapFactory|BitmapRegionDecoder)[;$]|Landroid/graphics/pdf/|Landroid/media/(ExifInterface|MediaMetadataRetriever)[;$]')
 [ "$dec_refs" = "0" ] && pass "only :files' classes (and the panel's camera, Chat's pictures) refer to image and PDF decoders (dex)" || fail "other classes refer to decoders: $dec_refs"
 # Of Robot's classes, only :files' render or write PDFs (no exception here). AndroidX's PrintHelper, which nothing of Robot
 # uses, is the one library class that refers to PdfDocument.
-pdf_refs=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0 } /Class descriptor  : .Lapp\/heyrobot\//{ on = ($0 !~ /Class descriptor  : .Lapp\/heyrobot\/parse\//) } on' |
+pdf_refs=$(awk '/^Class #/{ on=0 } /Class descriptor  : .Lapp\/heyrobot\//{ on = ($0 !~ /Class descriptor  : .Lapp\/heyrobot\/parse\//) } on' "$dexcode" |
   grep -cE 'Landroid/graphics/pdf/(PdfRenderer|PdfRendererPreV|PdfDocument)[;$]')
 [ "$pdf_refs" = "0" ] && pass "of Robot's classes, only :files' render or write PDFs (dex)" || fail "other Robot classes refer to PdfRenderer or PdfDocument: $pdf_refs"
 # Nothing outside app/heyrobot/parse refers to :files' classes: FileParseLink binds the service by its name.
-parse_refs=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0 } /Class descriptor  : .L/{ on = ($0 !~ /Class descriptor  : .Lapp\/heyrobot\/parse\//) } on' |
-  grep -c 'Lapp/heyrobot/parse/')
-[ "$parse_refs" = "0" ] && pass "no class outside app/heyrobot/parse refers to :files' classes (dex)" || fail "classes outside parse refer to it: $parse_refs"
-# :files' classes reach no network, no log, no file by name, no content provider and none of Robot's stores.
-parse_bad=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0 } /Class descriptor  : .Lapp\/heyrobot\/parse\//{ on=1 } on' |
-  grep -cE 'Ljava/net/|Ljavax/net/|Lokhttp3/|Landroid/webkit/|Landroid/util/Log;|Lapp/heyrobot/core/RLog;|Ljava/io/File;|Ljava/io/File(Input|Output)Stream;|Ljava/io/RandomAccessFile;|Landroid/content/ContentResolver;|Lapp/heyrobot/(sys|assistant|ui)/|Lapp/heyrobot/core/(files|memory|backup)/|Landroid/security/keystore/|Ljava/security/KeyStore;')
-[ "$parse_bad" = "0" ] && pass ":files' classes refer to no network, log, file path, provider, key or store (dex)" || fail ":files' classes refer to forbidden classes: $parse_bad"
-parse_classes=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" "$d" 2>/dev/null | grep -cE "Class descriptor  : 'Lapp/heyrobot/parse/(FileParseService|FileParser|AndroidDecoders);'"; done | awk '{ s += $1 } END { print s + 0 }')
-[ "$parse_classes" = "3" ] && pass ":files' service, parser and decoders in the dex" || fail ":files' classes in the dex: $parse_classes"
+refs_outside parse ":files'"
+refs_from parse ":files'" 'Ljava/net/|Ljavax/net/|Lokhttp3/|Landroid/webkit/|Landroid/util/Log;|Lapp/heyrobot/core/RLog;|Ljava/io/File;|Ljava/io/File(Input|Output)Stream;|Ljava/io/RandomAccessFile;|Landroid/content/ContentResolver;|Lapp/heyrobot/(sys|assistant|ui)/|Lapp/heyrobot/core/(files|memory|backup)/|Landroid/security/keystore/|Ljava/security/KeyStore;' "network, log, file path, provider, key or store"
+classes_in_dex 3 "Class descriptor  : 'Lapp/heyrobot/parse/(FileParseService|FileParser|AndroidDecoders);'" ":files' service, parser and decoders" ":files'"
 # 1.5 L4: nothing outside app/heyrobot/linkparse refers to :linkparse's classes (:link binds the service by its name), and they
 # reach no network, log, file by name, provider, key, store, nor any of :link's or the assistant's classes.
-lp_refs=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0 } /Class descriptor  : .L/{ on = ($0 !~ /Class descriptor  : .Lapp\/heyrobot\/linkparse\//) } on' |
-  grep -c 'Lapp/heyrobot/linkparse/')
-[ "$lp_refs" = "0" ] && pass "no class outside app/heyrobot/linkparse refers to :linkparse's classes (dex)" || fail "classes outside linkparse refer to it: $lp_refs"
-lp_bad=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0 } /Class descriptor  : .Lapp\/heyrobot\/linkparse\//{ on=1 } on' |
-  grep -cE 'Ljava/net/|Ljavax/net/|Lokhttp3/|Landroid/webkit/|Landroid/util/Log;|Lapp/heyrobot/core/RLog;|Ljava/io/File;|Ljava/io/File(Input|Output)Stream;|Ljava/io/RandomAccessFile;|Landroid/content/ContentResolver;|Lapp/heyrobot/(sys|assistant|ui|link|r2r|parse)/|Lapp/heyrobot/core/(files|memory|backup|seal)/|Landroid/security/keystore/|Ljava/security/KeyStore;|Lorg/signal/')
-[ "$lp_bad" = "0" ] && pass ":linkparse's classes refer to no network, log, file path, provider, key, store or :link class (dex)" || fail ":linkparse's classes refer to forbidden classes: $lp_bad"
-lp_classes=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" "$d" 2>/dev/null | grep -cE "Class descriptor  : 'Lapp/heyrobot/linkparse/(LinkParseService|LinkParser);'"; done | awk '{ s += $1 } END { print s + 0 }')
-[ "$lp_classes" = "2" ] && pass ":linkparse's service and parser in the dex" || fail ":linkparse's classes in the dex: $lp_classes"
+refs_outside linkparse ":linkparse's"
+refs_from linkparse ":linkparse's" 'Ljava/net/|Ljavax/net/|Lokhttp3/|Landroid/webkit/|Landroid/util/Log;|Lapp/heyrobot/core/RLog;|Ljava/io/File;|Ljava/io/File(Input|Output)Stream;|Ljava/io/RandomAccessFile;|Landroid/content/ContentResolver;|Lapp/heyrobot/(sys|assistant|ui|link|r2r|parse)/|Lapp/heyrobot/core/(files|memory|backup|seal)/|Landroid/security/keystore/|Ljava/security/KeyStore;|Lorg/signal/' "network, log, file path, provider, key, store or :link class"
+classes_in_dex 2 "Class descriptor  : 'Lapp/heyrobot/linkparse/(LinkParseService|LinkParser);'" ":linkparse's service and parser" ":linkparse's"
 # Today H7b: nothing outside app/heyrobot/feedparse refers to :feedparse's service (bound by its name), and it reaches no
 # socket, connection, log, file by name, provider, key, store, nor any of the assistant's or :link's classes.
-fp_refs=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0 } /Class descriptor  : .L/{ on = ($0 !~ /Class descriptor  : .Lapp\/heyrobot\/feedparse\//) } on' |
-  grep -c 'Lapp/heyrobot/feedparse/')
-[ "$fp_refs" = "0" ] && pass "no class outside app/heyrobot/feedparse refers to :feedparse's classes (dex)" || fail "classes outside feedparse refer to it: $fp_refs"
-fp_bad=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0 } /Class descriptor  : .Lapp\/heyrobot\/feedparse\//{ on=1 } on' |
-  grep -cE 'Ljava/net/(Socket|URL;|URLConnection|HttpURLConnection|InetAddress)|Ljavax/net/|Lokhttp3/|Landroid/webkit/|Landroid/util/Log;|Lapp/heyrobot/core/RLog;|Ljava/io/File;|Ljava/io/File(Input|Output)Stream;|Ljava/io/RandomAccessFile;|Landroid/content/ContentResolver;|Lapp/heyrobot/(sys|assistant|ui|link|r2r|parse|linkparse)/|Lapp/heyrobot/core/(files|memory|backup|seal)/|Landroid/security/keystore/|Ljava/security/KeyStore;')
-[ "$fp_bad" = "0" ] && pass ":feedparse's classes refer to no socket, log, file path, provider, key, store or other process's class (dex)" || fail ":feedparse's classes refer to forbidden classes: $fp_bad"
-fp_classes=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" "$d" 2>/dev/null | grep -cE "Class descriptor  : 'Lapp/heyrobot/feedparse/FeedParseService;'"; done | awk '{ s += $1 } END { print s + 0 }')
-[ "$fp_classes" = "1" ] && pass ":feedparse's service in the dex" || fail ":feedparse's classes in the dex: $fp_classes"
+refs_outside feedparse ":feedparse's"
+refs_from feedparse ":feedparse's" 'Ljava/net/(Socket|URL;|URLConnection|HttpURLConnection|InetAddress)|Ljavax/net/|Lokhttp3/|Landroid/webkit/|Landroid/util/Log;|Lapp/heyrobot/core/RLog;|Ljava/io/File;|Ljava/io/File(Input|Output)Stream;|Ljava/io/RandomAccessFile;|Landroid/content/ContentResolver;|Lapp/heyrobot/(sys|assistant|ui|link|r2r|parse|linkparse)/|Lapp/heyrobot/core/(files|memory|backup|seal)/|Landroid/security/keystore/|Ljava/security/KeyStore;' "socket, log, file path, provider, key, store or other process's class"
+classes_in_dex 1 "Class descriptor  : 'Lapp/heyrobot/feedparse/FeedParseService;'" ":feedparse's service" ":feedparse's"
 # Only the :mt module's JNI class loads the fast translation engine (its library name appears in no other class's code).
-mt_loaders=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/Class descriptor  :/{ c = $4 } /const-string/ && /"robotmt"/ { print c }' | sort -u | tr '\n' ' ')
+mt_loaders=$(awk '/Class descriptor  :/{ c = $4 } /const-string/ && /"robotmt"/ { print c }' "$dexcode" | sort -u | tr '\n' ' ')
 [ "$mt_loaders" = "'Lapp/heyrobot/mt/Slimt;' " ] && pass "only app.heyrobot.mt.Slimt loads librobotmt (dex)" || fail "classes that name librobotmt: $mt_loaders"
 # The updater: of Robot's own classes, only core's update package writes GitHub's addresses (the hosts, the API's and a
 # release page's URLs), and no class of the voice, model, helper or translation processes refers to the updater.
 # Today H7, allowed by exact address: Today's classes write the public list of news feeds (TodayNews.kt FEED_LIST), which
 # only ever opens in your browser on a tap and is never fetched by Robot (FeedListLinkTest pins both).
-gh_refs=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0; td=0 } /Class descriptor  : .Lapp\/heyrobot\//{ on = ($0 !~ /Class descriptor  : .Lapp\/heyrobot\/core\/update\//); td = ($0 ~ /Class descriptor  : .Lapp\/heyrobot\/ui\/today\//) }
-    on && !(td && index($0, "\"https://github.com/plenaryapp/awesome-rss-feeds\""))' |
+gh_refs=$(awk '/^Class #/{ on=0; td=0 } /Class descriptor  : .Lapp\/heyrobot\//{ on = ($0 !~ /Class descriptor  : .Lapp\/heyrobot\/core\/update\//); td = ($0 ~ /Class descriptor  : .Lapp\/heyrobot\/ui\/today\//) }
+    on && !(td && index($0, "\"https://github.com/plenaryapp/awesome-rss-feeds\""))' "$dexcode" |
   grep -cE 'const-string.*(https://(api\.)?github\.com|githubusercontent\.com)')
 [ "$gh_refs" = "0" ] && pass "GitHub's addresses only in core's update package (dex)" || fail "other Robot classes write GitHub's addresses: $gh_refs"
-upd_refs=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0 } /Class descriptor  : .Lapp\/heyrobot\/(assistant|voice|brain|helpers|mt)\//{ on=1 } on' |
+upd_refs=$(awk '/^Class #/{ on=0 } /Class descriptor  : .Lapp\/heyrobot\/(assistant|voice|brain|helpers|mt)\//{ on=1 } on' "$dexcode" |
   grep -cE 'Lapp/heyrobot/(update|core/update)/')
 [ "$upd_refs" = "0" ] && pass "no voice, model, helper or translation class refers to the updater (dex)" || fail "voice-side or engine classes refer to the updater: $upd_refs"
 # 0.7, Send feedback: core's feedback package, the page (ui/settings/Feedback*) and sys/Feedback* refer to no network class,
 # no WebView or download manager, and never to Android's log: the message leaves only through the app you pick.
-fb_refs=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" -d "$d" 2>/dev/null; done |
-  awk '/^Class #/{ on=0 } /Class descriptor  : .Lapp\/heyrobot\/(core\/feedback\/|sys\/Feedback|ui\/settings\/Feedback)/{ on=1 } on' |
+fb_refs=$(awk '/^Class #/{ on=0 } /Class descriptor  : .Lapp\/heyrobot\/(core\/feedback\/|sys\/Feedback|ui\/settings\/Feedback)/{ on=1 } on' "$dexcode" |
   grep -cE 'Ljava/net/(URL;|URLConnection|HttpURLConnection|Socket)|Ljavax/net/|Lokhttp3/|Landroid/app/DownloadManager|Landroid/webkit/|Landroid/util/Log;')
 [ "$fb_refs" = "0" ] && pass "Send feedback's classes refer to no network class and no log (dex)" || fail "Send feedback's classes refer to network or log classes: $fb_refs"
-fb_classes=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" "$d" 2>/dev/null | grep -cE "Class descriptor  : 'Lapp/heyrobot/(core/feedback/FeedbackReport|sys/FeedbackSend|ui/settings/FeedbackSettingsKt);'"; done | awk '{ s += $1 } END { print s + 0 }')
+fb_classes=$(grep -cE "Class descriptor  : 'Lapp/heyrobot/(core/feedback/FeedbackReport|sys/FeedbackSend|ui/settings/FeedbackSettingsKt);'" "$dexplain")
 [ "$fb_classes" = "3" ] && pass "Send feedback's classes in the dex" || fail "Send feedback's classes in the dex: $fb_classes"
 # The SDK is packaged (the :helpers module's client and the SDK's OkHttp client), for the :voice process to load, and
 # (0.6.0) the other helpers' client, on plain OkHttp.
-sdk_classes=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" "$d" 2>/dev/null | grep -E "Class descriptor  : 'L(com/anthropic/client/okhttp/AnthropicOkHttpClient|app/heyrobot/helpers/anthropic/AnthropicSession|app/heyrobot/helpers/openai/OpenAiSession);'"; done | wc -l)
+sdk_classes=$(grep -E "Class descriptor  : 'L(com/anthropic/client/okhttp/AnthropicOkHttpClient|app/heyrobot/helpers/anthropic/AnthropicSession|app/heyrobot/helpers/openai/OpenAiSession);'" "$dexplain" | wc -l)
 [ "$sdk_classes" = "3" ] && pass "Anthropic SDK client, AnthropicSession and OpenAiSession in the dex" || fail "helper client classes in the dex: $sdk_classes"
 # No JVM-only API that ART lacks: none of these packages is referred to anywhere in the dex, and of java.beans only
 # what Android has, plus the two annotations Jackson looks up defensively (its optional Java 7 support).
@@ -996,20 +970,19 @@ jvm_only=$(LC_ALL=C grep -aohE 'L(java/net/http|java/awt|javax/swing|javax/namin
 beans=$(LC_ALL=C grep -aohE 'Ljava/beans/[A-Za-z0-9_$]*;' "$dexdir"/classes*.dex | sort -u | grep -vxE 'Ljava/beans/(ConstructorProperties|Transient|PropertyChange(Event|Listener|ListenerProxy|Support)|IndexedPropertyChangeEvent);' | tr '\n' ' ')
 [ -z "$beans" ] && pass "java.beans: only what ART has and Jackson's optional annotations" || fail "java.beans types ART lacks: $beans"
 # No API key anywhere in the APK (resources, assets, dex): nothing shaped like an Anthropic, OpenAI, OpenRouter, Groq, xAI
-# or Google key.
-keys=0
-for e in $(unzip -Z1 "$APK" | grep -vE '^lib/|\.onnx$'); do
-  # grep -c reads the whole entry (grep -q leaving early would end unzip with SIGPIPE, and pipefail would hide a match).
-  n=$(unzip -p "$APK" "$e" 2>/dev/null | LC_ALL=C grep -acE 'sk-(ant|proj|or)-[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,}|xai-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{35}' || true)
-  [ "${n:-0}" -gt 0 ] && { echo "      key-shaped string in $e"; keys=$((keys + 1)); }
+# or Google key, nor a GitHub access token (the updater's is entered on the phone and kept encrypted there). One read per
+# entry, both kinds sorted by their prefix; the match itself is never printed.
+keys=0 tokens=0 keyed="" tokened=""
+for e in $(echo "$entries" | grep -vE '^lib/|\.onnx$'); do
+  # grep reads the whole entry (grep -q leaving early would end unzip with SIGPIPE, and pipefail would hide a match).
+  read -r k t < <(unzip -p "$APK" "$e" 2>/dev/null | LC_ALL=C grep -aoE 'sk-(ant|proj|or)-[A-Za-z0-9_-]{20,}|gsk_[A-Za-z0-9]{20,}|xai-[A-Za-z0-9]{20,}|AIza[0-9A-Za-z_-]{35}|github_pat_[A-Za-z0-9_]{60,}|gh[pousr]_[A-Za-z0-9]{36}' |
+    awk '/^(github_pat_|gh[pousr]_)/{ t = 1; next } { k = 1 } END { print k + 0, t + 0 }')
+  [ "$k" = 1 ] && { keyed+="      key-shaped string in $e"$'\n'; keys=$((keys + 1)); }
+  [ "$t" = 1 ] && { tokened+="      token-shaped string in $e"$'\n'; tokens=$((tokens + 1)); }
 done
+printf '%s' "$keyed"
 [ "$keys" = "0" ] && pass "no API key string in the APK" || fail "API key-shaped strings in $keys entries"
-# Nor a GitHub access token (the updater's is entered on the phone and kept encrypted there). grep -c, as above.
-tokens=0
-for e in $(unzip -Z1 "$APK" | grep -vE '^lib/|\.onnx$'); do
-  n=$(unzip -p "$APK" "$e" 2>/dev/null | LC_ALL=C grep -acE 'github_pat_[A-Za-z0-9_]{60,}|gh[pousr]_[A-Za-z0-9]{36}' || true)
-  [ "${n:-0}" -gt 0 ] && { echo "      token-shaped string in $e"; tokens=$((tokens + 1)); }
-done
+printf '%s' "$tokened"
 [ "$tokens" = "0" ] && pass "no GitHub token string in the APK" || fail "GitHub token-shaped strings in $tokens entries"
 # Spoken tests (tools/spoken/): nothing of the test build's in a release. No id, receiver permission, class or marker string
 # of its code (the receiver holds "robot-spoken-harness"; the frame feed's one empty interface in :voice may ship, as the plan
@@ -1023,8 +996,7 @@ dump_users=$(echo "$mf" | awk '
   /:name\(0x01010003\)="/ { v = $0; sub(/^.*:name\(0x01010003\)="/, "", v); sub(/".*$/, "", v); n = v }
   END { done_() }' | grep -vxF 'receiver androidx.profileinstaller.ProfileInstallReceiver')
 [ -n "$mf" ] && [ -z "$dump_users" ] && pass "no DUMP permission (the spoken-test receiver's guard)" || fail "DUMP permission named by: ${dump_users:-an unreadable manifest}"
-spoken_classes=$(for d in "$dexdir"/classes*.dex; do "$BT/dexdump" "$d" 2>/dev/null; done |
-  grep -E "Class descriptor  : 'L[^;]*/(spoken/|Spoken(Receiver|Results|Recorder|Importer|FrameFeed|Harness))" | head -3)
+spoken_classes=$(grep -E "Class descriptor  : 'L[^;]*/(spoken/|Spoken(Receiver|Results|Recorder|Importer|FrameFeed|Harness))" "$dexplain" | head -3)
 [ -z "$spoken_classes" ] && pass "no spoken-test class in the dex" || fail "spoken-test classes in the dex: $spoken_classes"
 compgen -G "$dexdir/classes*.dex" > /dev/null || fail "no dex to look for spoken-test code in"
 spoken_strings=0
@@ -1032,10 +1004,10 @@ for d in "$dexdir"/classes*.dex; do
   LC_ALL=C grep -aqE 'robot-spoken-harness|files/spoken/|ai\.robot_app\.spoken' "$d" && spoken_strings=$((spoken_strings + 1))
 done
 [ "$spoken_strings" = "0" ] && pass "no spoken-test string in the dex" || fail "spoken-test strings in $spoken_strings dex files"
-apk_list=$(unzip -Z1 "$APK") && [ -n "$apk_list" ] || fail "can't list the APK for spoken-test files"
-spoken_files=$(echo "$apk_list" | grep -E '(^|/)(spoken/|spoken\.json$|(say|no)-[0-9a-f]{16}\.s16$)|^assets/.*tools/' | head -3)
+[ -n "$entries" ] || fail "can't list the APK for spoken-test files"
+spoken_files=$(echo "$entries" | grep -E '(^|/)(spoken/|spoken\.json$|(say|no)-[0-9a-f]{16}\.s16$)|^assets/.*tools/' | head -3)
 [ -z "$spoken_files" ] && pass "no spoken-test script or clip in the APK" || fail "spoken-test files in the APK: $spoken_files"
-audio=$(echo "$apk_list" | grep -iE '\.(s16|pcm|wav|mp3|m4a|aac|ogg|oga|opus|flac|amr|3gp|mid|midi)$' | grep -vxF 'assets/bench/test-clip.s16' | head -3)
+audio=$(echo "$entries" | grep -iE '\.(s16|pcm|wav|mp3|m4a|aac|ogg|oga|opus|flac|amr|3gp|mid|midi)$' | grep -vxF 'assets/bench/test-clip.s16' | head -3)
 [ -z "$audio" ] && pass "no audio in the APK but the speed test's clip" || fail "audio in the APK: $audio"
 rm -rf "$dexdir"
 # One "name type access" line per field and method of the class.
@@ -1055,9 +1027,13 @@ bpe=$(unzip -p "$APK" assets/kws/bpe.model | sha256sum | cut -d' ' -f1)
 [ "$bpe" = c8a2a0129c4ab8e463164c142f82d25649661b122c8cd0b7aab5c9e80b90ad24 ] && pass "kws/bpe.model sha256 matches" || fail "kws/bpe.model sha256 $bpe"
 [ "$(unzip -p "$APK" assets/kws/keywords.txt | od -An -c | tr -d ' ')" = '\n' ] && pass "kws/keywords.txt is one empty line" || fail "kws/keywords.txt is not one empty line"
 [ "$(unzip -p "$APK" assets/kws/stop.txt | tr -d '\n')" = "▁ST O P @STOP" ] && pass "kws/stop.txt is STOP" || fail "kws/stop.txt"
-# The espeak-ng English + French subset (17 files) the voices need; nothing more of espeak-ng-data.
-n=$(echo "$assets" | grep -c '^assets/espeak-ng-data/')
-[ "$n" -eq 17 ] && pass "espeak-ng-data subset (17 files)" || fail "espeak-ng-data has $n files, want 17"
+# The espeak-ng English + French subset the voices need, exactly the files voice's EspeakData lists; nothing more of
+# espeak-ng-data.
+espeak_want=$(sed -n 's/^ *VoiceFile("\([^"]*\)".*/\1/p' "$ROBOT/voice/src/main/java/app/heyrobot/voice/EspeakData.kt" | sort)
+espeak_got=$(echo "$assets" | sed -n 's|^assets/espeak-ng-data/||p' | sort)
+n=$(grep -c . <<<"$espeak_got"); want=$(grep -c . <<<"$espeak_want")
+[ -n "$espeak_want" ] && [ "$espeak_got" = "$espeak_want" ] && pass "espeak-ng-data subset ($want files)" \
+  || fail "espeak-ng-data has $n files, want EspeakData's $want: $(comm -3 <(echo "$espeak_got") <(echo "$espeak_want") | tr -d '\t' | tr '\n' ' ')"
 has "assets/espeak-ng-data/phontab" "$assets" "asset espeak-ng-data/phontab"
 has "assets/espeak-ng-data/lang/gmw/en-US" "$assets" "asset espeak-ng-data/lang/gmw/en-US"
 # The speech recognition and voice models are downloaded by the app, never packaged.
@@ -1065,7 +1041,6 @@ grep -qE '(encoder|decoder|joiner)\.int8\.onnx|/model(\.fp32|\.int8)?\.onnx|voic
 clip=$(unzip -l "$APK" assets/bench/test-clip.s16 | awk 'NR==4{print $1}')
 [ -n "$clip" ] && [ "$clip" -le 200000 ] && pass "benchmark clip ${clip} bytes (<= 200 KB)" || fail "benchmark clip size '$clip'"
 # (0.5.0: the fast translation engine's Bergamot files too, which the app downloads.)
-entries=$(unzip -Z1 "$APK")
 [ -n "$entries" ] && ! grep -qiE '\.(p12|jks|keystore|pass|litertlm|gguf|spm)$|intgemm|\.s2t\.bin$' <<<"$entries" && pass "no key or model file inside the APK" \
   || fail "key or model file inside the APK (or no entries)"
 # 0.4.5: Settings › About › Licences. The list, the licence texts and the notices ship (LiteRT's copied from its AARs by

@@ -84,7 +84,7 @@ object OwnTimers {
         if (seconds !in 1..MAX_SECONDS) return Added.TooLong
         val k = kept(timers, now)
         if (k.size >= MAX) return Added.Full
-        val base = name.trim().replace(Regex("""\s+"""), " ").take(40)
+        val base = name.trim().replace(Spaces.RUN, " ").take(40)
         val taken = k.map { key(it.name) }.toSet()
         val unique = if (base.isEmpty() || key(base) !in taken) base else (2..MAX + 1).map { "$base $it" }.first { key(it) !in taken } // l10n: not text (a name's number)
         val id = (1..999).first { i -> k.none { it.id == i } }

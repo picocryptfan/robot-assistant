@@ -14,6 +14,7 @@ import java.io.File
 
 class ConnStore(private val dir: File) {
     private val file get() = File(dir, FILE)
+    private val voiceFile get() = File(dir, SpokenYesFile.FILE)
 
     /** What connections.json holds now: no file is no connections. */
     fun file(): ConnFile {
@@ -25,7 +26,17 @@ class ConnStore(private val dir: File) {
         } catch (_: Exception) {
             return ConnFile.Damaged
         }
-        return ConnectionCodec.decode(bytes)
+        // ha-spoken-yes: your operations' switches come from their own file (SpokenYesFile), never connections.json's.
+        return when (val read = ConnectionCodec.decode(bytes)) {
+            is ConnFile.Ok -> read.copy(connections = SpokenYesFile.apply(read.connections, voiceBytes()))
+            else -> read
+        }
+    }
+
+    private fun voiceBytes(): ByteArray? = try {
+        voiceFile.takeIf { it.exists() && it.length() <= SpokenYesFile.MAX_BYTES }?.readBytes()
+    } catch (_: Exception) {
+        null
     }
 
     /** Your connections (none while the file can't be read or is from a newer Robot: none is used then). */
@@ -45,12 +56,18 @@ class ConnStore(private val dir: File) {
                     val next = change(now.connections)
                     if (next != now.connections) {
                         if (next.size > ConnCheck.MAX_CONNECTIONS || next.map { it.id }.distinct().size != next.size || !next.all(ConnCheck::valid)) return@locked null
-                        val text = ConnectionCodec.encode(next)
+                        val plain = SpokenYesFile.strip(next)
+                        val text = ConnectionCodec.encode(plain)
                         val back = ConnectionCodec.decode(text)
+                        val voice = SpokenYesFile.encode(next)
                         // Written only when every connection reads back as it is: nothing is saved that the next read would drop.
-                        if (back !is ConnFile.Ok || back.dropped > 0 || back.connections != next || ConnectionCodec.encode(back.connections) != text) return@locked null
+                        if (back !is ConnFile.Ok || back.dropped > 0 || back.connections != plain || ConnectionCodec.encode(back.connections) != text) return@locked null
+                        if (SpokenYesFile.apply(plain, voice?.toByteArray(Charsets.UTF_8)) != next) return@locked null
                         if (now.dropped > 0) keepAside()
+                        // The switches' file goes first and comes back last: a write cut short leaves them off, never on.
+                        if (voiceFile.exists() && !voiceFile.delete()) return@locked null
                         writeAtomic(file, text)
+                        voice?.let { writeAtomic(voiceFile, it) }
                     }
                     next
                 }
@@ -106,6 +123,7 @@ class ConnStore(private val dir: File) {
             if (file() is ConnFile.Damaged) {
                 val bad = File(dir, "$FILE.bad")
                 bad.delete()
+                voiceFile.delete()
                 file.renameTo(bad)
             } else true
         }

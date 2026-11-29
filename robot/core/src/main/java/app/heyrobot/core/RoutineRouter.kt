@@ -24,9 +24,10 @@ import java.util.UUID
 // HelperRouter. "Every weekday at 7, tell me the weather and my calendar" becomes a draft routine shown on its card; it is
 // never saved without your yes (or a tap, when it came from content). Steps map through the same words as the tools, "pis"
 // counts as "et", and a part not understood is never guessed: the card names it and points to Routines. It must not
-// misfire on ordinary talk ("every time I call Bob he…", "when I was at work", "chaque fois que…") or on a reminder with a
-// time and no day, which stays the model's. 1.1: a reminder with a day ("remind me to call the bank on the 20th", with or
-// without a time) is a dated reminder, an event with an alert on add_event's card (RoutineCommand.RemindOn).
+// misfire on ordinary talk ("every time I call Bob he…", "when I was at work", "chaque fois que…"). 1.1: a reminder with a
+// day ("remind me to call the bank on the 20th", with or without a time) is a dated reminder, an event with an alert on
+// add_event's card (RoutineCommand.RemindOn); polish-rem-1: so is one with a clock time and no day ("remind me to call
+// Bob at 5"), at the next time the clock shows it.
 
 sealed class RoutineCommand {
     /** "morning brief", "what's my day", "mon résumé du matin", "bon matin" (as a whole utterance). */
@@ -62,6 +63,12 @@ sealed class RoutineCommand {
     data class RemindWhen(val text: String, val moment: Moment, val lang: Lang, val between: TimeWindow? = null) : RoutineCommand()
 
     /**
+     * polish-mkt-6 (M-6.1): "remind me to … when I get home", « quand j'arrive à la maison, rappelle-moi de … »: a place,
+     * which Robot can't tell. Nothing is set: Robot says so and names the moments it can use (MomentReminders.where).
+     */
+    data class RemindWhere(val lang: Lang) : RoutineCommand()
+
+    /**
      * 1.1, a dated reminder: "remind me to call the bank on the twentieth of November", « rappelle-moi d'appeler le dentiste
      * le vingt novembre », with or without a time. It becomes an event with an alert, on add_event's card ([title], and
      * [whenText] as you said it).
@@ -73,6 +80,8 @@ sealed class RoutineCommand {
      * conversation Robot asks what and when (PanelRoutines), rather than the model saving a note of your words.
      */
     data object RemindWhat : RoutineCommand()
+    /** polish-rem-4-c: "cancel" / « annule » when Robot asked what time for a reminder (FollowUps.dropped): nothing is added. */
+    data class RemindDropped(val french: Boolean) : RoutineCommand()
 
     /**
      * 1.1 (phone, 22 Oct: "Cancel my 6:30 alarm" became a card to set one for 23:30): "cancel my alarm", « annule ma
@@ -90,7 +99,10 @@ sealed class RoutineCommand {
      * fix-everyday-e: "how much time is left on my timer", « il reste combien de temps à ma minuterie »: answered from the
      * timers Robot set (core TimerAsk), never the model's to guess ([french]: a French timer word was said).
      */
-    data class TimerLeft(val french: Boolean) : RoutineCommand()
+    data class TimerLeft(val french: Boolean, val list: Boolean = false) : RoutineCommand() {
+        /** The routing corpora's golden text: printed as before list was added, unless it is set. */
+        override fun toString() = if (list) "TimerLeft(french=$french, list=true)" else "TimerLeft(french=$french)" // l10n: not text (a test's golden)
+    }
 
     /** named-timers: a phrase for Robot's own timers (core OwnTimerPhrases), routed before the rest while they are on. */
     data class Timer(val ask: TimerCommand) : RoutineCommand()
@@ -259,6 +271,18 @@ object RoutineRouter {
         "peux tu", "pourrais tu", "est ce que tu peux", "s il te plait", "s il vous plait", "ok", "okay", "alors", "um", "uh", "euh", "hey", ",",
         "make a routine", "create a routine", "new routine", "set up a routine", "make me a routine", "cree une routine", "fais une routine",
         "nouvelle routine", "je veux", "je voudrais", "j aimerais")
+
+    // polish-rem-1 (R-1.3): the ways to ask for a reminder, one list for brief, moment and dated reminders and French's checks.
+    /** « peux-tu », « pouvez-vous »…: before « me rappeler » or « me faire penser » only (FILLER takes some of them first). */
+    private val ASK_FR = listOf("peux tu", "tu peux", "tu peux tu", "pourrais tu", "est ce que tu peux", "est ce que tu pourrais", "pouvez vous",
+        "vous pouvez", "pourriez vous", "est ce que vous pouvez", "est ce que vous pourriez")
+    /** « rappelle-moi », « rappelez-moi », « peux-tu me rappeler »: brief, moment and dated reminders' French leads. */
+    private val REMIND_FR = listOf("rappelle moi", "rappelez moi") + ASK_FR.map { "$it me rappeler" }
+    private val REMIND_LEAD = listOf("remind me") + REMIND_FR
+    /** A dated reminder's French leads. */
+    private val DATED_FR = REMIND_FR + listOf("fais moi penser", "faites moi penser", "mets un rappel", "mettez un rappel", "ajoute un rappel",
+        "ajoutez un rappel") + ASK_FR.map { "$it me faire penser" }
+    private val DATED_LEAD = listOf("remind me", "set a reminder", "set me a reminder", "add a reminder", "make a reminder", "create a reminder") + DATED_FR
     /** Allowed after a whole-utterance command. */
     private val TAIL = listOf("please", "now", "robot", "s il te plait", "s il vous plait", "maintenant", "today", ",")
 
@@ -313,7 +337,7 @@ object RoutineRouter {
      */
     fun route(text: String, now: ZonedDateTime, names: List<String> = emptyList(), id: String = UUID.randomUUID().toString(),
         fromContent: Boolean = false, alarmWindow: TimeWindow = TimeWindow.ALARM): RoutineCommand? {
-        val p = Words(text)
+        val p = Words(AlarmWords.respelled(text)) // fix-20-rc1-rem: "remidn me to …"
         var i = 0
         while (true) {
             val f = p.at(i, FILLER)
@@ -322,6 +346,7 @@ object RoutineRouter {
         }
         if (i >= p.size) return null
         moment(p, i)?.let { return it }
+        place(p, i)?.let { return it }
         create(p, i, now, names, id, fromContent, alarmWindow)?.let { return RoutineCommand.Create(it) }
         remind(p, i)?.let { return it }
         remindOn(p, i, now)?.let { return it }
@@ -352,7 +377,8 @@ object RoutineRouter {
         "quoi d autre aujourdhui", "ma journee", "montre moi mon", "montre mon", "ouvre mon", "affiche mon", "ouvre l historique",
         "montre moi mes conversations", "ouvre mes conversations", "affiche mes conversations", "lis moi les nouvelles", "lis les nouvelles",
         "lis moi mes nouvelles", "lis moi les manchettes", "c est quoi les nouvelles", "quelles sont les nouvelles", "quoi de neuf dans les nouvelles",
-        "les nouvelles", "mes nouvelles", "montre l acces rapide", "montre moi l acces rapide", "ouvre l acces rapide", "affiche l acces rapide") + TodayArrange.FRENCH_LEAD
+        "les nouvelles", "mes nouvelles", "montre l acces rapide", "montre moi l acces rapide", "ouvre l acces rapide", "affiche l acces rapide") +
+        TodayArrange.FRENCH_LEAD + DATED_FR + listOf("me rappeler", "me faire penser")
 
     /**
      * 1.0: [cmd], routed from [text], was said in French, so Robot answers it in French (the locked phone's "Unlock first"
@@ -365,6 +391,7 @@ object RoutineRouter {
      */
     fun lang(text: String, cmd: RoutineCommand): Lang? = when {
         cmd is RoutineCommand.RemindWhen -> cmd.lang
+        cmd is RoutineCommand.RemindWhere -> cmd.lang
         french(text, cmd) -> Lang.FR
         cmd is RoutineCommand.Create -> Lang.EN
         // 1.1: "remind me …", "set a reminder …" (the French leads are French's).
@@ -374,16 +401,19 @@ object RoutineRouter {
         cmd is RoutineCommand.NextAlarm -> if (cmd.french) Lang.FR else Lang.EN
         cmd is RoutineCommand.DeleteNote -> if (cmd.french) Lang.FR else Lang.EN
         cmd is RoutineCommand.RemindOn || cmd is RoutineCommand.RemindWhat -> Lang.EN
+        cmd is RoutineCommand.RemindDropped -> if (cmd.french) Lang.FR else Lang.EN
         else -> null
     }
 
     fun french(text: String, cmd: RoutineCommand): Boolean {
         if (cmd is RoutineCommand.Create) return cmd.draft.lang == Lang.FR
         if (cmd is RoutineCommand.RemindWhen) return cmd.lang == Lang.FR
+        if (cmd is RoutineCommand.RemindWhere) return cmd.lang == Lang.FR
         val p = Words(text)
         var i = 0
         while (true) {
-            val f = p.at(i, FILLER)
+            // polish-rem-1-c: a follow-up, « et rappelle-moi … », is French as « rappelle-moi … » is.
+            val f = p.at(i, FILLER).takeIf { it > 0 } ?: p.at(i, "et") // l10n: not text (words Robot hears)
             if (f == 0) break
             i += f
         }
@@ -441,7 +471,32 @@ object RoutineRouter {
 
     // ------------------------------------------------------------------ brief reminders
 
-    private val REMIND_LEAD = listOf("remind me", "rappelle moi")
+    /**
+     * A reminder's lead at [i] ([dated]: a dated reminder's, else a brief or moment one's), or 0: also « me rappeler » alone
+     * when FILLER took its « peux-tu » just before.
+     */
+    private fun leadAt(p: Words, i: Int, dated: Boolean): Int {
+        val n = p.at(i, if (dated) DATED_LEAD else REMIND_LEAD)
+        if (n > 0) return n
+        val asked = if (dated) p.at(i, "me rappeler", "me faire penser") else p.at(i, "me rappeler")
+        return if (asked > 0 && ASK_FR.any { a -> a.split(' ').size.let { k -> i >= k && p.at(i - k, a) == k } }) asked else 0
+    }
+
+    /** The reminder's lead at [i] is French's. */
+    private fun frenchAt(p: Words, i: Int): Boolean = p.at(i, DATED_FR) > 0 || p.at(i, "me rappeler", "me faire penser") > 0
+
+    /** The reminder's lead [text] starts with, as said ("Remind me", « Peux-tu me rappeler »), and whether it's French; else null. */
+    internal fun reminderLead(text: String): Pair<String, Boolean>? {
+        val p = Words(text)
+        var i = 0
+        while (true) {
+            val f = p.at(i, FILLER)
+            if (f == 0) break
+            i += f
+        }
+        val n = leadAt(p, i, dated = true)
+        return if (n == 0) null else p.span(0, i + n) to frenchAt(p, i)
+    }
     private val MORNING = mapOf("in the morning" to false, "tomorrow morning" to true, "first thing tomorrow" to true,
         "first thing in the morning" to false, "demain matin" to true, "le matin" to false, "au matin" to false, "demain au matin" to true,
         // "remind me in my brief to …", "rappelle-moi dans mon résumé de …": the next morning's brief.
@@ -479,7 +534,7 @@ object RoutineRouter {
     private const val MORNING_MAX = 5
 
     private fun remind(p: Words, i: Int): RoutineCommand? {
-        val lead = p.at(i, REMIND_LEAD)
+        val lead = leadAt(p, i, dated = false)
         if (lead > 0) {
             var j = pastCommas(p, i + lead)
             // "remind me in the morning to …", "rappelle-moi demain matin d'apporter …".
@@ -526,15 +581,15 @@ object RoutineRouter {
         // "when I plug in tonight, remind me to …".
         eventTrigger(p, i, TimeWindow.ALARM)?.let { t ->
             val j = pastCommas(p, t.end)
-            val lead = p.at(j, REMIND_LEAD)
+            val lead = leadAt(p, j, dated = false)
             if (lead == 0) return null
             val k = pastCommas(p, j + lead)
             val to = p.at(k, "to", "de", "d")
             if (to == 0 || k + to >= p.size) return null
-            return made(p.span(k + to, p.size), t, if (p.at(j, "rappelle moi") > 0) Lang.FR else t.lang)
+            return made(p.span(k + to, p.size), t, if (frenchAt(p, j)) Lang.FR else t.lang)
         }
         // "remind me to … when I get out of the car".
-        val lead = p.at(i, REMIND_LEAD)
+        val lead = leadAt(p, i, dated = false)
         if (lead == 0) return null
         val j = pastCommas(p, i + lead)
         val to = p.at(j, "to", "de", "d")
@@ -542,51 +597,277 @@ object RoutineRouter {
         for (k in j + to + 1 until p.size) {
             val t = eventTrigger(p, k, TimeWindow.ALARM) ?: continue
             if (t.end != p.size) continue
-            val lang = if (p.at(i, "rappelle moi") > 0) Lang.FR else Lang.EN
+            val lang = if (frenchAt(p, i)) Lang.FR else Lang.EN
             return made(p.span(j + to, if (p.w(k - 1) == ",") k - 1 else k), t, lang)
         }
         return null
     }
 
+    /**
+     * polish-mkt-6 (M-6.1): a reminder for a place, "remind me to … when I get home", "when I get to work, remind me to …",
+     * « rappelle-moi de … quand j'arrive à la maison ». Robot can't tell where you are, so it sets nothing (no dated reminder
+     * for "tomorrow", no moment) and never leaves the words to the model, which promises one.
+     */
+    private fun place(p: Words, i: Int): RoutineCommand.RemindWhere? {
+        placeAt(p, i)?.let { (end, fr) ->
+            for (k in end..minOf(p.size - 1, end + 3)) {
+                val j = pastCommas(p, k)
+                if (placeLead(p, j) > 0) return RoutineCommand.RemindWhere(if (fr || frenchAt(p, j)) Lang.FR else Lang.EN)
+            }
+            return null
+        }
+        val lead = placeLead(p, i)
+        if (lead == 0) return null
+        for (k in i + lead until p.size) {
+            val (_, fr) = placeAt(p, k) ?: continue
+            return RoutineCommand.RemindWhere(if (fr || frenchAt(p, i)) Lang.FR else Lang.EN)
+        }
+        return null
+    }
+
+    /** fix-20-rc1-rem (rc1's phone, 3): a place reminder's words without the place ("remind me to water the plants"), else null. */
+    internal fun withoutPlace(text: String): String? {
+        val p = Words(AlarmWords.respelled(text))
+        for (k in 0 until p.size) placeAt(p, k)?.let { (end, _) ->
+            return ((if (k > 0) p.span(0, k) else "") + " " + (if (end < p.size) p.span(end, p.size) else "")).trim(' ', ',', '.')
+        }
+        return null
+    }
+
+    /** polish-mkt-6-b: a place reminder's lead, « fais-moi penser » too, which is a dated lead only. */
+    private fun placeLead(p: Words, i: Int): Int = leadAt(p, i, dated = false).takeIf { it > 0 }
+        ?: if (p.at(i, FAIRE_PENSER) > 0) leadAt(p, i, dated = true) else 0
+    private val FAIRE_PENSER = listOf("fais moi penser", "faites moi penser", "me faire penser") + ASK_FR.map { "$it me faire penser" }
+
+    /** "when I get home" at [k]: where it ends and whether it's French, or null. "when I'm back" names no place but is one. */
+    private fun placeAt(p: Words, k: Int): Pair<Int, Boolean>? {
+        // polish-mkt-6-b: "I'm" is one word, "im" (Words splits only French elisions and plain() drops the apostrophe), with its "am" said in it.
+        val im = p.at(k, WHEN_IM)
+        val en = if (im > 0) im else p.at(k, WHEN_EN)
+        if (en > 0) {
+            val v = p.at(k + en, if (im > 0) AFTER_IM else PLACE_VERB_EN)
+            val n = if (v > 0 || im > 0) p.at(k + en + v, PLACE_EN).takeIf { it > 0 } ?: typedPlace(p.w(k + en + v)) else 0
+            return if (n > 0 || (v > 0 && p.w(k + en + v - 1) == "back")) (k + en + v + n) to false else null
+        }
+        val fr = p.at(k, WHEN_FR)
+        val v = if (fr > 0) p.at(k + fr, PLACE_VERB_FR) else 0
+        if (v == 0) return null
+        val n = p.at(k + fr + v, PLACE_FR)
+        return if (n > 0 || p.w(k + fr + v - 1)?.let { it in HOMEWARD_FR } == true) (k + fr + v + n) to true else null
+    }
+    // fix-20-rc1-rem (rc1's phone, 2): "when i get hom": a one-word place typed with a letter dropped or two swapped, never one
+    // changed ("some", "come" are words of their own).
+    private fun typedPlace(w: String?): Int = if (w != null && w.length >= 3 && PLACE_TYPED.any { AlarmWords.oneOff(w, it, change = false) }) 1 else 0
+    private val PLACE_TYPED = listOf("home", "work", "school") // l10n: not text (heard words)
+    private val PLACE_VERB_EN = listOf("get back to", "get back", "get to", "get", "come back to", "come back", "come", "arrive back at",
+        "arrive back", "arrive at", "arrive", "reach", "am back at", "am back", "am at", "am", "leave", "go to", "head to", "stop at", "pull into")
+    /** "when I'm", "once I’m", as Words reads them: "when im" (plain() drops either apostrophe; lazy: [WHEN_EN] is declared further down). */
+    private val WHEN_IM by lazy { WHEN_EN.map { "${it}m" } }
+    /** After "I'm": "home", "back", "at work", "back at the office". */
+    private val AFTER_IM = listOf("back at", "back", "at")
+    private val PLACE_EN = listOf("home", "back home", "work", "the office", "my office", "the store", "the grocery store", "the mall",
+        "school", "the gym", "the house", "my house", "my place", "the cottage", "the camp", "the airport", "the bank", "the pharmacy", "there")
+    private val PLACE_VERB_FR = listOf("arrive", "arriverai", "rentre", "rentrerai", "reviens", "reviendrai", "retourne", "retournerai", "suis",
+        "serai", "suis de retour", "serai de retour", "suis rendu", "suis rendue", "serai rendu", "serai rendue", "pars", "partirai", "quitte", "quitterai", "passe", "passerai",
+        "vais", "irai", "sors")
+    private val PLACE_FR = listOf("a la maison", "chez moi", "chez nous", "au travail", "a la job", "a l ouvrage", "au bureau", "a l ecole",
+        "au magasin", "a l epicerie", "au gym", "au chalet", "a l aeroport", "a la banque", "a la pharmacie", "la bas", "de la maison",
+        "du travail", "du bureau", "de chez moi", "la maison", "le travail", "le bureau")
+    /** « quand je rentre », « quand je suis de retour »: going home, said without the place. */
+    private val HOMEWARD_FR = setOf("rentre", "rentrerai", "retour")
+
     // ------------------------------------------------------------------ dated reminders (1.1)
 
-    private val DATED_LEAD = listOf("remind me", "rappelle moi", "set a reminder", "set me a reminder", "add a reminder", "make a reminder",
-        "fais moi penser", "mets un rappel", "ajoute un rappel")
     /** Between the lead and the thing: "to", "that", « de », « d' », « que », « à ». */
     private val DATED_TO = listOf("to", "that", "about", "de", "d", "que", "qu", "a", "pour")
 
     /**
      * "Remind me to … on <date> [at <time>]" or "remind me on <date> to …", in English and French: what to remember and
-     * the words that say when, which must name a day (today, a weekday, a date, "in 3 days") and either a clock time or
-     * none ("tonight" alone or "Friday evening" is a time you didn't say: left to the model). Brief reminders came first.
+     * the words that say when, which name a day (today, a weekday, a date, "in 3 days") with a clock time or none, or
+     * (polish-rem-1) a clock time with no day: then the next time the clock shows it, today or tomorrow ("tonight" alone or
+     * "Friday evening" is a time you didn't say: left to the model). The title never names another day or time: "remind
+     * me to call Mom tomorrow at 5 and to water the plants on Friday" is two reminders (MultiAsk), never one on Friday.
+     * Brief reminders came first.
      */
     private fun remindOn(p: Words, i: Int, now: ZonedDateTime): RoutineCommand.RemindOn? {
-        val lead = p.at(i, DATED_LEAD)
+        // polish-rem-1-b: a follow-up turn, "and remind me to … at 6": the same reminder without "and".
+        p.at(i, "and", "and also", "et").let { if (it > 0 && i + it < p.size) return remindOn(p, i + it, now) } // l10n: not text (words Robot hears)
+        val lead = leadAt(p, i, dated = true)
         if (lead == 0) return null
         val j = i + lead
         if (j >= p.size) return null
-        val lang = if (p.at(i, "rappelle moi", "fais moi penser", "mets un rappel", "ajoute un rappel") > 0) Lang.FR else Lang.EN
-        fun dated(a: Int, b: Int): Boolean {
-            val m = WhenParser.reads(p.span(a, b), now, lang) ?: return false
-            return m.dated && !m.relative && (m.span.allDay || m.clock)
+        val lang = if (frenchAt(p, i)) Lang.FR else Lang.EN
+        // polish-rem-1-b: "… at 5 please", « … s'il te plaît »: a courtesy at the end is neither the when nor the title.
+        var end = p.size
+        while (end > j + 1) end = (maxOf(j + 1, end - 4) until end).firstOrNull { p.at(it, REMIND_WHAT_TAIL) == end - it } ?: break
+        if (end < p.size) return remindOn(Words(p.text.substring(0, p.t[end - 1].end)), i, now)
+        // polish-rem-1-b: "every day", « tous les jours »: the reminder read without it, then repeated ("every day at 20:00").
+        for (r in j until p.size) {
+            // polish-rem-4 (R-4.1): or a repeat RepeatWords reads whole from here, the longer ("every other Monday", « un lundi sur
+            // deux », "daily", "every Tuesday and Thursday", « tous les mardis et jeudis », "monthly on the 1st").
+            val n = maxOf(p.at(r, REPEAT_SAID), repeatAt(p, r))
+            if (n == 0) continue
+            // polish-rem-1-c: a repeat says when only before a when, "to" or the end; "everyday plates" names a thing. polish-rem-1-d:
+            // or before its end ("until Friday") or a clock said with no "at" ("every day 8 am", « tous les jours 8 h »).
+            if (r + n < p.size && p.w(r + n) != "," && p.w(r + n) !in TIME_AT && !endsRepeat(p, r + n) && p.at(r + n, DATED_TO) == 0 &&
+                p.w(r + n)?.firstOrNull()?.isDigit() != true) continue // l10n: not text (words Robot hears)
+            // polish-rem-1-d: a repeat with an end ("every day until Friday") is the model's: the card can't hold the end, and the end
+            // is never a one-off's day. polish-rem-1-e: only an end said right after the repeat and its time is the repeat's; one
+            // further on is the title's ("every day at 8 to go through the mail").
+            // polish-rem-4 (R-4.2): an end RepeatWords writes ("for 10 days", ", 10 times", "until December 22"), said last, right after the
+            // repeat and its clock, is the series' end: the reminder is read without it, and its when keeps it.
+            (r + n..minOf(afterClock(p, r + n), p.size - 1)).firstOrNull { RepeatWords.endsAll(p.span(it, p.size)) }?.let { e ->
+                val read = remindOn(Words(p.text.substring(0, p.t[e - 1].end).trimEnd(',', ' ')), i, now) ?: return null
+                return read.copy(whenText = read.whenText + " " + p.span(e, p.size).lowercase().trimStart(',', ' ')) // l10n: not text (words RepeatWords reads)
+            }
+            if (endsRepeat(p, afterClock(p, r + n))) return null
+            // polish-rem-1-c: "every Monday at 9" reads its hour on its own day, as "on Monday at 9" does.
+            val said = (r until r + n).map { p.w(it).orEmpty() }
+            // polish-rem-4 (R-4.1): a repeat RepeatWords reads gives its first day's word in its place ("every other Monday": "on monday").
+            val day = REPEAT_DAY[said.joinToString(" ")] ?: said.firstNotNullOfOrNull { w -> WEEKDAY_WORDS.firstOrNull { it == w || "${it}s" == w } } // l10n: not text (words Robot hears)
+            val inPlace = if (day == null) " " else if (lang == Lang.FR) " $day " else " on $day " // l10n: not text (words WhenParser reads)
+            val before = p.text.substring(0, p.t[r].start).trimEnd()
+            val after = p.text.substring(p.t[r + n - 1].end).trimStart()
+            val read = remindOn(Words((before + inPlace + after).trim()), i, now)
+            // polish-rem-4 (R-4.1): with no time said ("every day to …", "monthly on the 1st") the series is a whole day's, its alert at
+            // the default hour, as a one-off reminder on a day is: the title is read with a day in the repeat's place.
+            val bare = if (lang == Lang.FR) "demain" else "tomorrow" // l10n: not text (words WhenParser reads)
+            val once = read ?: (if (day == null) remindOn(Words("$before $bare $after".trim()), i, now)?.takeIf { it.whenText.equals(bare, true) } else null) // l10n: not text (words WhenParser reads)
+                ?: return null
+            val w = once.whenText
+            // polish-rem-1-d: the day first or last in the when ("at 9 on Monday" as "on Monday at 9"). polish-rem-4 (R-4.1): a repeat
+            // with no time ("every monday" alone) is a whole day's; one whose day the words said ("tomorrow") stays the model's.
+            val time = if (day != null) Regex("^(?:on\\s+)?$day\\b|\\b(?:on\\s+)?$day$", RegexOption.IGNORE_CASE).find(w)?.let { " " + w.removeRange(it.range).replace(Regex("\\s+"), " ").trim() } ?: return null // l10n: not text (words WhenParser reads)
+                else ONCE_DAY.firstOrNull { w.startsWith(it, ignoreCase = true) }?.let { w.substring(it.length) } ?: " $w"
+            if (time.isBlank() && day == null && read != null) return null
+            return once.copy(whenText = (p.span(r, r + n).lowercase() + time).trimEnd())
         }
+        // polish-rem-1-b: "set a reminder for 6 to …": after a lead that names the reminder, "for" says when, as "at" would.
+        val named = (i until j).any { p.w(it) == "reminder" || p.w(it) == "rappel" }
+        /** [s] as the reminder's when, or null when it doesn't say one. */
+        fun reads(s: String): String? {
+            val m = WhenParser.reads(s, now, lang) ?: return null
+            if (m.relative) return null
+            // polish-rem-4 (R-4.3): a part of the day alone ("tonight", « ce soir ») is a reminder that asks what time.
+            if (m.period) return s
+            if (m.dated) return if (m.span.allDay || m.clock) s else null
+            if (!m.clock || m.bare) return null
+            // polish-rem-1-c: in a French reminder « 5 h » is as said (05:00), the 24-hour clock, unless a part of the day says
+            // otherwise; WhenParser reads it as an appointment's hour (17:00), so it's written as 05:00 for the card.
+            val asSaid = lang == Lang.FR && !m.marked && !m.part
+            val t = if (asSaid) m.span.start.toLocalTime().let { LocalTime.of(if (it.hour > 12) it.hour - 12 else it.hour, it.minute) } else nextShown(m, now)
+            val today = t.isAfter(now.toLocalTime())
+            if (asSaid) return (if (today) "aujourd'hui" else "demain") + " à %02d:%02d".format(t.hour, t.minute) // l10n: not text (words WhenParser reads)
+            return if (lang == Lang.FR) (if (today) "aujourd'hui" else "demain") + " à ${t.hour} h" + (if (t.minute == 0) "" else " %02d".format(t.minute)) // l10n: not text (words WhenParser reads)
+            else (if (today) "today" else "tomorrow") + " at %02d:%02d".format(t.hour, t.minute) // l10n: not text (words WhenParser reads)
+        }
+        /** The words from [a] to [b] as the reminder's when, or null when they don't say one. */
+        fun said(a: Int, b: Int): String? = reads(p.span(a, b))
+            ?: if (named && a == j && p.w(a) == "for" && b > a + 1) reads(p.span(a + 1, b)) ?: reads("at " + p.span(a + 1, b)) else null // l10n: not text (words WhenParser reads)
         fun made(title: String, `when`: String): RoutineCommand.RemindOn? {
             val t = title.trim().trimStart(',', ':', ' ').trimEnd(',', '.', '!', '?', ' ').trim()
             if (t.isEmpty() || t.equals("it", true) || t.equals("ça", true) || t.equals("ca", true)) return null
+            // polish-rem-1 (R-1.2): a title naming another day or time is two reminders or one said twice: not this one. But
+            // (polish-rem-1-b) a time that names a thing ("my 3 pm appointment", « de 15 h », "a table for 7") is the title's own.
+            val found = WhenParser.find(t, now, lang).filter { !(lang == Lang.FR && it.said.equals("mon", true)) }
+            // polish-rem-1-c: a clock at the title's end with no word before it ("call Mom 5 pm", « appeler maman 17 h ») is the
+            // reminder's time on the day said, unless the when already has one.
+            found.lastOrNull()?.takeIf { it.clock && !it.dated && !it.relative && endsUnled(t, it, lang) && WhenParser.reads(`when`, now, lang)?.clock != true }
+                ?.let { c -> return made(t.substring(0, t.length - c.said.length), `when`.trim() + (if (lang == Lang.FR) " à " else " at ") + c.said) } // l10n: not text (words WhenParser reads)
+            if (found.any { it.dated || it.relative || ledByAt(t, it, lang) }) return null
+            // polish-rem-4 (R-4.1, point 3): a title ending in a repeat's first words ("… every other", « … chaque ») is a repeat
+            // Robot didn't read: the model's, never a one-off on the day after them.
+            if (REPEAT_CUT.containsMatchIn(RepeatWords.normalize(t))) return null
             return RoutineCommand.RemindOn(t.replaceFirstChar { it.uppercase() }, `when`.trim().trimEnd('.', '!', '?', ' '))
         }
         val to = p.at(j, DATED_TO)
         if (to > 0) {
-            // "… to call the bank on the 20th": the longest end that reads as a day, after at least one word.
-            for (k in j + to + 1 until p.size) if (dated(k, p.size)) return made(p.span(j + to, k), p.span(k, p.size))
-            return null
+            // "… to call the bank on the 20th": the longest end that reads as a when, after at least one word.
+            for (k in j + to + 1 until p.size) said(k, p.size)?.let { return made(p.span(j + to, k), it) }
         }
-        // "… on the 20th to call the bank": the longest start that reads as a day, then "to" and the thing.
+        // "… on the 20th to call the bank", « à 17 h d'appeler Bob » (« à » isn't « de » here): the longest start that reads
+        // as a when, then "to" and the thing.
         for (k in p.size - 2 downTo j + 1) {
             val n = p.at(k, DATED_TO)
-            if (n > 0 && k + n < p.size && dated(j, k)) return made(p.span(k + n, p.size), p.span(j, k))
+            if (n > 0 && k + n < p.size) said(j, k)?.let { return made(p.span(k + n, p.size), it) }
         }
         return null
+    }
+
+    /** Words that make a clock time a when: "at 5", « à 17 h », "around 6". */
+    private val TIME_AT_EN = setOf("at", "around", "about", "by", "on") // l10n: not text (words Robot hears)
+    /** polish-rem-1-c: French's, apart: English "a" is a thing's ("a 7 pm table"), « à » folds to "a". */
+    private val TIME_AT_FR = setOf("a", "vers", "le") // l10n: not text (words Robot hears)
+    private val TIME_AT = TIME_AT_EN + TIME_AT_FR
+    /** Words before a time that make it a thing's own ("for 7", « pour 19 h », "my 3 pm"). */
+    private val OWN_TIME = setOf("for", "pour", "de", "d", "du", "des", "my", "a", "an", "the", "your", "our", "his", "her", "their",
+        "this", "that", "mon", "ma", "mes", "la", "les", "un", "une", "ce", "cette") // l10n: not text (words Robot hears)
+    /** polish-rem-1-d: words that end a repeat ("until Friday", « jusqu'à vendredi »), as [Words] reads them. */
+    private val REPEAT_END = setOf("until", "till", "til", "through", "jusqu", "jusque") // l10n: not text (words Robot hears)
+    /** polish-rem-1-e: words a repeat's clock is said with ("at 8 am", « à 8 h 30 », "in the morning"). */
+    private val REPEAT_CLOCK = setOf(",", ":", "h", "heure", "heures", "am", "pm", "oclock", "o'clock", "noon", "midnight", "midi", "minuit",
+        "in", "the", "morning", "afternoon", "evening", "night", "du", "matin", "soir") // l10n: not text (words Robot hears)
+    /** polish-rem-1-e: a length a repeat is said for ("for a week", « pendant 3 jours »). */
+    private val REPEAT_FOR = setOf("for", "pour", "pendant", "durant") // l10n: not text (words Robot hears)
+    private val REPEAT_LENGTH = setOf("day", "days", "week", "weeks", "month", "months", "year", "years", "jour", "jours", "semaine",
+        "semaines", "mois", "an", "ans", "annee", "annees") // l10n: not text (words Robot hears)
+    /** polish-rem-1-e: the word after a repeat's clock starting at [k] ("at 8 until Friday": "until"), or [k] when no clock is said. */
+    private fun afterClock(p: Words, k: Int): Int {
+        var e = if (p.w(k) in TIME_AT) k + 1 else k
+        while (e < p.size && (p.w(e)?.firstOrNull()?.isDigit() == true || p.w(e) in REPEAT_CLOCK)) e++
+        return e
+    }
+    /** polish-rem-1-e: whether the words at [k] end a repeat: "until Friday", « jusqu'à vendredi », "for a week", « pendant 3 jours ». */
+    private fun endsRepeat(p: Words, k: Int): Boolean =
+        p.w(k) in REPEAT_END || (p.w(k) in REPEAT_FOR && (k + 1..minOf(k + 3, p.size - 1)).any { p.w(it) in REPEAT_LENGTH })
+
+    /** A when that names one day: a repeat says it in their place. */
+    private val ONCE_DAY = listOf("today", "tomorrow", "aujourd'hui", "demain") // l10n: not text (words WhenParser reads)
+    /** A repeat said in a reminder ("every day", « tous les jours », "every Monday"), as [Words] reads it. */
+    private val REPEAT_SAID = listOf("every day", "everyday", "each day", "every weekday", "every week", "each week", "every month", "each month",
+        "every year", "each year", "tous les jours", "chaque jour", "chaque semaine", "toutes les semaines", "chaque mois", "tous les mois",
+        "chaque annee", "tous les ans") + REPEAT_DAY_EN.keys + REPEAT_DAY_FR.keys // l10n: not text (words Robot hears)
+    /** polish-rem-1-c: a repeat that names a weekday, and the day. */
+    private val REPEAT_DAY_EN get() = DAYS_EN.keys.flatMap { listOf("every $it" to it, "each $it" to it) }.toMap() // l10n: not text (words Robot hears)
+    private val REPEAT_DAY_FR get() = DAYS_FR.keys.flatMap { listOf("chaque $it" to it, "tous les ${it}s" to it) }.toMap() // l10n: not text (words Robot hears)
+    private val REPEAT_DAY = REPEAT_DAY_EN + REPEAT_DAY_FR
+    /** polish-rem-4 (R-4.1): a weekday's word, English or French, as [Words] reads it. */
+    private val WEEKDAY_WORDS get() = DAYS_EN.keys + DAYS_FR.keys
+    /** polish-rem-4 (R-4.1, point 3): a title's end that starts a repeat ("every other", « tous les »). */
+    private val REPEAT_CUT = Regex("\\b(?:(?:every|each)(?: other| second)?|daily|weekly|monthly|yearly|annually|biweekly|fortnightly|chaque|(?:tous|toutes) les(?: deux)?)$") // l10n: not text (a pattern)
+    /** polish-rem-4 (R-4.1): how many words from [r] say a repeat RepeatWords reads whole, the most (at most 8); 0 when none. */
+    private fun repeatAt(p: Words, r: Int): Int =
+        (minOf(p.size, r + 8) downTo r + 1).firstOrNull { RepeatWords.whole(p.span(r, it)) != null }?.let { it - r } ?: 0
+
+    /** [m], found in title [t], is led by a word that makes it the reminder's when ("at 5"), not a thing's own time ("my 3 pm"). */
+    private fun ledByAt(t: String, m: Mention, lang: Lang): Boolean {
+        val at = if (lang == Lang.FR) TIME_AT_FR else TIME_AT_EN
+        val said = Words(m.said)
+        if (said.w(0) in at) return true
+        val ws = Words(t)
+        val phrase = (0 until said.size).mapNotNull { said.w(it) }.joinToString(" ")
+        val k = (0 until ws.size).firstOrNull { ws.at(it, phrase) > 0 } ?: return false
+        // At the title's start it was said right after the lead or "to" (« rappelle-moi à 18 h d'appeler maman demain »).
+        return k == 0 || ws.w(k - 1) in at
+    }
+
+    /** polish-rem-1-c: [m] ends title [t] with a word before it that neither leads a when nor makes it a thing's own. */
+    private fun endsUnled(t: String, m: Mention, lang: Lang): Boolean {
+        if (!t.endsWith(m.said, ignoreCase = true) || Words(m.said).w(0).let { it in TIME_AT || it in OWN_TIME }) return false
+        val ws = Words(t.substring(0, t.length - m.said.length))
+        val before = ws.w(ws.size - 1) ?: return false
+        return before !in OWN_TIME && before !in (if (lang == Lang.FR) TIME_AT_FR else TIME_AT_EN)
+    }
+
+    /**
+     * polish-rem-1 (R-1.1): a clock time said with no day, as alarms read it: the time as said when it can be read one way
+     * (am/pm, « 17 h », noon, a part of the day), else the next time a 12-hour clock shows it ("at 9" at 20:00 is 21:00).
+     * The earliest of them tomorrow once both have passed today.
+     */
+    internal fun nextShown(m: Mention, now: ZonedDateTime): LocalTime {
+        val t = m.span.start.toLocalTime().withSecond(0).withNano(0)
+        val ways = if (m.marked || m.part) listOf(t) else listOf(LocalTime.of(t.hour % 12, t.minute), LocalTime.of(t.hour % 12 + 12, t.minute))
+        return ways.firstOrNull { it.isAfter(now.toLocalTime()) } ?: ways.first()
     }
 
     // ------------------------------------------------------------------ alarms and timers Robot can't cancel (1.1)
@@ -614,7 +895,7 @@ object RoutineRouter {
      * alarm routine" stays a routine's; "delete the note about my alarm code" is never one.
      */
     private fun cantCancel(p: Words, i: Int): RoutineCommand.CantCancel? {
-        val fr = p.at(i, CANCEL_FR)
+        val fr = p.atVerb(i, CANCEL_FR)
         var n = maxOf(p.at(i, CANCEL_EN), fr)
         // fix-timers-1.2.1: "turn the timer off", "shut my alarm off": the verb, then "off" last.
         val off = n == 0 && p.w(i) in OFF_VERBS && p.size - i > 2 && p.w(p.size - 1) == "off"
@@ -622,20 +903,26 @@ object RoutineRouter {
         if (n == 0) return null
         val rest = (i + n until if (off) p.size - 1 else p.size).mapNotNull { p.w(it) }
         if (rest.size > 10 || rest.any { it in NOT_ONLY_CANCEL }) return null
-        val k = rest.indexOfFirst { w -> w !in BEFORE_NOUN && !w.matches(Regex("""\d{1,2}(?::\d{2})?""")) }
+        // fix-cr-14-rem-3: a time joined to its period or « h » ("7am", "6:30pm", « 6h30 », « 7h ») is one word.
+        val clockOf = { w: String -> StepPhrases.CLOCK_TOKEN.matchEntire(w)?.takeIf { it.groupValues[4].isEmpty() || it.groupValues[3] == "h" } }
+        val k = rest.indexOfFirst { w -> w !in BEFORE_NOUN && clockOf(w) == null }
         val noun = rest.getOrNull(k) ?: return null
         val timer = noun in TIMER_NOUNS || (noun == "compte" && rest.getOrNull(k + 1) == "a" && rest.getOrNull(k + 2) == "rebours")
         if (!timer && noun !in ALARM_NOUNS) return null
         if (rest.getOrNull(k + 1) in NOT_THE_CLOCK) return null
         if (timer) return RoutineCommand.CantCancel(timer = true, french = fr == n)
         // fix-everyday-c: the alarm's time as you said it ("6:30", "7 am", « 6 h 30 », « 7 h »), and "all".
-        val t = rest.indexOfFirst { it.matches(Regex("""\d{1,2}(?::\d{2})?""")) }
-        var hour = rest.getOrNull(t)?.substringBefore(':')?.toInt()
-        var minute = rest.getOrNull(t)?.substringAfter(':', "")?.toIntOrNull()
-        val after = rest.getOrNull(t + 1)
-        if (hour != null && minute == null && after == "h") minute = rest.getOrNull(t + 2)?.takeIf { it.matches(Regex("""\d{2}""")) }?.toInt()
+        val t = rest.indexOfFirst { clockOf(it) != null }
+        val c = rest.getOrNull(t)?.let(clockOf)?.groupValues
+        var hour = c?.get(1)?.toInt()
+        var minute = c?.let { it[2].ifEmpty { it[4] } }?.toIntOrNull()
+        val joined = c?.get(3).orEmpty()
+        val after = joined.ifEmpty { rest.getOrNull(t + 1) }
+        // fix-cr-14-rem-3-b: the minutes after « h », joined (« 7h 30 ») or its own word (« 7 h 30 »), are the next word.
+        val h = joined == "h" || (joined.isEmpty() && after == "h")
+        if (hour != null && minute == null && h) minute = rest.getOrNull(t + if (joined == "h") 1 else 2)?.takeIf { it.matches(Regex("""\d{2}""")) }?.toInt()
         val pm = after == "pm" || after == "p"
-        val exact = hour != null && (pm || after == "am" || after == "a" || hour == 0 || hour > 12)
+        val exact = hour != null && (pm || after == "am" || after == "a" || joined == "h" || hour == 0 || hour > 12)
         if (hour != null && hour == 12 && (after == "am" || after == "a")) hour = 0
         if (hour != null && pm && hour < 12) hour += 12
         if (hour != null && (hour > 23 || (minute ?: 0) > 59)) { hour = null; minute = null }
@@ -707,6 +994,20 @@ object RoutineRouter {
         Regex("""^(?:est ce que )?(?:ma|la|mon|le) (?:minuterie|minuteur) (?:est encore|roule|tourne|marche)\b.*"""),
     )
 
+    // fix-timers-143: "what timers do I have" went to the model, which said none were set; Robot's own record answers.
+    /** fix-143-rc1 (review-143-rc1 L7): end-anchored as LIST_EN, so « quelle minuterie acheter pour la cuisine » isn't one. */
+    private const val FR_TIMERS_TAIL = "(?: (?:j ai|ai je|as tu|tu as|en cours|actives?|maintenant|en ce moment|qui (?:roulent|tournent|sonnent)|de reglees?|reglees?|programmees?|lancees?|ouvertes?))*$" // l10n: not text (a pattern)
+    private val LIST_EN = listOf(
+        Regex("""^(?:what|which) timers? (?:do i have|have i got|have i set|did i set|are (?:set|running|on|going))(?: (?:set|running|on|going))?(?: right now| now)?$"""), // l10n: not text (a pattern)
+        Regex("""^(?:do i have|have i got|are there|is there) (?:a |any )?timers?(?: (?:set|running|on|going))?(?: right now| now)?$"""), // l10n: not text (a pattern)
+        Regex("""^(?:list|tell me) (?:my|the) timers$"""), // l10n: not text (a pattern)
+    )
+    private val LIST_FR = listOf(
+        Regex("""^(?:quelles?|quels?) (?:sont )?(?:mes |les )?(?:minuteries|minuterie|minuteurs?)$FR_TIMERS_TAIL"""), // l10n: not text (a pattern)
+        Regex("""^(?:est ce que |est ce qu )?(?:j ?ai|il y a) (?:des|une|un|pas de) (?:minuteries?|minuteurs?)$FR_TIMERS_TAIL"""), // l10n: not text (a pattern)
+        Regex("""^(?:c est quoi|donne moi|dis moi) (?:mes|les) (?:minuteries|minuteurs)$FR_TIMERS_TAIL"""), // l10n: not text (a pattern)
+    )
+
     /** "How much time is left on my timer", « il reste combien de temps à ma minuterie »: a question about a timer, nothing else asked. */
     private fun timerLeft(p: Words, i: Int): RoutineCommand.TimerLeft? {
         val ws = (i until p.size).mapNotNull { p.w(it) }.filter { it != "," }
@@ -716,7 +1017,8 @@ object RoutineRouter {
         if (k < 0 || ws.getOrNull(k + 1) in NOT_THE_CLOCK) return null
         val s = ws.joinToString(" ")
         val french = ws[k] != "timer" && ws[k] != "timers" && ws[k] != "countdown"
-        return if ((if (french) LEFT_FR else LEFT_EN).any { it.matches(s) }) RoutineCommand.TimerLeft(french) else null
+        val list = (if (french) LIST_FR else LIST_EN).any { it.matches(s) }
+        return if (list || (if (french) LEFT_FR else LEFT_EN).any { it.matches(s) }) RoutineCommand.TimerLeft(french, list) else null
     }
 
     // ------------------------------------------------------------------ the next alarm (fix-cancel-alarm)
@@ -756,7 +1058,7 @@ object RoutineRouter {
         "rappelle la moi", "fais moi penser", "fais moi penser a ca", "fais moi penser a cela", "fais moi y penser", "mets un rappel",
         "ajoute un rappel")
     /** What may follow it: not "today" or "now", which say when. */
-    private val REMIND_WHAT_TAIL = listOf("please", "robot", "s il te plait", "s il vous plait", ",")
+    private val REMIND_WHAT_TAIL = listOf("please", "pls", "robot", "s il te plait", "s il vous plait", ",")
 
     private fun remindWhat(p: Words, i: Int): Boolean {
         var j = i + p.at(i, REMIND_WHAT)
@@ -1090,8 +1392,8 @@ object RoutineLockedPhone {
         // H7b: which feeds you read is personal, as the brief's news waits for the unlock.
         RoutineCommand.News -> RoutineStrings.unlockNews()
         // 1.1: Robot only asks what and when.
-        RoutineCommand.BriefNow, RoutineCommand.Today, is RoutineCommand.Run, RoutineCommand.RemindWhat, is RoutineCommand.CantCancel, is RoutineCommand.TimerLeft,
-        is RoutineCommand.NextAlarm, is RoutineCommand.Timer -> null
+        RoutineCommand.BriefNow, RoutineCommand.Today, is RoutineCommand.Run, RoutineCommand.RemindWhat, is RoutineCommand.RemindDropped, is RoutineCommand.CantCancel, is RoutineCommand.TimerLeft,
+        is RoutineCommand.NextAlarm, is RoutineCommand.Timer, is RoutineCommand.RemindWhere -> null
     }
 }
 

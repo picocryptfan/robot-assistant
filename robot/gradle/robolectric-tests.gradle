@@ -4,9 +4,9 @@
 // Nothing here reaches an APK, and no model or native library is needed: a real engine's library simply isn't there.
 configurations { robolectricRuntime }
 dependencies {
-    testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.robolectric:robolectric:4.17'
-    robolectricRuntime('org.robolectric:android-all-instrumented:15-robolectric-13954326-i7') { transitive = false }
+    testImplementation "junit:junit:${rootProject.ext.robotJunit}"
+    testImplementation "org.robolectric:robolectric:${rootProject.ext.robotRobolectric}"
+    robolectricRuntime("org.robolectric:android-all-instrumented:${rootProject.ext.robotAndroidAll}") { transitive = false }
 }
 // :mt has no dependency that lifts this one past what Robolectric's own tree asks for, and the verified cache has the jar of 2.50.0, as :app and :brain use.
 configurations.matching { it.name.contains('UnitTest') }.configureEach {

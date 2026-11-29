@@ -338,4 +338,13 @@ class FilePeerTest {
         assertEquals("Beach.jpg", sent(FileKind.UNKNOWN, FileType.JPEG, "Beach.jpg"))
         assertEquals("Scan_20261001.pdf", sent(FileKind.UNKNOWN, FileType.PDF, "Scan_20261001.pdf"))
     }
+
+    /** Job 6: "slower over Anonymous mode" on the send card for ANONYMOUS only, never for another mode. */
+    @Test fun sendNoteOnlyOverAnonymousMode() {
+        for (m in app.heyrobot.core.link.LinkMode.entries)
+            assertEquals(m.name, m == app.heyrobot.core.link.LinkMode.ANONYMOUS, FilePeer.sendNote(m) != null)
+        val note = FilePeer.sendNote(app.heyrobot.core.link.LinkMode.ANONYMOUS)!!
+        assertEquals("Over Anonymous mode: slower to send, and uses more battery.", note.render(Langs(Lang.EN, Lang.EN, Lang.EN)))
+        assertEquals("Par le mode anonyme\u00a0: plus lent \u00e0 envoyer, et \u00e7a use plus de pile.", note.render(Langs(Lang.FR, Lang.FR, Lang.FR)))
+    }
 }

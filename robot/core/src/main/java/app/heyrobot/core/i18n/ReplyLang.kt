@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.i18n
 
+import app.heyrobot.core.Fold
 import app.heyrobot.core.LangGuess
 
 // Pure. The language Robot answers in, decided once per turn, in place of the five ways each feature
@@ -72,16 +73,17 @@ object ReplyLang {
         if (setting != ReplyLangChoice.SPOKEN || say == Lang.FR || before == Lang.FR) say else null
 
     private val COMMAND_EN = setOf("text", "call", "email", "open", "set", "play", "remind", "add", "send", "turn") // l10n: not text (heard words)
-    private val COMMAND_FR = setOf("texte", "appelle", "ouvre", "envoie", "ecris", "ajoute", "mets", "rappelle", "joue", "allume", "eteins") // l10n: not text (heard words)
+    private val COMMAND_FR = setOf("texte", "appelle", "ouvre", "envoie", "ecris", "ajoute", "mets", "rappelle", "joue", "allume", "eteins", "ferme", "rallume") // l10n: not text (heard words)
 
     /**
      * 1 Nov (the spoken run: "Text mom." right after a French turn was answered in French): a line of up to three words that starts
      * with a verb of one language only says which it's in, where LangId's guess on so few words isn't sure. Null: it doesn't.
      */
     fun commandLang(text: String): Lang? {
-        val words = java.text.Normalizer.normalize(text.lowercase(java.util.Locale.ROOT), java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+        val words = Fold.marks(text.lowercase(java.util.Locale.ROOT))
             .split(Regex("[^\\p{L}0-9'-]+")).filter { it.isNotEmpty() }
-        val first = words.firstOrNull()?.takeIf { words.size <= 3 } ?: return null
+        // fix-phone-143-rc3-b (EVD-2): « Éteins-la » is the verb and its pronoun, one word with its hyphen.
+        val first = words.firstOrNull()?.takeIf { words.size <= 3 }?.substringBefore('-') ?: return null
         return when (first) {
             in COMMAND_EN -> Lang.EN
             in COMMAND_FR -> Lang.FR

@@ -13,8 +13,8 @@ import app.heyrobot.core.i18n.LockStrings
 import app.heyrobot.core.lock.ActiveLock
 import app.heyrobot.core.lock.EndEarly
 import app.heyrobot.core.lock.LockSchedule
+import app.heyrobot.sys.AppLabels
 import app.heyrobot.sys.AppLanguage
-import app.heyrobot.sys.AppPages
 
 // :LOCK PROCESS ONLY. Phone lock's notices, on one channel, "Phone lock": the warning before a timed lock
 // starts (with Skip this time when End early is With the code), the quiet ongoing notice while a lock is on (its tap
@@ -85,8 +85,7 @@ object LockNotices {
             // A lock came due with the access off.
             couldNotStart.firstOrNull()?.let { a ->
                 val name = s.file?.lock(a.lock)?.name
-                val open = PendingIntent.getActivity(ctx, ID_FAILED, Intent().setClassName(ctx.packageName, MAIN).putExtra(AppPages.EXTRA, AppPages.PHONE_LOCK)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
+                val open = PendingIntent.getActivity(ctx, ID_FAILED, LockSignals.phoneLockPage(ctx), PendingIntent.FLAG_IMMUTABLE)
                 nm.notify(ID_FAILED, base(ctx).setContentTitle(if (name != null) LockStrings.noticeFailedName("name" to name).render(l) else ctx.getString(R.string.lock_notice_failed))
                     .setContentIntent(open).setAutoCancel(true).build())
             }
@@ -116,9 +115,7 @@ object LockNotices {
     }
 
     /** An app's name as the launcher shows it (its package when it can't be read). */
-    fun label(ctx: Context, pkg: String): String = try {
-        ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
-    } catch (_: Throwable) { pkg }
+    fun label(ctx: Context, pkg: String): String = AppLabels.of(ctx, pkg) ?: pkg
 
     /** Phase B: a One app first lock ended by its time in the app: "20 minutes in Libby: your phone is open." */
     fun appDone(ctx: Context, file: app.heyrobot.core.lock.LockFile?, a: ActiveLock) {
@@ -133,5 +130,4 @@ object LockNotices {
     }
 
     private const val ID_OPEN = 8_604
-    private const val MAIN = "app.heyrobot.ui.MainActivity"
 }

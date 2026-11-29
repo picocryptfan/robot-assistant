@@ -79,7 +79,7 @@ object LockSchedule {
         val last = d.plusDays(8)
         while (!d.isAfter(last)) {
             val o = occurrenceOn(l, d, after)
-            if (o != null && o.start.isAfter(after) && state.skip[l.id] != o.date) return o
+            if (o != null && o.start.isAfter(after) && !skipped(state, l.id, o.date)) return o
             d = d.plusDays(1)
         }
         return null
@@ -115,7 +115,7 @@ object LockSchedule {
         val started = mutableListOf<ActiveLock>()
         val byId = state.active.associateBy { it.lock }
         val due = if (file == null) emptyMap() else timeLocks(file).mapNotNull { l ->
-            occurrenceAt(l, c.now)?.takeIf { state.skip[l.id] != it.date }?.let { l.id to it }
+            occurrenceAt(l, c.now)?.takeIf { !skipped(state, l.id, it.date) }?.let { l.id to it }
         }.toMap()
         for (a in state.active) {
             val lock = if (a.voice) null else file?.lock(a.lock)
@@ -136,7 +136,7 @@ object LockSchedule {
             started += a
         }
         val today = c.now.toLocalDate()
-        val skip = state.skip.filterValues { !it.isBefore(today.minusDays(2)) }
+        val skip = state.skip.mapValues { (_, ds) -> ds.filterTo(HashSet()) { !it.isBefore(today.minusDays(2)) } }.filterValues { it.isNotEmpty() }
         return Refreshed(state.copy(active = kept, skip = skip), started, ended)
     }
 
@@ -179,16 +179,23 @@ object LockSchedule {
      * refresh doesn't put it back on.
      */
     fun endAll(state: LockState, c: Clocks): LockState {
-        val skip = state.skip.toMutableMap()
-        for (a in state.active) if (!a.voice) skip[a.lock] = Instant.ofEpochMilli(a.start).atZone(c.now.zone).toLocalDate()
+        var skip = state.skip
+        for (a in state.active) if (!a.voice) skip = withSkip(skip, a.lock, Instant.ofEpochMilli(a.start).atZone(c.now.zone).toLocalDate())
         return state.copy(active = emptyList(), skip = skip)
     }
 
     /** [l]'s next occurrence skipped ("Skip this time" on its warning). Unchanged when it has none. */
     fun skipNext(l: PhoneLock, state: LockState, now: ZonedDateTime): LockState {
         val o = nextOccurrence(l, now, state) ?: return state
-        return state.copy(skip = state.skip + (l.id to o.date))
+        return state.copy(skip = withSkip(state.skip, l.id, o.date))
     }
+
+    /** Whether [id]'s occurrence starting on [date] is skipped (or was ended early) in [state]. */
+    private fun skipped(state: LockState, id: String, date: LocalDate): Boolean = state.skip[id]?.contains(date) == true
+
+    /** [skip] with [date] added to [id]'s skipped dates (m24-1: never in place of one already there). */
+    private fun withSkip(skip: Map<String, Set<LocalDate>>, id: String, date: LocalDate): Map<String, Set<LocalDate>> =
+        skip + (id to (skip[id].orEmpty() + date))
 
     // ------------------------------------------------------------------------------------------------ what's next
 
@@ -369,7 +376,7 @@ object LockSchedule {
             val next = a.copy(usedMs = u)
             if (u >= r.minutes * 60_000L) {
                 ended += next
-                skip = skip + (a.lock to Instant.ofEpochMilli(a.start).atZone(c.now.zone).toLocalDate())
+                skip = withSkip(skip, a.lock, Instant.ofEpochMilli(a.start).atZone(c.now.zone).toLocalDate())
                 null
             } else next
         }
@@ -392,7 +399,7 @@ object LockSchedule {
     /** Daily limit locks that are on and haven't come on today. */
     fun limitsArmed(file: LockFile?, state: LockState, now: ZonedDateTime): List<Pair<PhoneLock, LockRule.App>> = file?.locks.orEmpty().mapNotNull { l ->
         val r = l.rule as? LockRule.App
-        if (l.on && r != null && r.mode == AppMode.LIMIT && state.skip[l.id] != now.toLocalDate() && state.active.none { it.lock == l.id }) l to r else null
+        if (l.on && r != null && r.mode == AppMode.LIMIT && !skipped(state, l.id, now.toLocalDate()) && state.active.none { it.lock == l.id }) l to r else null
     }
 
     /**
@@ -408,7 +415,7 @@ object LockSchedule {
             if (!until.isAfter(c.now)) until = RoutineSchedule.at(d.plusDays(1), r.until, c.now.zone)
             ActiveLock(l.id, c.nowMs, minOf(ms(until), c.nowMs + CAP.toMillis()))
         }
-        val skip = state.skip + due.associate { (l, _) -> l.id to c.now.toLocalDate() }
+        val skip = due.fold(state.skip) { s, (l, _) -> withSkip(s, l.id, c.now.toLocalDate()) }
         return Refreshed(state.copy(active = state.active + started, skip = skip), started, emptyList())
     }
 

@@ -7,6 +7,10 @@ import app.heyrobot.sys.PeopleFiles
 import app.heyrobot.sys.Assistant
 import app.heyrobot.lock.PhoneLockNow
 import app.heyrobot.core.i18n.HandsFreeStrings
+import app.heyrobot.core.i18n.BriefStrings
+import app.heyrobot.assistant.PanelPrivateEvents
+import app.heyrobot.core.CalendarFormat
+import app.heyrobot.sys.TodaySource
 import app.heyrobot.core.i18n.Langs
 import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.i18n.UiStrings
@@ -16,6 +20,7 @@ import app.heyrobot.core.messages.MessageCommand
 import app.heyrobot.assistant.PanelMessages
 import app.heyrobot.core.output.Line
 import app.heyrobot.core.car.NavKind
+import app.heyrobot.core.car.MapsChoice
 import app.heyrobot.core.car.PhoneLabel
 import app.heyrobot.sys.Phones
 import app.heyrobot.sys.EverydaySettingsStore
@@ -31,7 +36,6 @@ import app.heyrobot.sys.MapsApps
 import app.heyrobot.assistant.headset.HeadsetSession
 import app.heyrobot.assistant.routines.PanelRoutines
 import app.heyrobot.core.Action
-import app.heyrobot.core.Abort
 import app.heyrobot.core.RLog
 import app.heyrobot.core.RoutineStep
 import app.heyrobot.core.VoiceEvent
@@ -69,8 +73,6 @@ import app.heyrobot.core.output.SpokenChoice
 import app.heyrobot.core.output.Trust
 import app.heyrobot.core.output.Utterance
 import app.heyrobot.voice.TurnFocus
-import app.heyrobot.sys.Calendars
-import app.heyrobot.sys.CoarseLocation
 import app.heyrobot.sys.HandsFreeFiles
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -95,7 +97,8 @@ object PanelHandsFree {
     /** A phrase for hands-free, decided before the model. */
     sealed class Cmd {
         data class Voice(val c: HandsFreeCommand) : Cmd()
-        data class Private(val yes: Boolean) : Cmd()
+        /** [asked]: the headset the question named and the answer held for it (route() has ended the question). */
+        data class Private(val yes: Boolean, val asked: Pair<Int, List<String>>? = null) : Cmd()
         data class More(val yes: Boolean) : Cmd()
         data class CallAnswer(val heard: String) : Cmd()
         /** The answer to an announced message's question ("Read it?", "Reply?", the read-back). */
@@ -146,11 +149,14 @@ object PanelHandsFree {
         val headset = source == RobotVoiceService.SRC_HEADSET
         val carWake = CarModeController.on && (source == RobotVoiceService.SRC_WAKE || source == RobotVoiceService.SRC_KEYGUARD)
         if (!headset && !carWake) return null
+        // polish-car-3 C-3.2: a press during a turn is a new question, as "hey robot": the old answer stops first.
+        if (headset) PanelController.stopForPress()
         reset()
         val entry = args?.getString(HandsFreeHub.ARG_ENTRY)?.let { e -> EntryKind.entries.firstOrNull { it.name == e } } ?: EntryKind.BVRA
         if (CarTurn.listensOnPhone(CarModeController.on, true, HandsFreeHub.route(entry, carWake, CarModeController.carSeen()))) {
             HandsFreeHub.session?.cancel()
             // The lock screen's own show listens as it does outside car mode: after a tap on the mic.
+            phoneRetry = true // polish-car-3 round b (item 2): one more listen on the phone after a silence
             return Show(speak = true, listenNow = source != RobotVoiceService.SRC_KEYGUARD)
         }
         // The car screen's Call: Robot asks who first, and what you say is who to call.
@@ -165,6 +171,12 @@ object PanelHandsFree {
     /** Said before the session first listens (the car screen's Call), once. */
     private var intro: String? = null
     private var callPrefix = false
+
+    /** polish-car-3 round b (item 2): car mode with no car audio link listens on the phone, with no session: one retry. */
+    private var phoneRetry = false
+
+    /** Nothing heard after "hey robot" in car mode on the phone: true once, for one more listen (earbuds, sessions: never). */
+    fun retryOnPhone(): Boolean = (phoneRetry && session == null && CarModeController.on).also { phoneRetry = false }
 
     fun takeIntro(): String? = intro.also { intro = null } ?: session?.let(HandsFreeMessages::intro)
 
@@ -204,13 +216,26 @@ object PanelHandsFree {
         CarModeController.turnEnded()
     }
 
+    /** polish-car-3 C-3.1: you stopped the answer: nothing of it is left to say, and the session ends quietly. */
+    fun replyStopped() {
+        more.clear(); awaitingMore = false; heldPrivate.clear(); askPrivate = false
+        session?.stoppedByYou()
+    }
+
+    /** polish-car-3 C-3.1: a new question one of the panel's routers took before route(): the last answer's leftovers go. */
+    fun newQuestion() {
+        carSaid = 0; more.clear(); awaitingMore = false; heldPrivate.clear(); askPrivate = false
+    }
+
     private fun reset() {
         spoken.clear(); carSaid = 0; more.clear(); awaitingMore = false; creditLine = null; heldPrivate.clear(); askPrivate = false; pendingPrivate = null
-        unlockSaid = false; endAfterReply = false; callFlow = null; intro = null; callPrefix = false
+        unlockSaid = false; endAfterReply = false; callFlow = null; intro = null; callPrefix = false; phoneRetry = false
+        lastPrompt = "" // fix-sec-14-g: "repeat" in the next session never says this one's question
     }
 
     /** The panel heard the question ([empty]: nothing came; [cut]: speech that ran into the cap, never acted on). */
     fun heard(empty: Boolean, cut: Boolean = false) {
+        if (!empty) phoneRetry = false
         session?.heard(empty, cut)
     }
 
@@ -231,23 +256,27 @@ object PanelHandsFree {
             VoiceHub.tts.speak(lastPrompt)
             return true
         }
-        if (more.isNotEmpty() && !awaitingMore) {
-            awaitingMore = true
-            lastPrompt = CarSpeech.WANT_MORE.get(lang)
-            VoiceHub.tts.speak(lastPrompt)
-            return true
-        }
-        return false
+        return atReplyEnd()
+    }
+
+    /** C-8.4: the reply's end with no session too (car mode with no car Bluetooth): true when "Want more?" was said. */
+    fun atReplyEnd(): Boolean {
+        if (more.isEmpty() || awaitingMore) return false
+        awaitingMore = true
+        lastPrompt = CarSpeech.WANT_MORE.get(lang)
+        VoiceHub.tts.speak(lastPrompt)
+        return true
     }
 
     // ------------------------------------------------------------------ each sentence (OutputGuard)
 
     /**
-     * May [sentence] be said now? Always outside a session. In one: OutputGuard's decision ([personal]: the
+     * May [sentence] be said now? Outside a session always, but in car mode (C-8.4: no car Bluetooth) the car's two. In one: OutputGuard's decision ([personal]: the
      * conversation holds something personal), and in the car at most two sentences, the rest after "Want more?".
      */
     fun allow(sentence: String, personal: () -> Boolean): Boolean {
-        val s = session ?: return true.also { TurnFocus.volume(OutputGuard.volume(Utterance(SpeechClass.PUBLIC, SpeechSource.ANSWER, sentence.length),
+        // polish-car-6 (C-6.1): no sentence starts during a ring, a screened call or another app's call, with or without a session.
+        val s = session ?: return if (HandsFreeHub.callActive(unknownIsCall = true)) false else (!CarModeController.on || car(sentence)).also { TurnFocus.volume(OutputGuard.volume(Utterance(SpeechClass.PUBLIC, SpeechSource.ANSWER, sentence.length),
             OutputContext(SessionKind.PHONE, null, Trust.NOT_PRIVATE, HandsFreeHub.phone()))) }
         val cls = if (personal()) SpeechClass.PERSONAL else SpeechClass.PUBLIC
         val ctx = OutputContext.of(s.kind, s.routed(), HandsFreeHub.memory, HandsFreeHub.phone(), s.device, s.commRoute, CarModeController.trusted)
@@ -291,6 +320,15 @@ object PanelHandsFree {
         return false
     }
 
+    /**
+     * D19-1: a turn another flow takes (messages, routines, skills, files, links, the everyday set, helper mode) skips
+     * [route]: it starts the car's two sentences again and drops a waiting "Want more?", as [route] does for a new question.
+     */
+    fun notRouted() {
+        spoken.clear(); carSaid = 0
+        if (awaitingMore) { awaitingMore = false; more.clear() }
+    }
+
     /** "Repeat": what the last reply said aloud. */
     fun repeat() {
         val again = spoken.toList().ifEmpty { listOfNotNull(lastPrompt.ifEmpty { null }) }
@@ -301,13 +339,15 @@ object PanelHandsFree {
 
     /** [q] (said or typed) is a hands-free phrase or an answer Robot waits for; null: the panel goes on as always. */
     fun route(q: String): Cmd? = try {
+        // fix-cr-14-car-1: "repeat that" says the last answer again, so it keeps what it said.
+        val last = spoken.toList()
         spoken.clear()
         carSaid = 0
         val wake = VoiceHub.settings.wakePhrases.map { it.text }
         pendingPrivate?.let { p ->
             pendingPrivate = null
             val a = SpokenChoice.answer(q, SpokenCard(lastPrompt.removeSuffix("?")), lastPrompt, wake)
-            if (a.sure && (a.kind == AnswerCode.YES || a.kind == AnswerCode.NO)) return Cmd.Private(a.kind == AnswerCode.YES)
+            if (a.sure && (a.kind == AnswerCode.YES || a.kind == AnswerCode.NO)) return Cmd.Private(a.kind == AnswerCode.YES, p)
             VoiceLog.add(VoiceEvent.PRIVATE_ASKED, p.first, -1)
         }
         if (callFlow != null) return Cmd.CallAnswer(q)
@@ -321,15 +361,19 @@ object PanelHandsFree {
             awaitingMore = false
             val a = SpokenChoice.answer(q, SpokenCard(lastPrompt.removeSuffix("?")), lastPrompt, wake)
             if (a.sure && (a.kind == AnswerCode.YES || a.kind == AnswerCode.NO)) return Cmd.More(a.kind == AnswerCode.YES)
-            more.clear()
         }
+        // polish-car-3 C-3.1: anything but a sure yes or no to "Want more?" drops the last answer's leftovers.
+        more.clear()
         val car = CarModeController.on
         // The everyday set: car mode's music phrases are MusicRouter's while Music by voice is on (PanelMusic, earlier in the
         // panel); with it off they keep 0.8's handling here (everyday-set-plan.md §3.6).
         val carMusic = car && !EverydaySettingsStore.current(app).music
         val c = HandsFreeRouter.route(q, car, wake, carMusic)
         when {
-            c == HandsFreeCommand.Repeat || c == HandsFreeCommand.StopListening -> if (session != null) Cmd.Voice(c) else null
+            c == HandsFreeCommand.Repeat || c == HandsFreeCommand.StopListening -> if (session != null) {
+                if (c == HandsFreeCommand.Repeat) spoken += last
+                Cmd.Voice(c)
+            } else null
             c != null -> Cmd.Voice(c)
             // New texts ("text Bob I'm late") go on as outside the car, in car mode too (1.0): the panel's own text flow.
             // The call tool's own words, outside car mode too ("call Mom", "appelle maman"): never the model's.
@@ -348,7 +392,7 @@ object PanelHandsFree {
         try {
             when (cmd) {
                 is Cmd.Voice -> voice(replyId, cmd.c, host)
-                is Cmd.Private -> private(replyId, cmd.yes, host)
+                is Cmd.Private -> private(replyId, cmd.yes, host, cmd.asked)
                 is Cmd.More -> more(replyId, cmd.yes, host)
                 is Cmd.CallAnswer -> callAnswer(replyId, cmd.heard, host)
                 is Cmd.MessageAnswer -> HandsFreeMessages.answer(replyId, cmd.heard, host)
@@ -465,6 +509,7 @@ object PanelHandsFree {
                 VoiceHub.tts.speak(e.text)
             }
             is FlowEffect.Place -> {
+                CarModeController.callPlaced()
                 val direct = e.way == CallWay.CALL
                 val region = VoiceHub.settings.regionFor(Phones.deviceRegion(app))
                 val r = withContext(Dispatchers.IO) {
@@ -494,23 +539,24 @@ object PanelHandsFree {
             PlaceWord.NEAREST -> host.tool(replyId, RoutineStep.Tool(Action.MapsNavigate(c.what, nearest = true)))
             PlaceWord.OTHER -> {
                 VoiceLog.add(VoiceEvent.CAR_NAV, NavKind.SEARCH)
-                host.tool(replyId, RoutineStep.Tool(Action.MapsSearch(c.what)))
-                host.say(CarNavigate.PICK_IN_MAPS.get(lang))
+                // C-8.3: a drive, so Google Maps picked starts the route to its first match; any other app shows its search.
+                val r = host.tool(replyId, RoutineStep.Tool(Action.MapsNavigate(c.what, drive = true)))
+                val google = r?.status?.succeeded == true && MapsApps.app(app) == MapsChoice.GOOGLE_MAPS
+                host.say(if (google) said(HandsFreeStrings.directionsTo("place" to c.what)) else CarNavigate.PICK_IN_MAPS.get(lang))
             }
             PlaceWord.HOME, PlaceWord.WORK -> {
                 val phone = HandsFreeHub.phone()
                 // 1.1, Phone lock: a route opens the maps app, open only when every active lock has Maps on.
                 val lockOn = PhoneLockNow.on(app) && !Assistant.keyguard(app)
                 if (lockOn && !PhoneLockNow.mapsInCar(app)) return reply(replyId, host, said(LockStrings.appClosed()))
-                val here = withContext(Dispatchers.IO) { CoarseLocation.find(app, 3_000L, Abort(4_000L)).fix?.let { it.lat to it.lon } }
                 val dest = if (c.place == PlaceWord.HOME) NavDestination.Home else NavDestination.Work
                 val car = HandsFreeFiles.store(app).carSettings()
-                val plan = CarNavigate.plan(dest, car, here, phone.locked && !lockOn, CarModeController.trusted, lang)
+                val plan = CarNavigate.plan(dest, car, phone.locked && !lockOn, CarModeController.trusted, lang)
                 VoiceLog.add(VoiceEvent.CAR_NAV, plan.kind)
                 val to = if (dest == NavDestination.Home) car.home else car.work
                 if (plan is NavPlan.Route && to != null) {
-                    // Your maps app (Settings › Actions › Maps): its own route link, else the place.
-                    val opened = withContext(Dispatchers.IO) { MapsApps.open(app, MapsApps.route(app, here, CarNavigate.HERE.get(lang), to.lat to to.lon, to.label),
+                    // Your maps app (Settings › Actions › Maps): Google Maps' directions, else the place (M-3.1).
+                    val opened = withContext(Dispatchers.IO) { MapsApps.open(app, MapsApps.route(app, to.lat to to.lon, to.label),
                         launch = { i -> CarModeController.openBeside(i) ?: run { app.startActivity(i); true } }) }
                     if (opened is MapsApps.Opened.Repick) return reply(replyId, host, said(MapsApps.replacedText()))
                     if (opened != MapsApps.Opened.Done) return reply(replyId, host, said(HandsFreeStrings.noOrganicMaps()))
@@ -530,14 +576,17 @@ object PanelHandsFree {
         if (phone.locked && !CarModeController.trusted) return reply(replyId, host, CarGate.UNLOCK_ONCE.get(lang))
         val now = ZonedDateTime.now()
         val range = (WhenParser.range("today", now) as? Read.Ok)?.value ?: return reply(replyId, host, "…")
-        val events = withContext(Dispatchers.IO) { if (Calendars.readGranted(app)) Calendars.events(app, range) else null }
+        // polish-rem-5 R-5.3: your private events with the phone's (TodaySource.day); locked, they wait for the unlock.
+        val day = withContext(Dispatchers.IO) { TodaySource.day(app, now, range) }
+        val events = day.events?.let { e -> CalendarFormat.inRange(e, range).sortedBy { it.begin } }
             ?: return reply(replyId, host, said(HandsFreeStrings.allowCalendar()))
+        PanelPrivateEvents.read(replyId, events)
         // Your calendar: personal, so OutputGuard holds it where a personal sentence may not play.
         // An event's title, as whoever made the event wrote it: content, and personal (core Quoted).
-        val line = WhatsNext.line(events, now, lang)
+        val line = WhatsNext.line(events, now, lang).let { if (day.privateLocked) it + " " + said(BriefStrings.privateLocked()) else it }
         host.quoted(replyId)
         host.text(replyId, line)
-        host.say(line, personal = true)
+        host.say(WhatsNext.said(events, now, lang).let { if (day.privateLocked) it + " " + said(BriefStrings.privateLocked()) else it }, personal = true)
     }
 
     /** A personal answer may play in [s] now (OutputGuard): private headphones or the car, and not held by the lock screen. */
@@ -559,14 +608,15 @@ object PanelHandsFree {
 
     // ------------------------------------------------------------------ the private question, "Want more?"
 
-    private fun private(replyId: String, yes: Boolean, host: PanelRoutines.Host) {
-        val p = pendingPrivate ?: (session?.headsetNumber() ?: 0).let { it to emptyList<String>() }
+    private fun private(replyId: String, yes: Boolean, host: PanelRoutines.Host, asked: Pair<Int, List<String>>? = null) {
+        val p = asked ?: pendingPrivate ?: (session?.headsetNumber() ?: 0).let { it to emptyList<String>() }
         pendingPrivate = null
         if (p.first > 0) HandsFreeHub.editDevices { it.answerPrivate(p.first, yes) }
         VoiceLog.add(VoiceEvent.PRIVATE_ASKED, p.first, if (yes) 1 else 0)
         if (yes) {
             host.text(replyId, said(HandsFreeStrings.onlyYouHear()))
-            p.second.forEach { VoiceHub.tts.speak(it) }
+            // fix-sec-14-g: OutputGuard again, as the lock may have come on since the question.
+            if (session?.let { personalPlays(it) } == true) p.second.forEach { VoiceHub.tts.speak(it) }
         } else {
             reply(replyId, host, said(HandsFreeStrings.stayOnScreen()))
         }

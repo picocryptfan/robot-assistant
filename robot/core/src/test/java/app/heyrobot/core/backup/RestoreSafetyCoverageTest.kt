@@ -66,7 +66,9 @@ class RestoreSafetyCoverageTest {
         // C12's L2: a connection's name is kept with its operations, as CONN_OPS ("ops").
         val named = SaferField.entries.map { it.field }.toSet() + setOf("enabled", "trust", "locked", "baseUrl", "budgetCents", "preset", "model", "zdr", "name", "aliases", "search", "actions",
             // Today H7: "news" holds HOME_FEEDS, HOME_NEWS_MODE and HOME_NEWS_VIA.
-            "news")
+            "news",
+            // Review MF1: the parts left out from the home page's card are asked about as BRIEF_ITEMS.
+            "briefLeftOut")
         assertEquals(emptySet<String>(), guarded - named)
     }
 }

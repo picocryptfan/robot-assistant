@@ -204,13 +204,13 @@ object HelperContext {
         if (t.error || t.text.isBlank()) return@mapNotNull null
         when (t.role) {
             // 1.0: words said while the phone was locked (ChatTurn.locked) may be anyone's, never "User".
-            TurnRole.USER -> (if (t.locked) "Said while the phone was locked: " else "User: ") + oneLine(t.text) + when (t.attachment) { // l10n: not text (helper request)
+            TurnRole.USER -> (if (t.locked) "Said while the phone was locked: " else "User: ") + Spaces.oneLine(t.text) + when (t.attachment) { // l10n: not text (helper request)
                 Attachment.PHOTO -> " [about a photo]"
                 Attachment.SCREEN -> " [about their screen]"
                 Attachment.FILE -> " [about a file]"
                 Attachment.NONE -> ""
             }
-            TurnRole.ASSISTANT -> t.author + ": " + oneLine(t.text)
+            TurnRole.ASSISTANT -> t.author + ": " + Spaces.oneLine(t.text)
         }
     }.joinToString("\n").ifEmpty { null }
 
@@ -251,7 +251,6 @@ object HelperContext {
         return (if (stop > n / 2) head.substring(0, stop + 1) else head).trimEnd() + " …"
     }
 
-    private fun oneLine(s: String) = s.replace(Regex("\\s+"), " ").trim()
 }
 
 /**

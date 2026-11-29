@@ -50,7 +50,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.setShotContent
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.theme.RobotTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -137,7 +137,7 @@ class FeedbackScreenTest {
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Other"))
         rule.onNodeWithText("Other").performClick()
         rule.onNode(hasText("What would you like to tell the developer?") and hasSetTextAction()).assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun previewShowsExactlyWhatGoes() {
@@ -362,7 +362,7 @@ class FeedbackScreenTest {
         rule.onNodeWithText("Open a GitHub issue").performClick()
         assertEquals(listOf("text BUG 7", "github BUG https://github.com/picocryptfan/robot-assistant/issues/new?title=Bug%20report%3A%20RFB-ABCD2345"), taps)
         rule.onNodeWithText("Sent it?").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test @Config(qualifiers = "w320dp-h640dp-mdpi")
@@ -434,7 +434,7 @@ class FeedbackScreenTest {
         rule.show { AboutSettingsScreen(log.actions, onBack = {}) }
         rule.onRow("Report a problem or send an idea").assert(hasText("A bug or an idea, to the developer: you choose the app it goes with")).performClick()
         assertEquals(listOf("openPage ${Page.Settings("about/feedback?e=about")}"), log)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun light() {
@@ -453,7 +453,7 @@ class FeedbackScreenTest {
     fun atTwiceTheTextSize() {
         page(u = ui.copy(sendTo = "+15145550123", github = repo))
         rule.onNodeWithText("Open a GitHub issue").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("feedback_font200")
     }
 

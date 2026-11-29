@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
+import app.heyrobot.Repo
 import app.heyrobot.core.seal.KeyProblem
 import app.heyrobot.core.shots.ShotKeys
 import app.heyrobot.core.shots.ShotStore
@@ -19,7 +20,7 @@ class ShotsVaultTest {
     @After fun removeTemp() { root.deleteRecursively() }
 
     private fun src(path: String): String =
-        listOf(File("src/main/java/app/heyrobot/$path"), File("app/src/main/java/app/heyrobot/$path")).first { it.isFile }.readText()
+        listOf(File(Repo.root, "app/src/main/java/app/heyrobot/$path"), File("app/src/main/java/app/heyrobot/$path")).first { it.isFile }.readText()
     private val vault = src("sys/ShotsVault.kt")
     private fun body(marker: String): String {
         assertTrue(marker, vault.contains(marker))
@@ -77,5 +78,14 @@ class ShotsVaultTest {
         assertEquals(KeyProblem.BAD_DATA, KeystoreShotKeys.problemOf(javax.crypto.AEADBadTagException()))
         assertEquals(KeyProblem.BAD_DATA, KeystoreShotKeys.problemOf(javax.crypto.IllegalBlockSizeException()))
         assertEquals(KeyProblem.LOCKED, KeystoreShotKeys.problemOf(java.security.KeyStoreException("busy")))
+    }
+
+    /** simplify-14 m08-7: an invalidated key is GONE (off), never LOCKED, however Android reports it. */
+    @Test fun anInvalidatedKeyIsGoneNotLocked() {
+        assertEquals(KeyProblem.GONE, KeystoreShotKeys.problemOf(android.security.keystore.KeyPermanentlyInvalidatedException()))
+        assertEquals(KeyProblem.GONE, KeystoreShotKeys.problemOf(java.security.UnrecoverableKeyException("User changed or deleted their auth credentials")))
+        assertEquals(KeyProblem.GONE, KeystoreShotKeys.problemOf(java.security.InvalidKeyException(android.security.keystore.KeyPermanentlyInvalidatedException())))
+        assertEquals(KeyProblem.BAD_DATA, KeystoreShotKeys.problemOf(RuntimeException(javax.crypto.BadPaddingException())))
+        assertEquals(KeyProblem.LOCKED, KeystoreShotKeys.problemOf(java.security.UnrecoverableKeyException("Failed to obtain information about key").apply { initCause(RuntimeException("keystore")) }))
     }
 }

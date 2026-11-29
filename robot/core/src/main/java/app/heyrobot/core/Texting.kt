@@ -78,7 +78,7 @@ object TextCommand {
 
     /** A name given whole ("let Sarah Connor know"): up to three name-like words, none of them a non-name. */
     private fun cleanName(raw: String): String? {
-        val w = raw.trim().split(Regex("\\s+")).map(::bare).filter { it.isNotEmpty() }.dropWhile { it.lowercase(Locale.ROOT) == "my" }
+        val w = raw.trim().split(Spaces.RUN).map(::bare).filter { it.isNotEmpty() }.dropWhile { it.lowercase(Locale.ROOT) == "my" }
         if (w.isEmpty() || w.size > MAX_NAME_WORDS) return null
         if (w.size == 1 && NUMBER.matches(w[0])) return w[0]
         if (w.any { !NAME_WORD.matches(it) || it.lowercase(Locale.ROOT) in NOT_NAMES }) return null
@@ -90,7 +90,7 @@ object TextCommand {
 
     /** The name at the start of [rest] and the message after it. */
     private fun split(rest: String, contacts: List<String>, typed: Boolean, needMessage: Boolean): TextRequest? {
-        val raw = rest.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.toMutableList()
+        val raw = rest.trim().split(Spaces.RUN).filter { it.isNotEmpty() }.toMutableList()
         // "text my mom": whose, not who.
         if (raw.size > 1 && raw[0].lowercase(Locale.ROOT) == "my") raw.removeAt(0)
         if (raw.isEmpty()) return null
@@ -191,7 +191,7 @@ object TextCommand {
     private fun looksLikeText(input: String): Boolean {
         val s = POLITE.replace(input.trim(), "").trim()
         val m = TEXT.find(s) ?: SEND_TO.find(s) ?: return false
-        val first = m.groupValues[1].trim().split(Regex("\\s+")).first().let(::bare)
+        val first = m.groupValues[1].trim().split(Spaces.RUN).first().let(::bare)
         return NAME_WORD.matches(first) && first.lowercase(Locale.ROOT) !in NOT_NAMES
     }
 
@@ -238,6 +238,10 @@ object TextCommand {
         "that message", "le texto", "le texte", "le message", "ce texto", "ce message", "robot",
     )
 
+    /** fix-143-tim-e (check-fix-143-tim-d 2): a pause or a "yeah" in front of a bare no ("Wait, no", « Attends, non », "yeah no"). */
+    private val PAUSE = words("wait", "hold on", "hang on", "one sec", "one second", "attends", "attendez", "yeah", "ouais", // l10n: not text
+        "um", "uh", "euh", "hmm") // l10n: not text
+
     private fun words(vararg phrases: String): List<List<String>> = phrases.map { it.split(' ') }
 
     /** The phrase of [list] that starts [w] at [i], longest first; null if none does. */
@@ -253,8 +257,12 @@ object TextCommand {
      */
     fun cancelKind(input: String, wakePhrases: List<String> = emptyList()): Cancel? {
         val plain = HelperRouter.plain(stripWake(input, wakePhrases, loose = true))
-        if (plain.trim { !it.isLetterOrDigit() }.replace(Regex("\\s+"), " ") in BARE) return Cancel.BARE
+        if (plain.trim { !it.isLetterOrDigit() }.replace(Spaces.RUN, " ") in BARE) return Cancel.BARE
         val w = plain.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        // A bare no after a pause is still the whole answer: "Wait, no", "yeah no" (a bare no, so Robot offers to send it anyway).
+        var p = 0
+        while (p < w.size) p += at(w, p, PAUSE)?.size ?: break
+        if (p in 1 until w.size && w.drop(p).joinToString(" ") in BARE) return Cancel.BARE
         // Used up from the front, a phrase at a time; at least one must be a cancel word.
         var i = 0
         var cancelled = false

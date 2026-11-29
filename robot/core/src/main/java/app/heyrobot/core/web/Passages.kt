@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.web
 
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.TokenEstimate
 import kotlin.math.ln
 
@@ -39,6 +40,7 @@ object Passages {
     private val SENTENCE = Regex("(?<=[.!?…])\\s+(?=[\\p{Lu}\\p{N}\"“«(])")
     /** Footnote marks ("[2]", "[note 1]", "[citation needed]") that would look like the answer's own [n] marks. */
     private val FOOTNOTE = Regex("\\[(?:\\d{1,3}|[a-z]|note \\d+|citation needed|réf\\. nécessaire|n \\d+)]", RegexOption.IGNORE_CASE)
+    private val SPACE_BEFORE_MARK = Regex("\\s+([,.;:!?])")
 
     /** A page's blocks as passages, numbered from 0 in page order. Headings label what follows them. */
     fun split(source: Int, page: PageContent): List<Passage> {
@@ -76,7 +78,7 @@ object Passages {
     }
 
     /** Footnote marks and stray whitespace out. */
-    fun clean(s: String): String = FOOTNOTE.replace(s, "").replace(Regex("\\s+"), " ").replace(Regex("\\s+([,.;:!?])"), "$1").trim()
+    fun clean(s: String): String = FOOTNOTE.replace(s, "").replace(Spaces.RUN, " ").replace(SPACE_BEFORE_MARK, "$1").trim()
 
     /** [text] in pieces of at most [MAX_WORDS] words, cut at sentence ends when it can. */
     private fun pieces(text: String): List<String> {

@@ -18,7 +18,7 @@ import app.heyrobot.ui.common.RIcons
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -51,7 +51,7 @@ class ComponentsTest {
 
     @Test fun light() {
         content()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Get started").assert(isHeading())
         rule.onNodeWithText("ADB fixes").assertHeightIsAtLeast(72.dp)
         // The status symbols say what they mean.

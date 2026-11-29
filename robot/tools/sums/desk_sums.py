@@ -13,6 +13,8 @@ computed here with Python's Decimal from questions.tsv, never with Robot's code.
 
 The server runs only while no Gradle build runs, the release flag file named by RELEASE_FLAG (if set) is absent and 6 GB stay
 free: it is stopped the moment one of those stops holding, and started again when they hold (release builds come first).
+Each prompt gets 3 tries; one that fails all 3 is written to the replies file with its error (and asked again on the next
+run). The server waits at most DESK_UP_WAIT_MIN minutes (default 120) to start, then the run stops and says why.
 """
 import ast
 import json
@@ -29,6 +31,8 @@ getcontext().prec = 34
 PORT = 8093
 URL = f"http://127.0.0.1:{PORT}"
 FLAG = Path(os.environ["RELEASE_FLAG"]) if os.environ.get("RELEASE_FLAG") else None
+TRIES = 3
+UP_WAIT_S = int(os.environ.get("DESK_UP_WAIT_MIN", "120")) * 60
 
 
 def free_mb():
@@ -43,7 +47,17 @@ def gradle_running():
 
 
 def quiet(margin):
-    return not (FLAG and FLAG.exists()) and not gradle_running() and free_mb() >= margin
+    return not why_not(margin)
+
+
+def why_not(margin):
+    """What keeps the server from running now, or "" when nothing does."""
+    if FLAG and FLAG.exists():
+        return f"the release flag {FLAG} is set"
+    if gradle_running():
+        return "a Gradle build is running"
+    free = free_mb()
+    return f"only {free} MB free, {margin} MB needed" if free < margin else ""
 
 
 class Server:
@@ -51,9 +65,14 @@ class Server:
         self.binary, self.model, self.p = binary, model, None
 
     def up(self):
+        deadline, why = time.monotonic() + UP_WAIT_S, ""
         while self.p is None:
             # 6 GB free before it starts (it takes about 3.5 GB); while it runs, 2.5 GB more must stay free.
-            if not quiet(6000):
+            blocked = why_not(6000)
+            why = blocked or why
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"gave up starting llama-server after {UP_WAIT_S // 60} min: {why}")
+            if blocked:
                 time.sleep(30)
                 continue
             self.p = subprocess.Popen([self.binary, "-m", self.model, "--port", str(PORT), "-c", "4096", "-t", "4", "--jinja", "-np", "1"],
@@ -64,6 +83,7 @@ class Server:
                     return
                 except Exception:
                     time.sleep(1)
+            why = "it started but /health did not answer within 240 s"
             self.down()
 
     def check(self):
@@ -94,7 +114,7 @@ def ask(binary, model, prompts_path, out_path):
     prompts = [json.loads(l) for l in Path(prompts_path).read_text().splitlines() if l.strip()]
     done = set()
     if Path(out_path).exists():
-        done = {(r["id"], r["cond"]) for r in map(json.loads, Path(out_path).read_text().splitlines()) if r}
+        done = {(r["id"], r["cond"]) for r in map(json.loads, Path(out_path).read_text().splitlines()) if r and "error" not in r}
     srv = Server(binary, model)
     try:
         with open(out_path, "a", encoding="utf-8") as out:
@@ -102,7 +122,8 @@ def ask(binary, model, prompts_path, out_path):
                 for cond, tools in (("without", p["tools_without"]), ("with", p["tools_with"])):
                     if (p["id"], cond) in done or cond not in os.environ.get("DESK_CONDS", "without,with").split(","):
                         continue
-                    while True:
+                    r = err = None
+                    for attempt in range(1, TRIES + 1):
                         srv.up()
                         try:
                             prompt = post("/apply-template", {"messages": [{"role": "system", "content": p["system"]}, {"role": "user", "content": p["user"]}],
@@ -111,8 +132,15 @@ def ask(binary, model, prompts_path, out_path):
                             r = post("/completion", {"prompt": prompt, "temperature": 0, "n_predict": 200, "cache_prompt": True})
                             break
                         except Exception as e:
-                            print("retry", p["id"], cond, e, file=sys.stderr)
+                            err = e
+                            print("try", attempt, "of", TRIES, "failed:", p["id"], cond, e, file=sys.stderr)
                             srv.down()
+                    if r is None:
+                        rec = {"id": p["id"], "lang": p["lang"], "cond": cond, "raw": "", "error": str(err), "tools": [s["name"] for s in tools]}
+                        out.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                        out.flush()
+                        print(p["id"], cond, "gave up after", TRIES, "tries", file=sys.stderr)
+                        continue
                     rec = {"id": p["id"], "lang": p["lang"], "cond": cond, "raw": r["content"], "ms": round((time.perf_counter() - t) * 1000),
                            "prompt_tokens": r.get("tokens_evaluated"), "tools": [s["name"] for s in tools]}
                     out.write(json.dumps(rec, ensure_ascii=False) + "\n")

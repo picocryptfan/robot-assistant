@@ -81,14 +81,15 @@ object MapsApps {
         return MapsChoice.app(p.app, p.pin, p.organic, geoDefault(ctx))
     }
 
-    fun route(ctx: Context, from: Pair<Double, Double>?, fromName: String, to: Pair<Double, Double>, toName: String): MapsPlan {
+    fun route(ctx: Context, to: Pair<Double, Double>, toName: String): MapsPlan {
         val p = pick(ctx)
-        return MapsChoice.route(p.app, p.pin, p.organic, from, fromName, to, toName)
+        return MapsChoice.route(p.app, p.pin, p.organic, to, toName)
     }
 
-    fun search(ctx: Context, query: String): MapsPlan {
+    /** [route]: a drive to the place (Google Maps starts the route to its first match), not a look at the map. */
+    fun search(ctx: Context, query: String, route: Boolean): MapsPlan {
         val p = pick(ctx)
-        return MapsChoice.search(p.app, p.pin, p.organic, Uri.encode(query))
+        return MapsChoice.search(p.app, p.pin, p.organic, Uri.encode(query), route)
     }
 
     /**

@@ -4,6 +4,7 @@ package app.heyrobot.core
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.i18n.Langs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -23,6 +24,18 @@ class TimerAskTest {
     private val t0 = now.toInstant().toEpochMilli()
     private val en = Langs.of(Lang.EN)
     private val fr = Langs.of(Lang.FR)
+
+    @Test fun aClockAppTimerIsKnownAfterNewConversationWhileItRuns() {
+        // fix-clock-timer-it-b: "New conversation" while the Clock app's timer still runs: Robot's record still knows it.
+        val running = listOf(RobotTimer(t0 - 60_000, 600))
+        assertTrue(TimerAsk.clockTimerKnown(false, false, running, t0))
+        assertTrue(TimerAsk.clockTimerKnown(false, true, emptyList(), t0))
+        // None set here and every one run out, or none at all: "Set a timer" asks how long.
+        assertFalse(TimerAsk.clockTimerKnown(false, false, listOf(RobotTimer(t0 - 700_000, 600)), t0))
+        assertFalse(TimerAsk.clockTimerKnown(false, false, emptyList(), t0))
+        // Robot's own timers on: nothing changes, those are Robot's to see.
+        assertFalse(TimerAsk.clockTimerKnown(true, true, running, t0))
+    }
 
     @Test fun timeLeftQuestionsAreTimerLeftInEnglish() {
         listOf("how much time is left on my timer", "How much time is left on my timer?", "how long is left on the timer",
@@ -76,5 +89,13 @@ class TimerAskTest {
         assertEquals(ts, TimerAsk.decode(TimerAsk.encode(ts)))
         assertEquals(emptyList<RobotTimer>(), TimerAsk.decode("not json"))
         assertNull(TimerAsk.decode(null).firstOrNull())
+    }
+
+    // fix-143-tim (phone-143-rc8): the askings for your timers are list asks, in both languages.
+    @Test fun whatTimersDoIHaveAndItsNearAskingsAreListAsks() {
+        for (s in listOf("What timers do I have?", "Do I have any timers?", "List my timers"))
+            assertEquals(s, RoutineCommand.TimerLeft(french = false, list = true), route(s))
+        for (s in listOf("Quels minuteurs j'ai ?", "J'ai des minuteries ?"))
+            assertEquals(s, RoutineCommand.TimerLeft(french = true, list = true), route(s))
     }
 }

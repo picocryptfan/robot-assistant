@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.wiki
 
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.i18n.Langs
 import app.heyrobot.core.i18n.WikiStrings
@@ -72,6 +73,9 @@ object WikiAnswer {
     }
 
     private val QUALIFIER = Regex("\\s*\\(.*\\)$")
+    /** Where [exact] cuts a title: its qualifier or its first comma. */
+    private val TITLE_CUT = Regex("\\s*[(,]")
+    private val BE = setOf("is", "are")
     private val STOP = setOf("a", "an", "the", "of", "in", "on", "at", "and", "to", "for", "le", "la", "les", "l", "un", "une", "des", "de", "du", "d",
         "et", "en", "au", "aux")
 
@@ -91,7 +95,7 @@ object WikiAnswer {
     }
 
     /** The title is the subject itself before a comma or bracket ("Halifax, Nova Scotia" for "Halifax"). */
-    fun exact(title: String, subject: String): Boolean = WebWords.words(title.split(Regex("\\s*[(,]"))[0]) == WebWords.words(subject)
+    fun exact(title: String, subject: String): Boolean = WebWords.words(title.split(TITLE_CUT)[0]) == WebWords.words(subject)
 
     /** A disambiguation page's title, in either language. */
     private val DISAMBIGUATION = Regex("\\((?:disambiguation|homonymie)\\)\\s*$", RegexOption.IGNORE_CASE) // l10n: not text (titles matched)
@@ -151,7 +155,7 @@ object WikiAnswer {
         val name = named(page)
         if (need.isEmpty() || name.isEmpty() || (name.first() in s && !s.containsAll(name))) return false
         return opening(page).any { w ->
-            about(w, name) && need.all { n -> w.indices.any { i -> (w[i] == n || w.getOrNull(i - 1) !in setOf("is", "are")) && same(w[i], n, w.getOrNull(i - 1) == "the" && w.getOrNull(i + 1) == "of" && w[i] in name) && (n !in most || (maxOf(0, i - 2) until i).none { ORDINAL.matches(w[it]) }) } }
+            about(w, name) && need.all { n -> w.indices.any { i -> (w[i] == n || w.getOrNull(i - 1) !in BE) && same(w[i], n, w.getOrNull(i - 1) == "the" && w.getOrNull(i + 1) == "of" && w[i] in name) && (n !in most || (maxOf(0, i - 2) until i).none { ORDINAL.matches(w[it]) }) } }
         }
     }
 
@@ -196,8 +200,10 @@ object WikiAnswer {
         // M1 (review-wikipedia-p4): the model rewords the passages; a year, number or name they don't hold is never said under
         // the copy's name: the passage's own sentences are said instead. M2: so are they when the model gave no words; "nothing
         // on <subject>" only when the copy had nothing to say.
+        // m29-3: from a copy in another language than the question's, its lead would be in the wrong language: "nothing" instead.
         val body = when {
             said.isNotEmpty() && held(found, said, m) -> said
+            found.copy.lang != found.lang -> nothing
             else -> lead(found) ?: nothing
         }
         m ?: return body
@@ -216,13 +222,17 @@ object WikiAnswer {
         "elles", "ce", "cet", "cette", "en", "à", "au", "dans", "selon", "oui", "non", "son", "sa", "ses", "leur", "après", "avant", "pendant", // l10n: not text (words matched in the model's reply, never said)
         "depuis", "par", "pour", "avec", "aussi", "cependant", "je") // l10n: not text (words matched in the model's reply, never said)
 
-    /** M1: every number (a year too) and capitalized word in [said] is in the passages, the articles' titles, the subject or the copy's [month]. */
+    /**
+     * M1: every number (a year too) and capitalized word in [said] is in the passages, the articles' titles, the subject or the
+     * copy's [month]. m29-3: when the copy's language isn't the question's, names are said in the question's (Québec for
+     * Quebec), so only the numbers are checked.
+     */
     fun held(found: Found, said: String, month: String?): Boolean {
         val source = (found.passages.map { it.text } + found.articles.map { it.title } + found.subject + (month ?: "")).joinToString("\n")
         val numbers = NUMBER.findAll(source).map { it.value.filter(Char::isDigit) }.toSet()
         val words = WORD.findAll(source.lowercase()).map { it.value }.toSet()
         return NUMBER.findAll(said).all { it.value.filter(Char::isDigit) in numbers } &&
-            NAME.findAll(said).all { it.value.lowercase().let { w -> w in words || w in PLAIN } }
+            (found.copy.lang != found.lang || NAME.findAll(said).all { it.value.lowercase().let { w -> w in words || w in PLAIN } })
     }
 
     private val SENTENCE_END = Regex("(?<=[.!?…])\\s+(?=[\\p{Lu}«\"])")
@@ -231,7 +241,7 @@ object WikiAnswer {
     /** M1: the first passage's own sentences, as the article writes them (its first two when they're short), or null. */
     fun lead(found: Found): String? {
         val p = found.passages.minWithOrNull(compareBy<Passage>({ it.source }, { it.index })) ?: return null
-        val sentences = SENTENCE_END.split(p.text.trim().replace(Regex("\\s+"), " ")).filter { it.isNotBlank() }
+        val sentences = SENTENCE_END.split(p.text.trim().replace(Spaces.RUN, " ")).filter { it.isNotBlank() }
         val first = sentences.firstOrNull() ?: return null
         return (sentences.getOrNull(1)?.let { "$first $it" }?.takeIf { it.length <= LEAD_CHARS } ?: first).trim()
     }
@@ -267,10 +277,11 @@ object WikiAnswer {
      * [budget]: the one-shot's input budget ([WebPrompt.budget]).
      */
     fun answer(question: String, copies: List<WikiCopy>, now: ZonedDateTime, recent: List<PromptTurn> = emptyList(), spoken: Boolean = true,
-        budget: Int = WebPrompt.INPUT_TOKENS): Found? {
-        if (WikiRoute.check(question) != WikiRoute.Verdict.FACT) return null
+        budget: Int = WebPrompt.INPUT_TOKENS, about: String? = null): Found? {
+        // fix-wiki-followups-143: [about], a follow-up's subject (WikiFollow.Ask.Look), checked by WikiTurn.follows.
+        if (about == null && WikiRoute.check(question) != WikiRoute.Verdict.FACT) return null
         val lang = WikiRoute.lang(question)
-        val subject = WikiRoute.subject(question, lang) ?: return null
+        val subject = about ?: WikiRoute.subject(question, lang) ?: return null
         val copy = pick(lang, copies) ?: return null
         val (pages, byTitle) = articles(subject, copy)
         if (pages.isEmpty()) return null

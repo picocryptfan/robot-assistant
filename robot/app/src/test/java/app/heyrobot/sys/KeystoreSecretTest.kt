@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
+import app.heyrobot.Repo
 import app.heyrobot.core.SecretRead
 import app.heyrobot.core.SecretReads
 import org.junit.Assert.assertEquals
@@ -68,7 +69,7 @@ internal object OldKeyCode {
  * theirs too (KeystoreSecretReadTest checks the files on disk).
  */
 class KeystoreSecretTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
 
     private fun aesKey(): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
 
@@ -154,7 +155,7 @@ class KeystoreSecretTest {
 
     /** F65: the secret goes through the fsynced writer; a plain rename can lose a key saved just before a power cut. */
     @Test fun aSavedSecretIsFsyncedBeforeItsRename() {
-        val src = java.io.File("src/main/java/app/heyrobot/sys/KeystoreSecret.kt").readText()
+        val src = java.io.File(Repo.root, "app/src/main/java/app/heyrobot/sys/KeystoreSecret.kt").readText()
         val save = src.substringAfter("fun save(").substringBefore("fun read(")
         assertTrue(save, save.contains("writeAtomicBytes(secret(ctx), "))
         org.junit.Assert.assertFalse(save, save.contains("renameTo"))

@@ -249,6 +249,90 @@ class FileMoneyTest {
         assertNull(FileDates.remindOn(FileDate(hydro, DateKind.DUE, LocalDate.of(2026, 10, 20)), next))
     }
 
+    // m20-1: a reminder's day follows its file's date. Dates a year from the real clock, as setField reads the next brief
+    // from now (FilesScreen's editor calls setField(idx, id, key, value); a new parameter needs a default).
+    private val later: LocalDate = LocalDate.now().plusYears(1)
+
+    /** A bill due [due], its reminder set as filing stores it (FileDates.remindOn: 2 days ahead). */
+    private fun remindedBill(due: LocalDate): Pair<FileEntry, FileIndex> {
+        val e = bill("Hydro-Québec", due.minusMonths(1).toString(), "142.00", due.toString())
+        return e to FileRemind.set(FileIndex(listOf(e)), FileDates.of(e).single(), due.minusDays(2), FieldBy.READ)!!
+    }
+
+    private fun briefIds(idx: FileIndex, day: LocalDate): List<FileId> = FileBrief.of(idx, day, zone).reminders.map { it.entry.id }
+
+    @Test fun aBillsDateMovedEarlierIsInTheBriefFromItsNewLeadDay() {
+        // m20-1: fails on the base: setField leaves "remind" on the old day, and FileRemind.due needs that day to have come
+        // while the date hasn't passed, so a due date moved more than 2 days earlier is never said.
+        val (e, idx) = remindedBill(later)
+        val moved = later.minusDays(6)
+        val set = FileViews.setField(idx, e.id, "due", moved.toString())!!
+        for (day in listOf(moved.minusDays(2), moved.minusDays(1), moved)) assertEquals("brief of $day", listOf(e.id), briefIds(set, day))
+        assertEquals(emptyList<FileId>(), briefIds(set, moved.minusDays(3)))
+        // The file's page shows the new day ("In your brief on"), and "Add to my brief" finds it already there.
+        assertEquals(mapOf(DateKind.DUE to moved.minusDays(2)), FileRemind.of(set.entry(e.id)!!))
+        assertNull(FileRemind.set(set, FileDates.of(set.entry(e.id)!!).single(), moved.minusDays(2)))
+        // Two days earlier (the brief's case): the base says it on the new date only, never two days ahead of it.
+        val (e2, idx2) = remindedBill(later)
+        val two = FileViews.setField(idx2, e2.id, "due", later.minusDays(2).toString())!!
+        assertEquals(listOf(e2.id), briefIds(two, later.minusDays(4)))
+        assertEquals(listOf(e2.id), briefIds(two, later.minusDays(3)))
+    }
+
+    @Test fun aBillsDateMovedLaterIsSaidFromItsNewLeadDayOnly() {
+        // m20-1: fails on the base: the old day stays, so the brief says the bill every morning from it to the new date.
+        val (e, idx) = remindedBill(later)
+        val moved = later.plusDays(10)
+        val set = FileViews.setField(idx, e.id, "due", moved.toString())!!
+        for (day in listOf(later.minusDays(2), later, moved.minusDays(3))) assertEquals("brief of $day", emptyList<FileId>(), briefIds(set, day))
+        assertEquals(listOf(e.id), briefIds(set, moved.minusDays(2)))
+        assertEquals(mapOf(DateKind.DUE to moved.minusDays(2)), FileRemind.of(set.entry(e.id)!!))
+        // A field that isn't a date leaves the day as it was (passes on the base too).
+        val total = FileViews.setField(set, e.id, "total", "150.00")!!
+        assertEquals(mapOf(DateKind.DUE to moved.minusDays(2)), FileRemind.of(total.entry(e.id)!!))
+    }
+
+    @Test fun aDateClearedOrMovedIntoThePastDropsItsReminder() {
+        // m20-1: fails on the base: "remind" stays, so the page still says "In your brief on" a day, for no date or a past one.
+        val (e, idx) = remindedBill(later)
+        val cleared = FileViews.setField(idx, e.id, "due", "")!!
+        assertNull(cleared.entry(e.id)!!.fields["due"])
+        assertEquals(emptyMap<DateKind, LocalDate>(), FileRemind.of(cleared.entry(e.id)!!))
+        val gone = LocalDate.now().minusDays(3)
+        val past = FileViews.setField(idx, e.id, "due", gone.toString())!!
+        assertEquals(emptyMap<DateKind, LocalDate>(), FileRemind.of(past.entry(e.id)!!))
+        assertEquals(emptyList<FileId>(), briefIds(past, gone))
+    }
+
+    @Test fun aWarrantyOrExpiryMovedEarlierKeepsItsOwnLeadAndTheOtherReminder() {
+        // m20-1: fails on the base: the same stale day for warranty and expiry (leads 7 and 30 days), never said.
+        val r = later.minusDays(40)
+        val drill = receipt("Canadian Tire", later.minusMonths(2).toString(), "129.99", "CAD", "return_by" to r.toString(), "warranty" to later.toString())
+        var idx = FileIndex(listOf(drill))
+        for (d in FileDates.of(drill)) idx = FileRemind.set(idx, d, d.date.minusDays(FileDates.LEAD.getValue(d.kind)), FieldBy.READ)!!
+        val w = later.minusDays(15)
+        val moved = FileViews.setField(idx, drill.id, "warranty", w.toString())!!
+        assertEquals(mapOf(DateKind.RETURN to r.minusDays(2), DateKind.WARRANTY to w.minusDays(7)), FileRemind.of(moved.entry(drill.id)!!))
+        assertEquals(listOf(DateKind.WARRANTY), FileBrief.of(moved, w.minusDays(7), zone).reminders.map { it.kind })
+        val passport = file(FileKind.ID, mapOf("expiry" to later.toString()), name = "Passport")
+        val p = FileRemind.set(FileIndex(listOf(passport)), FileDates.of(passport).single(), later.minusDays(30), FieldBy.READ)!!
+        val renewed = later.minusDays(40)
+        val set = FileViews.setField(p, passport.id, "expiry", renewed.toString())!!
+        assertEquals(listOf(passport.id), briefIds(set, renewed.minusDays(30)))
+        assertEquals(mapOf(DateKind.EXPIRY to renewed.minusDays(30)), FileRemind.of(set.entry(passport.id)!!))
+    }
+
+    @Test fun aReminderDayLaterThanItsDateIsSaidFromTheDatesLead() {
+        // m20-1: fails on the base: a "remind" day after its date (stored before the fix, or restored) is never said, as
+        // FileRemind.due needs the day to have come while the date hasn't passed. The finding's fix: minOf(day, date - lead).
+        val hydro = file(FileKind.BILL, mapOf("merchant" to "Hydro-Québec", "date" to "2026-09-20", "total" to "142.00", "currency" to "CAD",
+            "due" to "2026-10-25", FileRemind.FIELD to "due:2026-10-29"))
+        val idx = FileIndex(listOf(hydro))
+        for (d in 23..25) assertEquals("Oct $d", listOf(hydro.id), briefIds(idx, LocalDate.of(2026, 10, d)))
+        assertEquals(emptyList<FileId>(), briefIds(idx, LocalDate.of(2026, 10, 22)))
+        assertEquals(emptyList<FileId>(), briefIds(idx, LocalDate.of(2026, 10, 26)))
+    }
+
     @Test fun addToMyBriefOnItsOwnSetsBriefRemindersOnly() {
         val hydro = bill("Hydro-Québec", "2026-09-20", "142.00", "2026-10-30")
         val later = bill("Bell", "2026-10-01", "80.00", "2026-12-30")
@@ -257,10 +341,52 @@ class FileMoneyTest {
         val out = FileRemind.autoAdd(idx, listOf(hydro.id, later.id), now)
         assertEquals("due:2026-10-28", out.entry(hydro.id)!!.fields[FileRemind.FIELD]!!.value)
         assertEquals(FieldBy.READ, out.entry(hydro.id)!!.fields[FileRemind.FIELD]!!.by)
-        // Beyond its window: nothing yet.
-        assertNull(out.entry(later.id)!!.fields[FileRemind.FIELD])
+        // l13-1: past its 14-day window, still reminded of 2 days ahead (fails on the base: autoAdd skips it, no field).
+        assertEquals("due:2026-12-28", out.entry(later.id)!!.fields[FileRemind.FIELD]?.value)
+        assertEquals(FieldBy.READ, out.entry(later.id)!!.fields[FileRemind.FIELD]?.by)
         // Nothing else of either file changed.
         assertEquals(idx.entry(hydro.id)!!.fields, out.entry(hydro.id)!!.fields - FileRemind.FIELD)
+    }
+
+    // l13-1: autoAdd (FileMoney.kt) skips every date past FileDates.AHEAD (14, 30, 90 days) and runs only when a file is
+    // filed, so a bill due in 69 days, a year's warranty or a passport's expiry is never said in the brief. Fails on the
+    // base: Bell, the TV, the passport and the lease get no reminder, the drill its return only.
+    @Test fun addToMyBriefOnItsOwnRemindsOfDatesPastTheirWindow() {
+        val now = ZonedDateTime.of(2026, 10, 22, 10, 0, 0, 0, zone)
+        val bell = bill("Bell", "2026-10-01", "80.00", "2026-12-30")
+        val drill = receipt("Canadian Tire", "2026-10-20", "129.99", "CAD", "return_by" to "2026-11-03", "warranty" to "2027-10-20")
+        val tv = receipt("Best Buy", "2026-10-21", "899.99", "CAD", "return_by" to "2026-11-20")
+        val passport = file(FileKind.ID, mapOf("expiry" to "2031-06-15"))
+        val lease = file(FileKind.DOCUMENT, mapOf("warranty" to "2027-01-31", "expiry" to "2027-03-31"))
+        val idx = FileIndex(listOf(bell, drill, tv, passport, lease))
+        val out = FileRemind.autoAdd(idx, idx.entries.map { it.id }, now)
+        // Each date its lead ahead: a bill and a return 2 days, a warranty 7, an expiry 30.
+        assertEquals(mapOf(DateKind.DUE to LocalDate.of(2026, 12, 28)), FileRemind.of(out.entry(bell.id)!!))
+        assertEquals(mapOf(DateKind.RETURN to LocalDate.of(2026, 11, 1), DateKind.WARRANTY to LocalDate.of(2027, 10, 13)), FileRemind.of(out.entry(drill.id)!!))
+        assertEquals(mapOf(DateKind.RETURN to LocalDate.of(2026, 11, 18)), FileRemind.of(out.entry(tv.id)!!))
+        assertEquals(mapOf(DateKind.EXPIRY to LocalDate.of(2031, 5, 16)), FileRemind.of(out.entry(passport.id)!!))
+        assertEquals(mapOf(DateKind.WARRANTY to LocalDate.of(2027, 1, 24), DateKind.EXPIRY to LocalDate.of(2027, 3, 1)), FileRemind.of(out.entry(lease.id)!!))
+        // All set by Robot on its own, never as you.
+        for (e in idx.entries) assertEquals(FieldBy.READ, out.entry(e.id)!!.fields[FileRemind.FIELD]?.by)
+        // What the brief says of Bell's bill: nothing on 27 Dec, then it from 28 Dec to its day, then nothing.
+        fun bellOn(d: LocalDate) = FileRemind.due(out, d).filter { it.entry.id == bell.id }.map { it.kind }
+        assertEquals(emptyList<DateKind>(), bellOn(LocalDate.of(2026, 12, 27)))
+        assertEquals(listOf(DateKind.DUE), bellOn(LocalDate.of(2026, 12, 28)))
+        assertEquals(listOf(DateKind.DUE), bellOn(LocalDate.of(2026, 12, 30)))
+        assertEquals(emptyList<DateKind>(), bellOn(LocalDate.of(2026, 12, 31)))
+    }
+
+    // l13-1 guard (passes on the base; the fix must keep it): a date already gone gets no reminder, and one you set
+    // yourself stays as you set it.
+    @Test fun addToMyBriefOnItsOwnSkipsPastDatesAndKeepsYours() {
+        val now = ZonedDateTime.of(2026, 10, 22, 10, 0, 0, 0, zone)
+        val gone = bill("Rogers", "2026-09-20", "60.00", "2026-10-20")
+        val bell = bill("Bell", "2026-10-01", "80.00", "2026-12-30")
+        val mine = FileRemind.set(FileIndex(listOf(gone, bell)), FileDates.of(bell).single(), LocalDate.of(2026, 11, 1))!!
+        val out = FileRemind.autoAdd(mine, listOf(gone.id, bell.id), now)
+        assertNull(out.entry(gone.id)!!.fields[FileRemind.FIELD])
+        assertEquals("due:2026-11-01", out.entry(bell.id)!!.fields[FileRemind.FIELD]!!.value)
+        assertEquals(FieldBy.YOU, out.entry(bell.id)!!.fields[FileRemind.FIELD]!!.by)
     }
 
     @Test fun theBriefsLinesNameNoMerchantOnScreenAndNoPrivateFileAloud() {
@@ -319,6 +445,26 @@ class FileMoneyTest {
         assertEquals("2 subscriptions in your bills: \$47.99 a month. Your subscriptions: Vidéotron: \$35.00 a month and NETFLIX: \$12.99 a month.", said.spoken.render(en))
         assertEquals("2 abonnements dans tes factures$nb: 47,99$nb\$ par mois.", said.text.render(fr))
         assertEquals("Robot found no subscriptions in your bills: a merchant has to bill you 3 months in a row.", FileMoneyText.subscriptions(emptyList()).text.render(en))
+    }
+
+    @Test fun aSubscriptionStaysListedWhenItsLatestBillIsDueNextMonth() {
+        // m20-3: fails on the base: a bill with no own date (05/11/2026 reads two ways) counts in its due month; find() takes
+        // that future month as the latest and skips the whole merchant, earlier months and all (no subscriptions at all).
+        val nov20 = LocalDate.of(2026, 11, 20)
+        val bell = (8..10).map { m -> bill("Bell", "2026-%02d-05".format(m), "80.00", "2026-%02d-01".format(m + 1)) } +
+            file(FileKind.BILL, mapOf("merchant" to "Bell", "total" to "80.00", "currency" to "CAD", "due" to "2026-12-01", "check" to "date"))
+        val vid = (7..10).map { m -> bill("Vidéotron", "2026-%02d-05".format(m), "35.00") } +
+            file(FileKind.BILL, mapOf("merchant" to "Vidéotron", "total" to "35.00", "currency" to "CAD", "due" to "2027-01-05", "check" to "date"))
+        val subs = FileSubscriptions.find(FileIndex(bell + vid), nov20, zone = zone)
+        assertEquals(listOf("Bell", "Vidéotron"), subs.map { it.merchant })
+        assertTrue(subs.joinToString { "${it.merchant} ${it.months}" }, subs.all { it.months >= FileSubscriptions.MIN_MONTHS })
+        assertEquals(mapOf("CAD" to 11500L), FileSubscriptions.monthly(subs))
+        val said = FileMoneyText.subscriptions(subs)
+        assertEquals("2 subscriptions in your bills: \$115.00 a month.", said.text.render(en))
+        assertTrue(said.spoken.render(en), said.spoken.render(en).contains("Bell"))
+        assertEquals("2 abonnements dans tes factures$nb: 115,00$nb\$ par mois.", said.text.render(fr))
+        // A lone undated bill due next month is still no subscription (passes on the base too).
+        assertEquals(emptyList<Subscription>(), FileSubscriptions.find(FileIndex(listOf(bell.last())), nov20, zone = zone))
     }
 
     // ------------------------------------------------------------------ clean-up
@@ -405,6 +551,88 @@ class FileMoneyTest {
         assertEquals("No bills are due today.", FileMoneyText.upcoming(DateKind.DUE, Span.TODAY, emptyList()).text.render(en))
         assertEquals("2 bills are due in the next 14 days. The soonest is October 24, 2026.",
             FileMoneyText.upcoming(DateKind.DUE, Span.SOON, FileDates.upcoming(idx, today, setOf(DateKind.DUE))).text.render(en))
+    }
+
+    // m20-2: "what's due [span]" from the span's own first day: the fix's public FileMoneyText.from(span, today), beside
+    // until. Read by reflection so the class compiles on the base, where a span has no start and every span starts today.
+    private val startFn = FileMoneyText::class.java.methods.firstOrNull { it.name == "from" && it.parameterTypes.toList() == listOf(Span::class.java, LocalDate::class.java) }
+    private val how = if (startFn == null) "no FileMoneyText.from(Span, LocalDate): every span starts today, as on the base" else "start from FileMoneyText.from"
+    private fun startOf(span: Span, day: LocalDate): LocalDate = startFn?.invoke(FileMoneyText, span, day) as LocalDate? ?: day
+
+    /** What Robot finds for [words] said on [day]: the command they route to, and the dates from its span's start to its end (PanelFiles.upcoming). */
+    private fun dueFor(idx: FileIndex, words: String, day: LocalDate): Pair<FilesCommand.Upcoming, List<FileDate>> {
+        val c = FilesRouter.route(words, today = day) as? FilesCommand.Upcoming ?: throw AssertionError("not a what's-due question: $words")
+        return c to FileDates.upcoming(idx, startOf(c.span, day), c.kinds, FileMoneyText.until(c.span, day))
+    }
+
+    private fun dueBill(merchant: String, due: LocalDate) = bill(merchant, due.minusMonths(1).toString(), "50.00", due.toString())
+    private val wed = LocalDate.of(2026, 11, 18) // a Wednesday
+
+    private fun asks(idx: FileIndex, day: LocalDate, span: Span, expect: List<LocalDate>, vararg said: Pair<String, Lang>) {
+        for ((words, lang) in said) {
+            val (c, found) = dueFor(idx, words, day)
+            assertEquals(words, Triple(setOf(DateKind.DUE), span, lang), Triple(c.kinds, c.span, c.lang))
+            assertEquals("$words ($how)", expect, found.map { it.date })
+        }
+    }
+
+    @Test fun whatsDueTomorrowLeavesOutTodaysBills() {
+        // m20-2: fails on the base: "tomorrow" counts from today, so today's bill is said as due tomorrow (2 bills, today first).
+        val idx = FileIndex(listOf(dueBill("Hydro-Québec", wed), dueBill("Bell", wed.plusDays(1)), dueBill("Vidéotron", wed.plusDays(2))))
+        asks(idx, wed, Span.TOMORROW, listOf(wed.plusDays(1)), "what bills are due tomorrow" to Lang.EN, "What bills are due tomorrow?" to Lang.EN,
+            "quelles factures sont dues demain" to Lang.FR)
+        val said = FileMoneyText.upcoming(DateKind.DUE, Span.TOMORROW, dueFor(idx, "what bills are due tomorrow", wed).second)
+        assertEquals(how, "1 bill is due tomorrow. The soonest is November 19, 2026.", said.text.render(en))
+        val f = said.text.render(fr)
+        assertTrue(f, f.startsWith("1 facture") && f.contains("19 novembre 2026"))
+        // New Year's Eve: tomorrow is next year's first day, not today's bill.
+        val eve = LocalDate.of(2026, 12, 31)
+        asks(FileIndex(listOf(dueBill("Bell", eve), dueBill("Hydro-Québec", eve.plusDays(1)))), eve, Span.TOMORROW, listOf(eve.plusDays(1)),
+            "what bills are due tomorrow" to Lang.EN)
+    }
+
+    @Test fun whatsDueNextWeekStartsOnTheMondayAfter() {
+        // m20-2: fails on the base: "next week" counts from today, so this Friday's bill is counted and named as the soonest.
+        val idx = FileIndex(listOf(dueBill("Vidéotron", wed.plusDays(2)), dueBill("Bell", wed.plusDays(6)), dueBill("Hydro-Québec", wed.plusDays(12))))
+        asks(idx, wed, Span.NEXT_WEEK, listOf(wed.plusDays(6)), "What bills are due next week?" to Lang.EN, "what bills are due next week" to Lang.EN,
+            "quelles factures sont dues la semaine prochaine" to Lang.FR, "Quelles factures sont dues la semaine prochaine ?" to Lang.FR)
+        val said = FileMoneyText.upcoming(DateKind.DUE, Span.NEXT_WEEK, dueFor(idx, "what bills are due next week", wed).second)
+        assertEquals(how, "1 bill is due next week. The soonest is November 24, 2026.", said.text.render(en))
+        val f = said.text.render(fr)
+        assertTrue(f, f.startsWith("1 facture") && f.contains("24 novembre 2026") && !f.contains("20 novembre"))
+        // On Sunday, next week starts tomorrow (today's bill isn't in it); on Monday, in seven days.
+        val sun = LocalDate.of(2026, 11, 22)
+        asks(FileIndex(listOf(dueBill("Bell", sun), dueBill("Hydro-Québec", sun.plusDays(1)), dueBill("Vidéotron", sun.plusDays(7)), dueBill("Fido", sun.plusDays(8)))),
+            sun, Span.NEXT_WEEK, listOf(sun.plusDays(1), sun.plusDays(7)), "what bills are due next week" to Lang.EN)
+        val mon = sun.plusDays(1)
+        asks(FileIndex(listOf(dueBill("Bell", mon.plusDays(6)), dueBill("Hydro-Québec", mon.plusDays(7)))), mon, Span.NEXT_WEEK, listOf(mon.plusDays(7)),
+            "quelles factures sont dues la semaine prochaine" to Lang.FR)
+    }
+
+    @Test fun whatsDueNextMonthStartsOnTheFirst() {
+        // m20-2: fails on the base: "next month" counts from today, so the rest of this month is counted too (4 bills, not 2).
+        val idx = FileIndex(listOf(dueBill("Vidéotron", wed.plusDays(2)), dueBill("Bell", LocalDate.of(2026, 11, 30)), dueBill("Hydro-Québec", LocalDate.of(2026, 12, 1)),
+            dueBill("Fido", LocalDate.of(2026, 12, 31)), dueBill("Rogers", LocalDate.of(2027, 1, 1))))
+        asks(idx, wed, Span.NEXT_MONTH, listOf(LocalDate.of(2026, 12, 1), LocalDate.of(2026, 12, 31)), "what bills are due next month" to Lang.EN,
+            "quelles factures sont dues le mois prochain" to Lang.FR)
+        val said = FileMoneyText.upcoming(DateKind.DUE, Span.NEXT_MONTH, dueFor(idx, "what bills are due next month", wed).second)
+        val t = said.text.render(en)
+        assertTrue(t, t.startsWith("2 bills are due") && t.endsWith("The soonest is December 1, 2026."))
+        val f = said.text.render(fr)
+        assertTrue(f, f.startsWith("2 factures") && f.contains("décembre 2026") && !f.contains("novembre"))
+        // Mid-December: next month is January of next year.
+        asks(idx, LocalDate.of(2026, 12, 15), Span.NEXT_MONTH, listOf(LocalDate.of(2027, 1, 1)), "what bills are due next month" to Lang.EN)
+    }
+
+    @Test fun eachSpanStartsOnItsOwnFirstDayAndTheOthersToday() {
+        // m20-2: fails on the base: no span has a start day (only FileMoneyText.until), so tomorrow, next week and next month start today.
+        val expect = mapOf(Span.SOON to wed, Span.TODAY to wed, Span.TOMORROW to wed.plusDays(1), Span.THIS_WEEK to wed, Span.NEXT_WEEK to LocalDate.of(2026, 11, 23),
+            Span.THIS_MONTH to wed, Span.NEXT_MONTH to LocalDate.of(2026, 12, 1), Span.ANY to wed)
+        assertEquals(how, expect, Span.entries.associateWith { startOf(it, wed) })
+        // Today and this week still count today's bill (passes on the base too).
+        val idx = FileIndex(listOf(dueBill("Hydro-Québec", wed), dueBill("Vidéotron", wed.plusDays(2)), dueBill("Bell", wed.plusDays(6))))
+        asks(idx, wed, Span.TODAY, listOf(wed), "what bills are due today" to Lang.EN)
+        asks(idx, wed, Span.THIS_WEEK, listOf(wed, wed.plusDays(2)), "j'ai-tu des factures à payer cette semaine" to Lang.FR)
     }
 
     @Test fun moneyAndDatesCrossProcesses() {

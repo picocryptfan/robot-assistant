@@ -144,7 +144,7 @@ object WakePhrases {
 
     /** Trimmed, single spaces, typographic apostrophes made plain (what is stored and spelled). */
     fun clean(text: String): String = text.replace('’', '\'').replace('ʼ', '\'').replace('‘', '\'')
-        .trim().replace(Regex("\\s+"), " ")
+        .trim().replace(Spaces.RUN, " ")
 
     fun words(text: String): List<String> = clean(text).split(' ').filter { it.isNotEmpty() }
 

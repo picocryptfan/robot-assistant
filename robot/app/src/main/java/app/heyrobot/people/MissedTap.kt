@@ -10,6 +10,7 @@ import app.heyrobot.core.messages.MissedNotice
 import app.heyrobot.core.messages.MissedNotices
 import app.heyrobot.core.messages.MissedSettings
 import app.heyrobot.core.messages.SenderKind
+import app.heyrobot.sys.AppLabels
 import app.heyrobot.sys.MissedStore
 import java.util.concurrent.ConcurrentHashMap
 
@@ -44,7 +45,7 @@ object MissedTap {
         val ranking = try { l.currentRanking } catch (_: Throwable) { null }
         // Dismissed while unbound: no longer counted or named.
         held.keep(active.mapNotNull { it.key }.toSet())
-        for (sbn in active) posted(ctx, sbn, ranking, s)
+        for (sbn in active) if (!sbn.isOngoing) posted(ctx, sbn, ranking, s) // car-directions-1: the gate's rule for the catch-up
     }
 
     /** [MAIN] onNotificationPosted: a picked app's alerting notification is noted; anything else, nothing. */
@@ -54,11 +55,13 @@ object MissedTap {
         if (!s.picked(pkg) || pkg == ctx.packageName) return
         // A work profile's copy of a picked app is that profile's, never counted or named here.
         if (sbn.user != android.os.Process.myUserHandle()) return
+        // An ongoing notice (with Real-time allowed for car directions) is neither heard nor kept.
+        if (sbn.isOngoing) return held.removed(sbn.key)
         held.heard(pkg, s)
         // Heard once, heard after a restart too (missed.json): a quiet chat app is "Nothing new", not "isn't a messaging app".
         if (pkg !in s.heard) MissedStore.update(ctx) { if (it.picked(pkg) && pkg !in it.heard) it.copy(heard = it.heard + pkg) else it }
         val n = sbn.notification ?: return
-        if (sbn.isOngoing || n.flags and Notification.FLAG_GROUP_SUMMARY != 0 || !alerting(sbn, ranking)) return held.removed(sbn.key)
+        if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0 || !alerting(sbn, ranking)) return held.removed(sbn.key)
         held.posted(sbn.key, MissedNotice(pkg, label(ctx, pkg), kind(n, target(ctx, pkg)), title(n), sbn.postTime), s)
     }
 
@@ -100,12 +103,7 @@ object MissedTap {
         (n.extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) ?: n.extras.getCharSequence(Notification.EXTRA_TITLE))?.toString().orEmpty()
 
     /** [pkg]'s name; "" when it isn't installed (not kept, so a reinstalled app gets its name back). */
-    fun label(ctx: Context, pkg: String): String = labels[pkg] ?: (try {
-            val pm = ctx.packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-        } catch (_: Exception) {
-            ""
-        }).also { if (it.isNotEmpty()) labels[pkg] = it }
+    fun label(ctx: Context, pkg: String): String = labels[pkg] ?: (AppLabels.of(ctx, pkg) ?: "").also { if (it.isNotEmpty()) labels[pkg] = it }
 
     /** [pkg] is installed now: a picked app since uninstalled is left out of "nothing has come from". */
     fun installed(ctx: Context, pkg: String): Boolean = try {

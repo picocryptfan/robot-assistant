@@ -64,6 +64,6 @@ object PanelHelp {
             override suspend fun spend() = hs.spend()
             override suspend fun ask(h: HelperConfig, r: HelpRequest) = hs.ask(h, r)
         }
-        return SkillHelp.send(port, h, r, ports.actions.settings, l, buttons(l), Instant::now, LocalDate::now)
+        return SkillHelp.send(port, h, r, ports.actions.settings, l, buttons(l), Instant::now, LocalDate::now)?.also { host.modelWords(replyId) }
     }
 }

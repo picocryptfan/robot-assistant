@@ -61,18 +61,43 @@ object CarSetup {
 
 /** "What's next" in the car: today's next event only, in one short sentence. */
 object WhatsNext {
-    /** The event in [events] (CalendarEvent) still to come or under way at [now], said as one line; a line saying so when none is left. */
+    /** polish-car-8 C-8.2: an event under way this long or less is still the one named ("Now: …"); later, the next one is. */
+    const val JUST_STARTED_MS = 10 * 60_000L
+
+    /**
+     * The next event in [events] (CalendarEvent) at [now] as one line, written (« 17 h 30 »: the pane shows it, and the
+     * voice reads its time as « 17 heures 30 », voice PieceText); a line saying so when none is left.
+     */
     fun line(events: List<app.heyrobot.core.CalendarEvent>, now: java.time.ZonedDateTime, lang: app.heyrobot.core.i18n.Lang): String =
+        lineText(events, now, lang).render(app.heyrobot.core.i18n.Langs.of(lang))
+
+    /**
+     * [line] as the voice says it (« Prochain: Dentiste à 17 heures 30. »): every engine gets the voice's form, since only
+     * Kokoro's and Kitten's pieces pass voice PieceText; the system's and the other engines would read « h » as a letter.
+     */
+    fun said(events: List<app.heyrobot.core.CalendarEvent>, now: java.time.ZonedDateTime, lang: app.heyrobot.core.i18n.Lang): String =
         app.heyrobot.core.output.spoken(lineText(events, now, lang), lang)
 
     /** 1.1: [line] without a language yet, its time already in [lang]'s words ("9:30 AM", « 9 h 30 »). */
     fun lineText(events: List<app.heyrobot.core.CalendarEvent>, now: java.time.ZonedDateTime, lang: app.heyrobot.core.i18n.Lang): Phrase {
         val nowMs = now.toInstant().toEpochMilli()
-        val e = events.filter { !it.allDay && it.end > nowMs }.minByOrNull { it.begin } ?: return HandsFreeStrings.nothingElse()
+        // polish-car-8 C-8.2: the next event to start, not a long one under way (a shift); the one under way only when it
+        // just started or nothing else is coming.
+        val left = events.filter { !it.allDay && it.end > nowMs }
+        val coming = left.filter { it.begin > nowMs }.minByOrNull { it.begin }
+        val under = left.filter { it.begin <= nowMs }.maxByOrNull { it.begin }
+        val e = (if (under != null && (coming == null || nowMs - under.begin <= JUST_STARTED_MS)) under else coming)
+            ?: return HandsFreeStrings.nothingElse()
         val t = java.time.Instant.ofEpochMilli(e.begin).atZone(now.zone).toLocalTime()
         val title: Any = e.title.replace(Regex("\\s+"), " ").trim().take(80).ifEmpty { null } ?: HandsFreeStrings.anEvent()
-        val time = if (lang == app.heyrobot.core.i18n.Lang.FR) "${t.hour} h ${"%02d".format(t.minute)}"
+        // A whole hour in French is « 17 h », never « 17 h 00 ».
+        val time = if (lang == app.heyrobot.core.i18n.Lang.FR) (if (t.minute == 0) "${t.hour} h" else "${t.hour} h ${"%02d".format(t.minute)}")
             else java.time.format.DateTimeFormatter.ofPattern("h:mm a", java.util.Locale.US).format(t)
-        return if (e.begin <= nowMs) HandsFreeStrings.nowEvent("title" to title) else HandsFreeStrings.nextEvent("title" to title, "time" to time)
+        val place = e.location?.replace(Regex("\\s+"), " ")?.trim()?.take(80)?.ifEmpty { null }
+        return when {
+            e.begin <= nowMs -> HandsFreeStrings.nowEvent("title" to title)
+            place != null -> HandsFreeStrings.nextEventAt("title" to title, "time" to time, "place" to place)
+            else -> HandsFreeStrings.nextEvent("title" to title, "time" to time)
+        }
     }
 }

@@ -185,9 +185,11 @@ data class FeedbackFacts(
  * A diagnostic's lines as Robot would add them. [cuttable]: lines from the end may be left out to keep the message short
  * ([FeedbackReport]), each with [cutNote] saying how many.
  */
-data class DiagnosticBlock(val diagnostic: Diagnostic, val title: String, val lines: List<String>) {
-    fun cutNote(n: Int): String = when (diagnostic) {
-        Diagnostic.VOICE_LOG -> "(the $n older event${if (n == 1) "" else "s"} left out to keep the message short)" // l10n: not text (the report, a diagnostic: English)
+data class DiagnosticBlock(val diagnostic: Diagnostic, val title: String, val lines: List<String>, val pinned: Int = 0) {
+    // [pinned]: the first lines a report's cut takes only after every other diagnostic's (a mark's copy, FeedbackDiagnostics.voiceLog).
+    fun cutNote(n: Int): String = when {
+        diagnostic == Diagnostic.VOICE_LOG && pinned > 0 -> "($n event${if (n == 1) "" else "s"} left out to keep the message short)" // l10n: not text (the report, a diagnostic: English)
+        diagnostic == Diagnostic.VOICE_LOG -> "(the $n older event${if (n == 1) "" else "s"} left out to keep the message short)" // l10n: not text (the report, a diagnostic: English)
         else -> "($n more line${if (n == 1) "" else "s"} left out to keep the message short)" // l10n: not text (the report, a diagnostic: English)
     }
 }
@@ -252,13 +254,15 @@ object FeedbackReport {
             return render(draft, text, ref, facts, parts, v2, turnLines) to parts
         }
         var (out, parts) = build()
-        for (d in CUT_ORDER) {
+        // fix-feedback-voice-log-b N2: a block's pinned lines (a mark's copy) are cut only after every other diagnostic.
+        fun pinned(d: Diagnostic) = ticked.firstOrNull { it.diagnostic == d }?.pinned ?: 0
+        for ((d, floor) in CUT_ORDER.map { it to pinned(it) } + CUT_ORDER.filter { pinned(it) > 0 }.map { it to 0 }) {
             if (measure(out) <= limit) break
-            val b = ticked.firstOrNull { it.diagnostic == d } ?: continue
+            if (ticked.none { it.diagnostic == d }) continue
             // Halve what is left out until it fits, then give back what fits again: a few builds, not one per line.
-            var lo = 0
-            var hi = b.lines.size
-            keep[d] = 0
+            var hi = keep.getValue(d)
+            var lo = minOf(floor, hi)
+            keep[d] = lo
             if (measure(build().first) > limit) { val r = build(); out = r.first; parts = r.second; continue }
             while (lo < hi) {
                 val mid = (lo + hi + 1) / 2

@@ -112,6 +112,7 @@ fun HomeScreen(snap: Snapshot, recent: List<StoredConversation>, a: AppActions, 
             Spacer(Modifier.width(10.dp))
             Text(stringResource(R.string.home_car_mode), style = MaterialTheme.typography.titleMedium)
         }
+        BatteryHoursCard()
         // 1.0: the setup guide left with Finish later: where it was, and Continue.
         val underWay = guide.at?.takeIf { SetupGuide.home(guide) == HomeGuide.CONTINUE }
         if (underWay != null) {

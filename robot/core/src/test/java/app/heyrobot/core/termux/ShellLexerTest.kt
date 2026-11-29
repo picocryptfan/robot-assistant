@@ -184,23 +184,20 @@ class ShellLexerTest {
     }
 
     @Test fun longAndHostileInputStaysFast() {
-        val inputs = listOf(
-            "a".repeat(200_000),
-            "\$(".repeat(50_000),
-            "'".repeat(100_001),
-            "\"\$(".repeat(30_000),
-            "`".repeat(100_000),
-            "\${".repeat(50_000),
-            "((".repeat(50_000),
-            "a|".repeat(50_000) + "b",
-            "x=\$((".repeat(20_000),
-            "cat <<E\n".repeat(20_000),
-            "{ ".repeat(50_000),
-            "\$((\$((".repeat(20_000),
+        fun inputs(d: Int) = listOf(
+            "a".repeat(200_000 / d),
+            "\$(".repeat(50_000 / d),
+            "'".repeat(100_000 / d + 1),
+            "\"\$(".repeat(30_000 / d),
+            "`".repeat(100_000 / d),
+            "\${".repeat(50_000 / d),
+            "((".repeat(50_000 / d),
+            "a|".repeat(50_000 / d) + "b",
+            "x=\$((".repeat(20_000 / d),
+            "cat <<E\n".repeat(20_000 / d),
+            "{ ".repeat(50_000 / d),
+            "\$((\$((".repeat(20_000 / d),
         )
-        val start = System.nanoTime()
-        for (s in inputs) p(s)
-        val ms = (System.nanoTime() - start) / 1_000_000
-        assertTrue("took $ms ms", ms < 5_000)
+        LinearTime.assertHolds(::inputs) { p(it) }
     }
 }

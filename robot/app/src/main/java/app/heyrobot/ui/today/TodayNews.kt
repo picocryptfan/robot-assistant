@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import app.heyrobot.R
 import app.heyrobot.core.HomeSettings
-import app.heyrobot.core.TodayPage
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.news.FeedLinks
 import app.heyrobot.core.news.NewsFail
@@ -120,7 +119,7 @@ private fun openLink(ctx: Context, link: String) {
 @Composable
 private fun whenSaid(at: Long, lang: Lang): String {
     val zone = ZoneId.systemDefault()
-    val time = TodayPage.time(at, zone, lang)
+    val time = clockTime(at, zone, lang)
     val day = Instant.ofEpochMilli(at).atZone(zone).toLocalDate()
     if (day == java.time.LocalDate.now(zone)) return time
     val name = DateTimeFormatter.ofPattern("EEEE", LocalConfiguration.current.locales[0]).format(day)

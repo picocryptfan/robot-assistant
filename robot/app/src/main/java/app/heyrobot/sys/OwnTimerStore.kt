@@ -39,15 +39,29 @@ object OwnTimerStore {
     private fun file(ctx: Context) = AtomicFile(File(ctx.filesDir, FILE))
     private fun settings(ctx: Context) = AtomicFile(File(ctx.filesDir, SETTINGS))
 
-    /** The switch in Settings › Routines; off by default (timers go to the clock app). */
+    // timers-default-143: the file is written only by the switch (and the first timer's ask), so no file is the old default,
+    // never set by hand: now on. A file saying off was set off by hand (or a no to the ask) and stays off; one that can't be
+    // read, off (the clock app's timers, as before).
+    private fun read(ctx: Context): JSONObject? = settings(ctx).let { f -> if (f.baseFile.exists()) JSONObject(String(f.readFully(), Charsets.UTF_8)) else null }
+
+    /** The switch in Settings › Routines; on by default (timers-default-143), off: timers go to the clock app. */
     fun on(ctx: Context): Boolean = try {
-        val f = settings(ctx)
-        f.baseFile.exists() && JSONObject(String(f.readFully(), Charsets.UTF_8)).optBoolean("on", false)
+        read(ctx)?.optBoolean("on", false) ?: true
     } catch (_: Exception) {
         false
     }
 
-    fun setOn(ctx: Context, on: Boolean) = synchronized(lock) { write(settings(ctx), JSONObject().put("on", on).toString()) }
+    /** The first timer's ask (OwnTimerPanel.mustAsk) was answered; never asked again. */
+    fun asked(ctx: Context): Boolean = try {
+        read(ctx)?.optBoolean("asked", false) ?: false
+    } catch (_: Exception) {
+        true
+    }
+
+    fun setOn(ctx: Context, on: Boolean) = synchronized(lock) { write(settings(ctx), JSONObject().put("on", on).put("asked", asked(ctx)).toString()) }
+
+    /** The ask answered: [yes] keeps the switch as it is, no turns it off (the clock app's timers, then and after). */
+    fun answered(ctx: Context, yes: Boolean) = synchronized(lock) { write(settings(ctx), JSONObject().put("on", yes && on(ctx)).put("asked", true).toString()) }
 
     /** Tests only: runs once the file is read, before it is used (where a cancel from elsewhere could land). */
     internal var afterRead: (() -> Unit)? = null
@@ -73,12 +87,25 @@ object OwnTimerStore {
         }
     }
 
-    /** Changes the list under the lock and writes it whole; returns what was written. */
+    /** The list's file as Today's stamp reads it (l09-1: the page reloads when a timer is set, cancelled or rings). */
+    fun stampFile(ctx: Context): File = File(ctx.filesDir, FILE)
+
+    /**
+     * Changes the list under the lock and writes it whole; returns what was written. l09-1: when the timers still to ring
+     * changed (set, cancelled, rung), Today's widget and lock-screen summary redraw (TodaySource.changed).
+     */
     fun update(ctx: Context, now: Long = System.currentTimeMillis(), el: Long = SystemClock.elapsedRealtime(),
-        change: (List<OwnTimer>) -> List<OwnTimer>): List<OwnTimer> = synchronized(lock) {
-        val next = OwnTimers.kept(OwnTimers.rebase(change(load(ctx, now, el)), now, el, boot(ctx)), now)
-        write(file(ctx), OwnTimers.encode(next))
-        next
+        change: (List<OwnTimer>) -> List<OwnTimer>): List<OwnTimer> {
+        var redraw = false
+        val next = synchronized(lock) {
+            val before = load(ctx, now, el)
+            val next = OwnTimers.kept(OwnTimers.rebase(change(before), now, el, boot(ctx)), now)
+            write(file(ctx), OwnTimers.encode(next))
+            redraw = OwnTimers.pending(before).map { it.id } != OwnTimers.pending(next).map { it.id }
+            next
+        }
+        if (redraw) TodaySource.changed(ctx)
+        return next
     }
 
     private fun write(f: AtomicFile, text: String) {

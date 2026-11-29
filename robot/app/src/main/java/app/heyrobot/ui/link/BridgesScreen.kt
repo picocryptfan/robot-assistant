@@ -20,6 +20,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.error
+import androidx.compose.ui.semantics.semantics
 import app.heyrobot.R
 import app.heyrobot.core.i18n.UiStrings
 import app.heyrobot.core.link.BridgeChoice
@@ -155,6 +157,7 @@ private fun BridgeLinesDialog(initial: String, onDismiss: () -> Unit, onSave: (L
         properties = SecureDialog,
         title = { Text(stringResource(R.string.link_bridges_own)) },
         text = {
+            val badSays = stringResource(R.string.link_bridges_own_bad)
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it.take(TorBridges.MAX_OWN_TEXT) },
@@ -164,7 +167,8 @@ private fun BridgeLinesDialog(initial: String, onDismiss: () -> Unit, onSave: (L
                 singleLine = false,
                 minLines = 3,
                 maxLines = 8,
-                modifier = Modifier.fillMaxWidth(),
+                // The field says the line as its error (Material's own is "Invalid input"), heard as the line turns bad.
+                modifier = Modifier.fillMaxWidth().semantics { if (bad) error(badSays) },
             )
         },
         confirmButton = { TextButton(onClick = { lines?.let(onSave) }, enabled = lines != null) { Text(UiStrings.save().str()) } },

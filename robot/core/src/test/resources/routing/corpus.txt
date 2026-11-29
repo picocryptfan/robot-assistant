@@ -289,6 +289,14 @@ envoyer un commentaire
 Envoie un commentaire
 laisser un commentaire
 je voudrais donner mon avis
+that didn't work
+That didn't work again.
+it didn't work?
+that didn't work, try 5 minutes
+ça n'a pas marché
+ça n'a pas marché encore
+ça n'a pas marché?
+ça n'a pas marché, essaie cinq minutes
 Read my calendar in the brief
 I have an idea: read my calendar in the brief
 I have an idea that read my calendar in the brief

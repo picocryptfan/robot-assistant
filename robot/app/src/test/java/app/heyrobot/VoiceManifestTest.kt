@@ -16,7 +16,7 @@ import java.security.MessageDigest
  * sentences in step with the tools that made and measure them.
  */
 class VoiceManifestTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
 
     private fun tool(name: String) = File(root, "tools/$name").readText()
 

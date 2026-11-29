@@ -15,6 +15,9 @@ import app.heyrobot.core.files.IntakeProblem
 // spaces. The screens' own buttons and titles are in values/strings_files.xml.
 
 object FilesStrings : Strings("files", area = "files") {
+    private val VOWELS = setOf("a", "e", "i", "o", "u", "y")
+    private val MARKS = Regex("\\p{M}+") // l10n: not text (a pattern)
+
     // What came in.
     val added = plural("added", "n", Plural("Added to Robot Files: {n} file is in your Inbox.", "Added to Robot Files: {n} files are in your Inbox."),
         Plural("Ajouté aux Fichiers de Robot : {n} fichier est dans ta boîte de réception.",
@@ -447,10 +450,10 @@ object FilesStrings : Strings("files", area = "files") {
     fun elides(word: String): Boolean {
         val w = word.trim()
         val first = java.text.Normalizer.normalize(w.take(1), java.text.Normalizer.Form.NFD).take(1).lowercase()
-        if (first in setOf("a", "e", "i", "o", "u", "y")) return true
+        if (first in VOWELS) return true
         if (first != "h") return false
         if (w.length > 1 && java.text.Normalizer.normalize(w.substring(1, 2), java.text.Normalizer.Form.NFD).length > 1) return true
-        val folded = java.text.Normalizer.normalize(w.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "") // l10n: not text (a pattern)
+        val folded = java.text.Normalizer.normalize(w.lowercase(), java.text.Normalizer.Form.NFD).replace(MARKS, "")
         return MUTE_H.any { folded.startsWith(it) }
     }
 

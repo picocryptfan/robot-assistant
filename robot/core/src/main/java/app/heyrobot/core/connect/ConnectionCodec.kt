@@ -96,6 +96,7 @@ object ConnectionCodec {
         }))
         put("marks", ConnOp.MARKS.filterKeys { it in op.marks }.values.toList())
         op.check?.let { put("check", linkedMapOf("pointer" to it.pointer, "equals" to it.equals)) }
+        if (op.spokenYes) put("spoken_yes", true)
         when (val s = op.spec) {
             is OpSpec.HaCall -> {
                 put("domain", s.domain)
@@ -222,6 +223,7 @@ object ConnectionCodec {
         val optional: Set<String> = when (kind) {
             "ntfy_publish" -> setOf("heading", "priority", "check") // l10n: not text (keys in connections.json)
             "webhook" -> setOf("body", "check") // l10n: not text (keys in connections.json)
+            "ha_call" -> setOf("check", "spoken_yes") // l10n: not text (keys in connections.json)
             else -> setOf("check")
         }
         if (!o.keys.containsAll(OP + more) || !(OP + more + optional).containsAll(o.keys)) return null
@@ -249,7 +251,9 @@ object ConnectionCodec {
                 pairs(o["query"]) ?: return null, pairs(o["headers"]) ?: return null,
                 o["body"]?.let { b -> body(b as? Map<*, *> ?: return null) ?: return null })
         }
-        return ConnOp(id, title, spec, params, outputs, check, marks.toSet())
+        val spokenYes = o["spoken_yes"]?.let { it as? Boolean ?: return null } ?: false
+        // A switch where it can't be honoured (a hand-edited file) is read as off, as the settings would show it.
+        return ConnOp(id, title, spec, params, outputs, check, marks.toSet()).let { HaPick.voiced(it, spokenYes) }
     }
 
     private fun param(p: Map<*, *>): OpParam? {

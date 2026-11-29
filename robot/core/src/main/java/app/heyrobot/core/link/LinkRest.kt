@@ -88,7 +88,7 @@ object LinkRest {
 
     /** Reminders from [pairing] that arrived in the 24 hours before [now] (Unix seconds), in [entries] of the desk. */
     fun remindersToday(entries: Collection<DeskEntry>, pairing: String, now: Long): Int = entries.count {
-        it.way == DeskWay.IN && it.pairing == pairing && it.type == RequestType.REM_OFFER.code && it.at > now - LinkLimits.DAY
+        it.way == DeskWay.IN && it.pairing == pairing && (it.type == RequestType.REM_OFFER.code || it.type == RequestType.REM_DAY.code || it.type == RequestType.REM_AT.code) && it.at > now - LinkLimits.DAY
     }
 
     /** A 4th reminder from one person within a day isn't added on its own: it waits as a card (LinkStrings.remindersLimit says why). */
@@ -96,7 +96,7 @@ object LinkRest {
 
     /** A [type] card that waits only because its person's Robot passed the day's reminders ([sofar]) at Answer on its own ([level]). */
     fun waitsForLimit(type: RequestType, level: LinkLevel?, sofar: Int): Boolean =
-        type == RequestType.REM_OFFER && level == LinkLevel.AUTO && !reminderAllowed(sofar)
+        (type == RequestType.REM_OFFER || type == RequestType.REM_DAY || type == RequestType.REM_AT) && level == LinkLevel.AUTO && !reminderAllowed(sofar)
 
     /** The line your brief says for a reminder from [name] ([text]: their words), in [lang]. */
     fun reminderLine(name: String, text: String, lang: Lang): String =
@@ -137,7 +137,7 @@ object LinkRest {
 
     /** L10: an ETA or a reminder their Robot's request had handled on its own, not said yet: the panel says it once (then seen). */
     fun sayHandled(l: DeskLine): Boolean = l.entry.way == DeskWay.IN && l.entry.state == DeskState.HANDLED && !l.entry.seen && l.request != null &&
-        (l.entry.type == RequestType.ETA_TELL.code || l.entry.type == RequestType.REM_OFFER.code)
+        (l.entry.type == RequestType.ETA_TELL.code || l.entry.type == RequestType.REM_OFFER.code || l.entry.type == RequestType.REM_DAY.code || l.entry.type == RequestType.REM_AT.code)
 
     /** The model's translation as shown beside the original: cleaned; null when empty or the same words. */
     fun shown(out: String?, original: String): String? {

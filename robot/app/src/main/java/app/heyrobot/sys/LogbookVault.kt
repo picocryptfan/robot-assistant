@@ -236,5 +236,5 @@ object LogbookFiles {
     internal fun testKeys(k: MemoryKeys) { keys = { k }; vault = null }
 
     private fun deviceLocked(ctx: Context): Boolean =
-        try { ctx.getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked } catch (_: Exception) { true }
+        Assistant.deviceLocked(ctx)
 }

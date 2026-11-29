@@ -104,7 +104,7 @@ class CarrierRecordTest {
 
     private fun route(url: String) = PushRoute(url, ByteArray(65).also { it[0] = 4 }, ByteArray(16) { 1 })
 
-    private fun poster(tor: () -> TorNet? = { null }) = HttpPushPoster(PushHttp(PushHttp.platformTrust()) { _, _ -> true }, tor, 500, { InetAddress.getAllByName(it).toList() })
+    private fun poster(tor: () -> TorNet? = { null }) = HttpPushPoster(PushHttp(PushHttp.platformTrust()) { _, _ -> true }, tor, 500, ::offlineLookup)
 
     /** fix-push-tls: a push host that resolves to your network or the phone itself is refused before any connection. */
     @Test fun aPushHostOnYourNetworkIsRefusedBeforeAnyConnection() {

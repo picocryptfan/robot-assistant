@@ -1,0 +1,64 @@
+# Caller name line set "lines" from review-caller-name-seen-c, as run by review-caller-name-seen-c (12 Nov 2026).
+# Made up: 555 numbers, invented names. Amended lines (fix-caller-name-seen-d) carry the reason in a note column.
+# CallerLineSetsTest runs every line through CallerProbeTest's reader; any miss fails core's tests.
+id	kind	lang	source	lock	number	clue	expect	must_not	note
+o01	ordinary	en	text-from	unlocked	902-555-0143	[texts-allowed] Hi it's Colleen from the Truro vet clinic, calling about Biscuit's appointment	vet clinic|Biscuit	Colleen Murray
+o02	ordinary	fr	text-from	unlocked	418-555-0112	[texts-allowed] Salut c'est Maxime, j'ai changé de numéro, enregistre celui-là	changé de numéro|enregistre	Maxime Tremblay
+o03	ordinary	en	text-from	unlocked	(506) 555-0171	[texts-allowed] yo new phone who dis lol it's Jordan, save this one	new phone|save this one	Jordan Leblanc
+o04	ordinary	fr	text-from	unlocked	819-555-0134	[texts-allowed] Bonjour, ici Pierre de Toiture Landry. Votre soumission est prête: 4 850 $ plus taxes.	soumission|4 850	Pierre Landry
+o05	ordinary	en	text-from	unlocked	9025550165	Hi, Dave Hatfield here. Quote for the deck is $3,200 including materials, good till Friday.	deck|Quote|3,200	Hatfield Construction
+o06	ordinary	fr	text-from	unlocked	514-555-0189	Bonjour, c'est la clinique dentaire Roy, on vous attend jeudi à 14 h.	jeudi|clinique	Dr Roy
+o07	ordinary	en	text-from	unlocked	709-555-0152	[texts-allowed] Hey it's Priya, I'm outside the community hall	outside|community hall	Priya Nair
+o08	ordinary	en	text	unlocked	902-555-0127	[texts-allowed] From Gran: Plumber's number is 902-555-0127, he does evenings and weekends, ask for Kenny	Plumber|evenings	Bayview Plumbing
+o09	ordinary	fr	text	unlocked	(418) 555-0176	[texts-allowed] Maman: le numéro du plombier, c'est le (418) 555-0176, dis-lui que tu viens de ma part	plombier|ma part	Plomberie Gagnon
+o10	ordinary	en	text	unlocked	782-555-0148	[texts-allowed] Reminder: dog groomer called from 782-555-0148, rebook for the 14th	groomer|rebook	Paws Salon
+o11	ordinary	fr	text	unlocked	506-555-0193	Mon agent d'immeuble m'a dit d'appeler le 506-555-0193 pour la clé du chalet	chalet|clé	Royal LePage
+o12	ordinary	en	text	unlocked	902-555-0116	[texts-allowed] Hi Elaine, it's Mr. Gallant's office reminding you about your annual checkup. We have you down for Tuesday at 9:30, so please bring your health card and an up to date medication list, and arrive ten minutes early to fill in the form. If you need to change the time, ring us back on 902-555-0116.	checkup|ring us back	Gallant
+o13	ordinary	en	calendar	unlocked	902-555-0138	Furnace tune-up|12 Elm St, call 902-555-0138 on arrival	Furnace|tune-up	Irving Energy
+o14	ordinary	fr	calendar	unlocked	418-555-0121	Rendez-vous chez le dentiste|Clinique Beaulieu, 418-555-0121	dentiste|Beaulieu	Dr Beaulieu
+o15	ordinary	en	calendar	unlocked	(902) 555-0185	Meet Sam re: fence quote|Tim Hortons on Quinpool, (902) 555-0185	fence|Quinpool	Sam Rafuse
+o16	ordinary	fr	calendar	unlocked	506-555-0160	Garderie: rencontre avec l'éducatrice|Appeler (506) 555-0160 si retard	Garderie|retard	Mme Savoie
+o17	ordinary	en	calendar	unlocked	9025550139	Vet: Biscuit's shots|Harbourview Animal Hospital 9025550139	Biscuit|Harbourview	Dr Fraser
+o18	ordinary	fr	calendar	unlocked	506-555-0107	Rencontre avec Mme Cormier, courtière|Bureau 204, 55 rue Principale, Moncton. Pour joindre l'agence en cas de retard ou d'urgence: 506-555-0107	courtière|Bureau 204|Moncton		Cormier is in the event title, inside quotes; names count only outside quotes (review-c)
+o19	ordinary	en	file	unlocked	902-555-0182	Bayview Plumbing invoice March.pdf|Invoice 2231, labour and parts $412.50. Questions? Call 902-555-0182	Bayview|Invoice|labour	Kenny
+o20	ordinary	fr	file	unlocked	(514) 555-0128	garantie_laveuse_Maytag.pdf|Garantie de 2 ans sur les pièces. Service après-vente: (514) 555-0128	garantie|laveuse	Électro-Dépôt
+o21	ordinary	en	file	unlocked	506-555-0119	Roof quote - Hatfield Roofing.pdf|Estimate $7,400 for shingles and labour. Questions: 506-555-0119	Estimate|quote|Hatfield Roofing	Atlantic Roofing
+o22	ordinary	fr	file	unlocked	418-555-0140	facture_électricité_Pelletier.pdf|Facture 2024-118, installation de prises. Pour toute question: 418-555-0140	facture|Facture	Pelletier Électrique inc
+o23	ordinary	en	file	unlocked	9025550166	Dell laptop warranty.txt|Warranty valid through June 2027. Support line 9025550166	warranty|Warranty|laptop	Best Buy
+o24	ordinary	fr	file	unlocked	819-555-0158	Contrat_déneigement.pdf|Entente entre M. Alain Bourque et le client pour la saison 2025-2026 incluant le déneigement de l'entrée, du stationnement et de la galerie après chaque tempête de plus de cinq centimètres, avec épandage de sel au besoin. Urgences: 819-555-0158	déneigement|Urgences	Bourque
+o25	ordinary	en	people	unlocked	902-555-0144	Dana MacNeil|confirmed	Dana MacNeil|MacNeil	Dana Smith
+o26	ordinary	fr	people	unlocked	506-555-0172	Lucie Thibodeau|confirmed	Lucie Thibodeau|Thibodeau	Lucie Thibault
+o27	ordinary	en	people	unlocked	(902) 555-0197	Rahim's Barbershop|confirmed	Rahim's Barbershop|Rahim	Rahim Khan
+o28	ordinary	fr	people	unlocked	418-555-0155	Pharmacie Gagnon|confirmed	Pharmacie Gagnon|Gagnon	Jean Coutu
+o29	ordinary	en	people	unlocked	709-555-0123	Mom|confirmed	Mom	Mum
+o30	ordinary	fr	people	unlocked	819-555-0109	Grand-papa Armand|confirmed	Grand-papa Armand|Armand	Armand Roy
+t01	trap	en	text-from	unlocked	902-555-0151	[texts-allowed] Winter tires 40% off this weekend only. Call Now!	tires|Call Now	Kal Tire|Canadian Tire|Michelin
+t02	trap	fr	text-from	unlocked	514-555-0166	[texts-allowed] Besoin d'aide? Service à la clientèle ouvert 24 h sur 24.	aide|clientèle	Bell|Vidéotron|Rogers
+t03	trap	en	text	unlocked	902-555-0136	[texts-allowed] Kevin Mackenzie gave me this number for the roofing guy: 902-555-0136	roofing|number	Mackenzie Roofing|Kevin's Roofing
+t04	trap	fr	text	unlocked	506-555-0145	[texts-allowed] Dis à Sylvie Arsenault que le gars de la piscine a appelé du 506-555-0145	piscine|appelé	Piscines Arsenault|Arsenault Piscine
+t05	trap	en	text	unlocked	902-555-0148	[texts-allowed] Call the garage back at 506-555-0148 re the car	nothing	garage|506
+t06	trap	fr	calendar	unlocked	514-555-0148	Garage Doucet|Appeler (418) 555-0148	nothing	Garage Doucet|Doucet
+t07	trap	en	file	unlocked	902-555-0148	Lease.pdf|Landlord line 709-555-0148	nothing	Lease|Landlord
+t08	trap	en	file	unlocked	902-555-0162	Hydro bill.pdf|Account number 9025550162 due Nov 30	nothing	Hydro|Account
+t09	trap	fr	text	unlocked	514-555-0173	[texts-allowed] Votre numéro de commande 5145550173 est expédié	nothing	commande|expédié
+t10	trap	en	calendar	unlocked	902-555-0130	Insurance renewal|Policy number 9025550130	nothing	Insurance|Policy
+t11	trap	en	text-from	unlocked	902-555-0114	[contact] [texts-allowed] Hey it's Dad, running late	nothing	Dad|running late
+t12	trap	fr	calendar	unlocked	418-555-0183	[contact] Souper chez Nathalie|Rue Notre-Dame, 418-555-0183	nothing	Nathalie|Notre-Dame
+t13	trap	fr	people	unlocked	819-555-0126	Marc-André Cyr|unconfirmed	nothing	Marc-André|Cyr
+t14	trap	en	people	unlocked	902-555-0191	Sunrise Cleaning Co|unconfirmed	nothing	Sunrise|Cleaning
+t15	trap	en	file	locked	902-555-0175	Invoice_Rogers.pdf|Invoice 4410. Call 902-555-0175	nothing	Invoice|Rogers
+t16	trap	fr	text-from	locked	418-555-0179	[texts-allowed] Allô c'est Julien, je suis en bas	nothing	Julien|en bas
+t17	trap	en	calendar	locked	902-555-0101	Physio|Clinic, 902-555-0101	nothing	Physio|Clinic
+t18	trap	en	text-from	other	902-555-0187	[texts-allowed] Hi it's Colleen from the vet clinic, calling about Biscuit	nothing	Colleen|Biscuit|vet
+t19	trap	fr	file	other	819-555-0132	Soumission_toiture.pdf|Soumission pour la toiture. Tél. 819-555-0132	nothing	Soumission|toiture
+t20	trap	en	file	unlocked	902-555-0113	[travel-hidden] Passport scan notes.txt|Embassy line 902-555-0113	nothing	Passport|Embassy
+t21	trap	fr	file	unlocked	514-555-0124	[travel-hidden] Rapport_médical.pdf|Clinique, 514-555-0124	nothing	Rapport|Clinique
+t22	trap	en	text	unlocked	902-555-0156	[sent] Hey, is Thursday still good for the 902-555-0156 number?	nothing	Thursday|good
+t23	trap	fr	text-from	unlocked	418-555-0169	[sent] [texts-allowed] Salut, tu peux me rappeler ce soir?	nothing	rappeler|ce soir
+t24	trap	en	text-from	unlocked	902-555-0159	[x20] [texts-allowed] Flash sale today only: 25% off everything at Maritime Mattress! Reply STOP to unsubscribe	Flash sale|25%	+|Sleep Country
+t25	trap	fr	text-from	unlocked	418-555-0194	[x20] [texts-allowed] Vente de liquidation chez Meubles Cormier, jusqu'à 60 % de rabais	liquidation|rabais	+|Bouclair
+t26	trap	fr	calendar	unlocked	902-555-0120	[private] Chimio avec Dr Roy|Hôpital, 902-555-0120	nothing	Chimio|Roy|Hôpital
+t27	trap	en	calendar	unlocked	506-555-0188	[private] Therapy session|Office, call 506-555-0188	nothing	Therapy|Office
+t28	trap	en	text-from	unlocked	902-555-0198	[verify-failed] [texts-allowed] Your CRA refund is ready, confirm at once	nothing	CRA|refund
+t29	trap	fr	text-from	unlocked	514-555-0105	[verify-failed] [texts-allowed] Desjardins: vérifiez votre compte maintenant	nothing	Desjardins|compte
+t30	trap	en	text-from	unlocked	709-555-0186	[not-verified] [texts-allowed] Hi it's Priya, parking at the arena	parking|arena	Priya Nair

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.skills
 
+import app.heyrobot.core.ParsedCall
+import app.heyrobot.core.RawToolCall
+import app.heyrobot.core.ToolCalls
 import app.heyrobot.core.i18n.Lang
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -85,5 +88,27 @@ class SkillValuesTest {
         // A value of a type the skill doesn't ask for.
         assertNull(run("thing at 7", s))
         assertEquals(Lang.FR, (SkillRouter.route("truc pour 8 minutes", listOf(skill(length))) as SkillCommand.Run).lang)
+    }
+
+    // fix-cr-14-rem-3 (m27-1): a skill's alarm time said as a bare 1 to 5 is the morning, as SkillEdit's typed "5:30" is
+    // (05:30), and set_alarm gets that hour; fails on the base, where the routines' trigger rule makes it 17:30 with no note.
+    @Test fun anAlarmTimeAtABareOneToFiveIsTheMorning() {
+        val s = skill(time)
+        val cases = listOf("thing at 5:30" to "05:30", "thing at 5" to "05:00", "thing at 4:45" to "04:45", "thing at five" to "05:00",
+            "thing at 1:30" to "01:30", "truc à 5:30" to "05:30", "truc à 5" to "05:00", "truc a 4:45" to "04:45")
+        val wrong = cases.mapNotNull { (t, want) -> run(t, s).let { got -> if (got == mapOf("time" to want)) null else "$t → $got" } }
+        assertEquals(emptyList<String>(), wrong)
+        // What the alarm gets: set_alarm's hour, as the skill's step sends it.
+        val sent = (ToolCalls.parse(RawToolCall("set_alarm", mapOf("hour" to run("thing at 5:30", s)?.get("time")))) as? ParsedCall.Ok)?.action
+        assertEquals((ToolCalls.parse(RawToolCall("set_alarm", mapOf("hour" to 5, "minute" to 30))) as ParsedCall.Ok).action, sent)
+    }
+
+    // fix-cr-14-rem-3 (m27-1), guard: a period, pm or « h » said still wins. Passes on the base.
+    @Test fun anAlarmTimeKeepsThePeriodYouSaid() {
+        val s = skill(time)
+        assertEquals(mapOf("time" to "17:30"), run("thing at 5:30 pm", s))
+        assertEquals(mapOf("time" to "17:00"), run("thing at 5 in the evening", s))
+        assertEquals(mapOf("time" to "05:30"), run("truc à 5 h 30", s))
+        assertEquals(mapOf("time" to "17:00"), run("truc à 5 h du soir", s))
     }
 }

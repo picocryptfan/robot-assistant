@@ -4,6 +4,136 @@ What changed in each version of Robot, newest first. Each version's full notes, 
 [`robot/README.md`](robot/README.md) ("What's new in …" and the feature sections). Versions before 1.0 were test
 builds.
 
+## 2.0.0 (unreleased)
+
+- Conversation mode stops by itself after 10 minutes with nobody talking: it stops transcribing (the microphone goes
+  off too, unless the wake word is listening), saves the transcript, and leaves a silent notification that says how to start again (the wake phrase you use, or the Start
+  button when the wake word is off). Noise and Robot's own voice don't count as talking, and someone mid-sentence gets
+  up to 2 more minutes. A paused session (a call, or another app using the microphone) still ends after 30 minutes paused, and
+  says it was paused. However its pauses come and go, a session ends after 40 minutes with nobody talking. The notification goes when you start again.
+- Car mode: Robot and your maps app take turns. A turn instruction that starts while Robot speaks stops it, and the
+  cut sentence is said again from its start once the instruction ends; an answer or a message ready while one plays
+  waits for it, 10 seconds at most.
+- The car screen: when your phone connects to the car with its screen off, the car screen opens at your next unlock
+  (not in the grace after you leave the car). Keep the screen on (Never, While charging, Always; While charging by
+  default; if you had it off in 1.4, it reads While charging), and a Theme row: Dark by default, with dark system bars on a light phone too, or Follow the phone.
+- Car mode: back in the same car within 30 minutes, car mode picks up where you left it: the app beside the car screen,
+  the music tile, and your music if it was playing. Later, only the apps come back. Ending car mode yourself starts the
+  next drive fresh. Settings › Car mode › Pick up where you left off, on by default.
+- Car mode: the fourth button can switch between two apps you set, one tap each, beside the car screen. Settings › Car
+  mode › Car screen › Fourth button › Switch between two apps; your maps and music apps to start.
+- Calendar tab: a repeating event Robot added can go whole. Tap one of its days: "Delete this one" removes that day,
+  "Delete the series" names the series ("Every Friday, from Fri Nov 20") and, once you tap "Delete them all", removes
+  every day of it. Another app's events stay theirs to change.
+- Calendar tab: when no app on the phone opens an event, Robot shows it itself (title, day, time, how it repeats, place)
+  instead of doing nothing.
+- News on Today: a feed whose address carries a token no longer loses headlines whose link is on another site and has
+  a long address or a key in it. Only a link holding your own token, or one on the feed's own server with a token in it,
+  is left out.
+- Read it to me: when a file is longer than Robot reads, it ends with "That's as far as I can read: the file goes on."
+  (« Je ne peux pas lire plus loin : le fichier continue. ») instead of "That's the end."
+- Ask about your screenshots: when the answer fails or takes too long, Robot says so ("Your screenshots' answer took too
+  long. Ask me again in a moment.") instead of nothing, keeps what it had written, and what you stopped stays stopped.
+- Calendar: an event that lasts several days keeps its length when you edit it or move its date, instead of ending the
+  next day. Robot to Robot: a friend's "free at 2:40?" is answered from the half hour before, so a meeting that began at
+  2:30 shows busy. Files: "Add to my brief on its own" sets reminders for dates already past their window, too.
+- Timers: Today and the widget show the timers Robot keeps, and redraw when one is set, rings or is cancelled.
+- Routines and Phone lock: when you snooze an alarm, "when I turn off my alarm" routines and an "After the alarm" lock
+  start when you turn the snoozed alarm off from its notice, or at your first unlock after the snooze time. Before, they
+  never started.
+- Updates: after you tap Install, the button reads "Checking…" and then "Installing…" until Android's installer
+  shows, and can't be tapped twice. Before, it came back as Install for a few seconds, so nothing seemed to happen. If the
+  install fails, the button comes back with the reason beside it.
+- Car mode: the Directions slot shows your next turn (arrow, distance and street) while your maps app navigates,
+  read from its navigation notification once you allow notification access; when you're not navigating, it shows your
+  places. The swap button trades Directions and the media player.
+- Calendar: a repeating event can start in the past ("every second Friday starting yesterday"), and "starting the
+  thirteenth" or "November 13" stays this month instead of jumping to next year. An all-day event opens in your calendar
+  app on its own day, not the day before. When Robot can't write to your calendar, its card opens your calendar app's
+  editor and says to set the repeat there, with the repeat named.
+- Timers: Robot keeps the timers it set. Ask "what timers do I have" to hear them, or "how long is left on it" right
+  after setting one. "Cancel it" shows one card: tap Open to stop the timer in your clock app, since Android lets no app
+  cancel another app's timer.
+- Follow-ups: after "turn on the flashlight", "turn it off" turns it off with no card, in English and French; with
+  nothing before it, Robot asks what to turn off. "What can you do" gets Robot's own short answer. A dictated note keeps
+  your words as its title.
+- Robot no longer says it did something it didn't: when no action ran, a sentence like "I've removed milk" is never shown
+  or spoken, and Robot says plainly what it couldn't do instead.
+- Lists and deleting: with the phone locked, "take the alarm off" no longer ticks a list item, and part of a word no
+  longer ticks an item ("the last event" and "Event tickets"). Milk on two lists asks which list. "Delete everything in
+  Robot except …" (or besides, apart from) shows the storage card instead of deleting. "Every Friday at 9: call with
+  Mom" makes an event card.
+- Calendar: starts said in French words (« à partir d'aujourd'hui », « dès demain », « à compter de lundi ») work as in
+  English. When a repeat's first date has passed, the card and the reply name the next one, and a series with no time
+  asks for one.
+- Timers: your clock app shows a timer with the name you said ("set a pasta timer for 8 minutes"). "Set a timer" with no
+  length asks how long, instead of saying Robot couldn't set timers.
+- Timers: Robot keeps your timers itself, on by default: name them, ask how long is left, cancel one by voice, or say
+  stop when it rings. They ring on the alarm volume. Settings › Routines › Robot keeps your timers turns it off, and then
+  timers go to your clock app, as before; a switch you turned off stays off after the update. With Robot's notifications
+  off, the first timer asks: Allow sets that timer in your clock app and opens Robot's permission page, so the next ones
+  are Robot's; Use the clock app keeps them there.
+- Lists: "remove", "take … off" and "delete" (« enlève », « retire », « ôte », « supprime », « efface ») delete an item,
+  with Undo on the card; in 1.4.2 they ticked it. "Cross off", "tick off" and "mark … done" (« raye », « coche »,
+  « biffe ») tick, and "got eggs" or "bought eggs" ticks an item on your lists. With the phone locked, nothing said deletes.
+- Safety: from someone else's backup, a routine arrives without its consent to go online or its link to one of your
+  skills, and its save card shows the online services again; a skill made from a routine that is off asks first. Two
+  people in someone else's backup who share a number come in unconfirmed. A pairing whose push address is on your own
+  network makes the links file read as damaged. A web answer kept in Later counts as something Robot read, so an action
+  after it asks first. Step by step carries the marks of what it reads: a private file stays private.
+- Phone lock: during a lock, Step by step doesn't start and a question about your screenshots isn't answered: Robot
+  says "That's closed during the phone lock." A screenshot answer still being written stops when a lock starts, and a
+  lock for someone else that starts during Step by step ends it and stops Robot's voice. In hands-free, a private answer
+  waiting for your yes is read only if Robot may still read it then.
+- Messages: "mark it as read" marks only the conversation Robot read to you; if the app's notification now belongs to
+  another chat, Robot says it couldn't. A sender's name made only of blank-looking letters no longer reads as an empty
+  name.
+- Messages: in “reply to Mom I'm on my way” only a name in People counts as who, never a name a sender gave themselves.
+  When Robot isn't sure who a reply goes to, its card says so beside the name: the address, “not in People” or “in
+  People by name only on Signal”. A person you reply to without a card gets the card then, and a spoken yes counts only
+  after Robot has read the card out, who included, and while it still names the same person.
+- Step by step: its lines count as personal answers, so on a Bluetooth speaker or headset you haven't confirmed as
+  private they show but aren't said, the replies to “next”, “again” and “back” included; the phone's own speaker still
+  says them. The steps window can't be captured in a screenshot or a cast.
+- Termux: with Read-only commands without a card on, a listing of your shared storage, a wildcard, a brace list or an
+  option that follows links (`ls -L`, `du -L`, `grep -R`, `find -follow`) shows its card. Any command with a brace list
+  gets a warning and needs a tap.
+- History: a song or a web answer kept for later is listed as "Check what's playing" or "Show answers found on the web",
+  not "Read your calendar and reminders".
+- French: « éteins-la », « ferme-la » and « rallume-la » after the flashlight work, and « prends une note », « prends en
+  note » and « fais une note » save with no card, as in English. Robot no longer says the light is on when nothing turned
+  it on.
+- Wikipedia: "she" and "he" stay on the person an answer was about, across turns, until you bring up someone else, a name
+  or a message. Ages and spans are counted from the article's own dates, years BC included.
+- Wikipedia in French: a question typed in guillemets (« Qui a écrit … ? ») goes to Wikipedia as it does without them,
+  and so does a follow-up typed the same way (« Quel âge avait-elle ? »).
+- Follow-ups: "remove it" after several list adds asks which item. Asking again after a note's read-back reads it once
+  more. "A note called Plumber: comes Tuesday" takes Plumber as its title. "What can you do", typed the way you'd text
+  it, gets the same short answer.
+- Routines: saving a routine from Settings › Routines keeps the apps it opens and the skill it runs. Before, renaming it
+  or giving it a new time dropped them.
+- Settings › Memory no longer shows the Suggest switch or an empty Suggestions list, since Robot doesn't make suggestions
+  yet.
+- Downloads: each free-space check counts every download still to come (Gemma, voices, translation, the search model,
+  Wikipedia), so two downloads can't count on the same space.
+- Ask about your screenshots: when the key that seals them is gone, Robot steps aside instead of asking you to unlock,
+  and deletes nothing.
+- Read it to me: a reading goes past its first piece again; in 1.4.2 it stopped before reading anything. Unplugging or
+  disconnecting your earbuds still pauses it.
+- Files: French due and expiry labels (« Payer au plus tard le », « Valable jusqu'au ») are read as dates.
+- Looks: a long Settings title wraps while the bar is expanded and ends in "…" when collapsed. Rows of choices (App
+  pause, the classic tips, the transcription check) wrap instead of crushing the last one.
+- Reminders: "remind me at 7" with no day is today while 7 is still ahead and tomorrow once it has passed, in English and French (« rappelle-moi à 7 h »), and so is the same words in a split sentence. "Tomorrow" said after midnight and before 5:00 means the morning coming, as "tonight" did. Two reminders in one sentence make two cards, and a title never holds another time. « Rappelez-moi », « peux-tu me rappeler » and "create a reminder" work like "remind me". A repeating reminder keeps its title's words; a repeat with no time still makes a repeating reminder. « Mon cadran » is your alarm, not Monday, and "ten to seven" is 6:50.
+- Alarms and reminders: a routine's or skill's alarm at a bare 1 to 5 is that morning ("5:30"), and "half an hour" or "1/2" in a step is read as its value. A reminder for today set after 9:00 is offered the next whole hour up to 21:00, and later in the evening Robot says no alert is set; a repeating one rings from its first day to come. A card you confirm after its time says the alert had passed. A remind request that gets no alert says "No alert is set: ask again with the time it should ring." A moved calendar is named "your calendar", never as an address.
+- Timers: "cancel all my timers" cancels every one while a timer rings. "Seventy-five minutes" and "eighty" are read, and a time after « jusqu'à » or « à » (« jusqu'à 17 h ») goes to the model, not a timer.
+- Brief and moment reminders: a brief set to notification only marks its reminders read, so they aren't said again the next morning. A moment reminder showing when a lock for someone else starts comes back when it ends.
+- Calendar tab and Today: times read "2:30 PM" in English, or 24-hour when your phone is set that way (« 14 h 30 » in French). The leave-by line is for your next event today, not tomorrow's first. "Every Monday and Wednesday every 2 weeks" repeats on both days.
+- Car mode: "repeat that" repeats Robot's last answer, a yes or no to a personal answer held on a headset is heard, and with "Always" trust the car stays trusted without an unlock.
+- Files: moving a bill's or warranty's date moves its reminder with it. "What's due tomorrow" leaves out today's bills and "next week" starts the Monday after. A subscription whose latest bill is due next month stays listed.
+- Answers: "what's on Friday", "where is the nearest pharmacy" and "where is my meeting" go to your calendar and maps search, not Wikipedia or Memory, and a bare « recherche … » of your own things stays on the phone. Wikipedia answers a French question in French when its article is in another language. Memory's restore keeps who answers each kind, and Test connection says a wrong helper key is refused.
+- Phone lock and lists: ending a lock early and then skipping the next (or the other way round) leaves both off. "Remove tomato" finds Tomatoes, and "is strawberry on my list" finds Strawberries. A shared list's or folder's first change from the other person joins it even if your yes wasn't heard. Robot to Robot stays on when the phone's own digits aren't 0 to 9 (Persian, say).
+- Robot to Robot: a reminder for a day sent to a friend west of you lands on that day, not the day before, and shows the day with no time. A plan cancelled by its day is found, and a No to your plan is told even after a restart. Two Robots that both update to 1.4.3 start using the newer messages without pairing again.
+
 ## 1.4.2 (2026-11-14)
 
 - Notes: a note you dictate ("take a note that the plumber comes Thursday", "jot down call the bank", « prends en note

@@ -4,8 +4,6 @@ package app.heyrobot.core
 import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.i18n.TurnStrings
 import app.heyrobot.core.i18n.UiStrings
-import java.text.Normalizer
-import java.util.Locale
 
 // Pure. A model loaded with less than 4,096 tokens of context (0.4.3, your own file built for 2,048 to 4,095: MedGemma
 // 1.5 4B's LiteRT-LM files are built for 2,048) runs as chat only: a compact prompt (Prompt.chatSystem), no tools, its
@@ -40,9 +38,10 @@ object ChatOnly {
      */
     fun actionAsked(question: String, lists: Boolean = false): ToolName? {
         val raw = question.trim()
-        val social = strip(words(raw), SOCIAL)
+        val w = words(raw)
+        val social = strip(w, SOCIAL)
         val request = strip(social.words, REQUEST)
-        val polite = social.polite || request.polite || words(raw).lastOrNull() == "please"
+        val polite = social.polite || request.polite || w.lastOrNull() == "please"
         val a = social.words.joinToString(" ")
         val b = request.words.joinToString(" ")
         // Questions only the phone's tools (or the internet) can answer: whatever the punctuation.
@@ -68,10 +67,12 @@ object ChatOnly {
 
     private val ELISION = Regex("""\b([dljnsmtc]|qu)['’](?=\p{L})""")
 
+    private val NON_WORD = Regex("[^a-z0-9]+")
+
     /** Lower case, no accents, French elision split ("l'appli"), "what's" → "whats", words only. */
-    private fun words(s: String): List<String> = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+    private fun words(s: String): List<String> = Fold.plain(s)
         .replace(ELISION, "$1 ").replace("'", "").replace("’", "")
-        .split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+        .split(NON_WORD).filter { it.isNotEmpty() }
 
     private fun phrases(vararg p: String): List<List<String>> = p.map { it.split(' ') }.sortedByDescending { it.size }
 
@@ -125,7 +126,9 @@ object ChatOnly {
         ToolName.SET_TIMER to """^(mets|mettre|lance|lancer|demarre|demarrer|programme|regle)( moi)?( un| le| une)?( \S+){0,2} (minuteur|minuterie|chrono|chronometre)\b""",
         ToolName.SET_ALARM to """^(set|put|make|create)( up)?( (a|an|the|my|another))?( \S+){0,2} (alarms?|wake up call)\b|^wake me\b|^alarm (for|at|on|in)\b""",
         ToolName.SET_ALARM to """^(reveille|reveiller)( moi)?\b|^(mets|programme|regle)( moi)?( une| un| l| le)? (alarme|reveil)\b""",
-        ToolName.ADD_EVENT to """^remind me (to|at|in|on|tomorrow|tonight|today|this|next|every|before)\b|^rappelle moi (de|d|a|demain|ce|cet|$DAY)\b""",
+        ToolName.ADD_EVENT to """^remind me (to|at|in|on|tomorrow|tonight|today|this|next|every|before)\b|^(rappelle|rappelez) moi (de|d|a|demain|ce|cet|$DAY)\b""",
+        // polish-rem-1 (R-1.3): questions and vous forms (REQUEST takes « peux-tu », « pouvez-vous » first), and other English leads.
+        ToolName.ADD_EVENT to """^(tu )?me (rappeler|faire penser)\b|^(fais|faites) moi penser\b|^don ?t let me forget\b|^new reminder\b|^set (me )?a reminder\b""",
         ToolName.ADD_EVENT to """^(add|put|create|set up)\b.*\b((to|in|on|into|onto) (my |the )?(calendar|agenda)|(a|an|the|my) (calendar entry|event|reminder|meeting))\b|^make (a |an )?(calendar entry|event|reminder|meeting)\b""",
         ToolName.ADD_EVENT to """^schedule (a|an|my|me|it|this|that)\b|^add\b.*\b(at \d|\d ?(am|pm)\b|\d:\d\d|on ($DAY)|(tomorrow|tonight) at)\b""",
         ToolName.ADD_EVENT to """^(ajoute|ajouter|mets|cree|creer|programme|planifie)\b.*\b(calendrier|agenda|rendez vous|rdv|evenement|reunion|rappel)\b""",

@@ -13,7 +13,7 @@ import java.io.File
  * router's name PanelController keeps for it): tools/verify_apk.sh checks the built APK, this checks the source and the manifests.
  */
 class SpokenBuildTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val gradle by lazy { File(root, "app/build.gradle").readText() }
     private val modules = listOf("app", "core", "voice", "brain", "helpers", "mt")
 

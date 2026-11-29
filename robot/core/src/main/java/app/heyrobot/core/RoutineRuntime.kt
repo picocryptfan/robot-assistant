@@ -383,9 +383,10 @@ enum class RoutineCommandCode(override val id: Int, override val title: String) 
             RoutineCommand.ListAll -> LIST
             is RoutineCommand.Delete -> DELETE
             is RoutineCommand.Remind -> REMIND
-            is RoutineCommand.RemindWhen -> REMIND_WHEN
+            is RoutineCommand.RemindWhen, is RoutineCommand.RemindWhere -> REMIND_WHEN
             is RoutineCommand.RemindOn -> REMIND_ON
             RoutineCommand.RemindWhat -> REMIND_WHAT
+            is RoutineCommand.RemindDropped -> REMIND_ON
             is RoutineCommand.CantCancel -> CANT_CANCEL
             is RoutineCommand.TimerLeft -> TIMER_LEFT
             is RoutineCommand.NextAlarm -> NEXT_ALARM
@@ -447,9 +448,7 @@ enum class StepChoice(private val titleMsg: Msg, private val fieldMsg: Msg? = nu
             PHONE -> tool(ToolName.PHONE_STATUS, mapOf("about" to "all"))
             NOTES -> tool(ToolName.FIND_NOTES, mapOf("query" to a))
             TIMER -> a.toIntOrNull()?.takeIf { it in 1..1440 }?.let { tool(ToolName.SET_TIMER, mapOf("seconds" to it * 60)) }
-            ALARM -> Regex("^([01]?\\d|2[0-3])\\s*[:.h]\\s*([0-5]\\d)$").find(a)?.let { m ->
-                tool(ToolName.SET_ALARM, mapOf("hour" to m.groupValues[1].toInt(), "minute" to m.groupValues[2].toInt()))
-            }
+            ALARM -> RoutineDraftCodec.time(a)?.let { tool(ToolName.SET_ALARM, mapOf("hour" to it.hour, "minute" to it.minute)) }
             FLASH_ON -> tool(ToolName.FLASHLIGHT, mapOf("on" to true))
             FLASH_OFF -> tool(ToolName.FLASHLIGHT, mapOf("on" to false))
             NOTE -> tool(ToolName.ADD_NOTE, mapOf("text" to a))
@@ -604,13 +603,18 @@ object RoutineDraftCodec {
             output = RoutineOutput.of(RoutineCodec.str(o, "output")) ?: RoutineOutput.HEADSET_OR_SPEAKER,
             lock = RoutineLock.of(RoutineCodec.str(o, "lock")) ?: RoutineLock.FOLLOW,
             online = o.optJSONArray("online")?.let { a -> (0 until a.length()).mapNotNull { OnlineUse.of(a.opt(it) as? String) }.toSet() }.orEmpty(),
+            // fix-routine-opens (simplify-14 m17-5): the editor saves what it decodes, so its ticks and link come through.
+            opens = RoutineCodec.opens(o),
+            skill = RoutineCodec.skill(o),
         )
     } catch (_: Exception) {
         null
     }
 
+    private val TIME = Regex("^\\s*([01]?\\d|2[0-3])\\s*[:.h]\\s*([0-5]\\d)\\s*$")
+
     /** "07:30" (24-hour) as a time, or null. */
-    fun time(s: String): LocalTime? = Regex("^\\s*([01]?\\d|2[0-3])\\s*[:.h]\\s*([0-5]\\d)\\s*$").find(s)?.let { LocalTime.of(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
+    fun time(s: String): LocalTime? = TIME.find(s)?.let { LocalTime.of(it.groupValues[1].toInt(), it.groupValues[2].toInt()) }
 
     fun hm(t: LocalTime): String = String.format(Locale.US, "%02d:%02d", t.hour, t.minute)
 }

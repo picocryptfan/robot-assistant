@@ -30,7 +30,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -87,7 +87,7 @@ class SettingsRootTest {
         )
         for ((title, action) in rows) {
             rule.scrollToText(title)
-            assertEquals(title, emptyList<String>(), rule.touchTargetProblems())
+            rule.assertNoTouchProblems(title)
             rule.onRow(title).performClick()
             assertEquals(title, action, log.last())
         }

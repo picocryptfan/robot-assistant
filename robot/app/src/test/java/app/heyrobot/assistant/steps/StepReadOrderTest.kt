@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant.steps
 
+import app.heyrobot.Repo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -12,7 +13,7 @@ import java.io.File
  * every router the panel names is one the spoken tool knows.
  */
 class StepReadOrderTest {
-    private val panel = File("src/main/java/app/heyrobot/assistant/PanelController.kt").readText().replace(Regex("\\s+"), " ")
+    private val panel = Repo.collapsed("assistant/PanelController.kt")
     private val last = panel.substringAfter("lastRouter = listOf(").substringBefore("?: \"model\"")
     /** The turn itself: its `when` picks the first router with a claim, in this order. */
     private val turn = panel.substringAfter("val heldFix = PanelCorrect.held()")

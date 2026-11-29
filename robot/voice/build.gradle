@@ -18,6 +18,6 @@ kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget
 dependencies {
     implementation project(':core')
     // Pure logic tests (endpointing, partial scheduling, engine fallback, echo guard); org.json for :core's codecs.
-    testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.json:json:20180813'
+    testImplementation "junit:junit:${rootProject.ext.robotJunit}"
+    testImplementation "org.json:json:${rootProject.ext.robotOrgJson}"
 }

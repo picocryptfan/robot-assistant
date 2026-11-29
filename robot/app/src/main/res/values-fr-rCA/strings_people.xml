@@ -256,7 +256,7 @@
     <!-- Caller name (idea 13, docs/plans/caller-name-plan.md): Settings › People, notes and calendar › Calls. -->
     <string name="people_caller_group">Appels</string>
     <string name="people_caller_name">Nom de l’appelant</string>
-    <string name="people_caller_name_detail">Robot montre qui t’appelle probablement d’un numéro que tu n’as pas, à partir de tes textos, de ton agenda et des Fichiers de Robot, sur ce téléphone seulement. Si une appli filtre tes appels indésirables en ce moment, Robot prend sa place, et le désactiver ne la lui redonne pas. Tu choisis cette appli de nouveau dans Applications par défaut d’Android.</string>
+    <string name="people_caller_name_detail">Quand un numéro que tu n’as pas t’appelle, Robot montre où il l’a déjà vu (un texto, ton agenda ou les Fichiers de Robot) avec une courte citation, sur ce téléphone seulement et jamais sur l’écran de verrouillage. Il ne devine jamais de nom. Pour ça, Robot prend le rôle Identification de l’appelant et spam d’Android, alors le filtre anti-spam de ton téléphone peut cesser de fonctionner. Le désactiver ne redonne pas ce rôle. Tu choisis cette appli de nouveau dans Applications par défaut d’Android.</string>
     <string name="people_caller_name_still">Robot garde le filtrage des appels, sans rien afficher. Pour le redonner, choisis une autre appli dans Applications par défaut.</string>
     <string name="people_caller_name_refused">Android n’a pas donné le filtrage des appels à Robot. Tu peux le choisir dans Applications par défaut.</string>
     <!-- seal-notes: the Notes list's card for notes kept aside (their key gone, or damaged). -->

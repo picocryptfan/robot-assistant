@@ -161,8 +161,13 @@ fun bubbleText(text: String, actions: List<ActionView>): String {
 fun cardStatusLine(a: ActionView): String = when (a.status) {
     ActionStatus.PENDING -> a.detail ?: a.ask ?: stringResource(if (a.choices.isNotEmpty()) R.string.card_which_one else R.string.card_do_you_want)
     ActionStatus.DONE, ActionStatus.DRAFT_OPENED -> a.detail ?: a.status.text.str()
-    else -> listOfNotNull(a.status.text.str(), a.detail).joinToString(". ")
+    // fix-143-rc1 (review-143-rc1 L5): a failed card says it failed, whatever its detail, for every tool (screen and TalkBack).
+    else -> statusLine(a.status.text.str(), a.detail)
 }
+
+/** The state, then the detail as its own sentence ("Failed. That time has passed."); never a lowercase second sentence. */
+fun statusLine(state: String, detail: String?): String =
+    listOfNotNull(state, detail?.replaceFirstChar { it.titlecase() }).joinToString(". ")
 
 /** A thumbnail kept with a question ([app.heyrobot.core.ChatTurn.picture], Base64 JPEG), or null if it can't be read. */
 fun keptPicture(b64: String?): Bitmap? = try {

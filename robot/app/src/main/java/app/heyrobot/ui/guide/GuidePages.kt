@@ -173,12 +173,24 @@ internal class Example(
     @StringRes val where: Int?,
 )
 
-/** Checked against the README: each does what it says in 1.0. The first four are the summary's too. */
+// 2.0's three areas first: the calendar, a reminder and Robot to Robot, in words their routers take (GuideExamplesTest).
+private val CALENDAR = Example(R.string.guide_can_calendar_say, R.string.guide_can_calendar_fr, R.string.guide_can_calendar_does, false,
+    R.string.guide_tag_offline, null)
+private val REMINDER = Example(R.string.guide_can_reminder_say, R.string.guide_can_reminder_fr, R.string.guide_can_reminder_does, false,
+    R.string.guide_tag_offline, null)
+private val ROBOT_TO_ROBOT = Example(R.string.guide_can_link_say, R.string.guide_can_link_fr, R.string.guide_can_link_does, true,
+    R.string.guide_tag_link, R.string.guide_can_link_where)
+private val MEETING = Example(R.string.guide_can_meeting_say, R.string.guide_can_meeting_fr, R.string.guide_can_meeting_does, false,
+    R.string.guide_tag_offline, R.string.guide_can_meeting_where)
+private val INTERPRETER = Example(R.string.guide_can_interpreter_say, R.string.guide_can_interpreter_fr, R.string.guide_can_interpreter_does,
+    false, R.string.guide_tag_offline, R.string.guide_can_interpreter_where)
+
+/** The summary page's four, by name. */
+internal val SUMMARY_EXAMPLES = listOf(CALENDAR, REMINDER, ROBOT_TO_ROBOT, INTERPRETER)
+
+/** Checked against the README: each does what it says. */
 internal val EXAMPLES = listOf(
-    Example(R.string.guide_can_meeting_say, R.string.guide_can_meeting_fr, R.string.guide_can_meeting_does, false, R.string.guide_tag_offline,
-        R.string.guide_can_meeting_where),
-    Example(R.string.guide_can_interpreter_say, R.string.guide_can_interpreter_fr, R.string.guide_can_interpreter_does, false, R.string.guide_tag_offline,
-        R.string.guide_can_interpreter_where),
+    CALENDAR, REMINDER, ROBOT_TO_ROBOT, MEETING, INTERPRETER,
     Example(R.string.guide_can_memory_say, R.string.guide_can_memory_fr, R.string.guide_can_memory_does, false, R.string.guide_tag_encrypted,
         R.string.guide_can_memory_where),
     Example(R.string.guide_can_messages_say, R.string.guide_can_messages_fr, R.string.guide_can_messages_does, false, R.string.guide_tag_messages,
@@ -758,6 +770,6 @@ private fun LazyListScope.summary(g: GuideCtx) {
             for (t in TRY) Text(stringResource(t), style = MaterialTheme.typography.bodyLarge)
         }
     }
-    group(R.string.guide_summary_more) { for (e in EXAMPLES.take(4)) ExampleBlock(e) }
+    group(R.string.guide_summary_more) { for (e in SUMMARY_EXAMPLES) ExampleBlock(e) }
     findIt(R.string.guide_path_guide)
 }

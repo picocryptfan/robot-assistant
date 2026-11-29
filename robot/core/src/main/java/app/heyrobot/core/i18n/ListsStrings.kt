@@ -62,6 +62,7 @@ object ListsStrings : Strings("lists", area = "lists") {
     val answered = s("answered", "Robot answered from your lists", "Robot a répondu à partir de tes listes")
 
     // Ticks and put backs.
+    val deleted = s("deleted", "Removed {things} from {list}.", "Enlevé de la liste {list} : {things}.")
     val ticked = s("ticked", "Ticked off {things}.", "Coché : {things}.")
     val alreadyTicked = s("already_ticked", "Already ticked off: {things}.", "Déjà coché : {things}.")
     val alreadyOpen = s("already_open", "Already on {list}, not ticked: {things}.", "Déjà sur la liste {list}, pas coché : {things}.")
@@ -69,6 +70,8 @@ object ListsStrings : Strings("lists", area = "lists") {
     val notOnAny = s("not_on_any", "Not on any of your lists: {things}.", "Sur aucune de tes listes : {things}.")
     /** Two items or two lists match: "Oat milk or milk?", "Shopping or Camping?". */
     val which = s("which", "{options}?", "{options}?")
+    /** fix-followups-143-b: "remove it" after an add of several items. */
+    val removeWhich = s("remove_which", "Which one should I remove: {options}?", "Qu'est-ce que j'enlève : {options} ?")
 
     // Lists.
     val made = s("made", "Made a new list, {list}.", "Nouvelle liste créée : {list}.")

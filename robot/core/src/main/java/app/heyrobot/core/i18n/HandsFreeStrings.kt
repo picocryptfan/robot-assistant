@@ -33,6 +33,8 @@ object HandsFreeStrings : Strings("handsfree", area = "handsfree") {
     val noCall = s("no_call", "Okay, no call.", "D'accord, pas d'appel.")
     val tooMany = s("too_many", "Several people match. Pick one on the screen.",
         "Plusieurs personnes correspondent. Choisis à l'écran.")
+    val tooManyNumbers = s("too_many_numbers", "{who} has more than three numbers. Pick one on the screen, or say which kind, like mobile or work.",
+        "{who} a plus de trois numéros. Choisis-en un à l'écran, ou dis lequel, comme cellulaire ou travail.")
     val checkOnScreen = s("check_on_screen", "Check who it is on the screen.", "Vérifie qui c'est à l'écran.")
     val onScreen = s("on_screen", "It's on the screen.", "C'est à l'écran.")
     val noNumber = s("no_number", "I don't have a number for {name}.", "Je n'ai pas de numéro pour {name}.")
@@ -68,7 +70,18 @@ object HandsFreeStrings : Strings("handsfree", area = "handsfree") {
 
     // Car mode (car/CarMode.kt, car/Driving.kt, car/CarSetup.kt).
     val carOn = s("car_on", "Car mode on.", "Mode auto activé.")
+    // polish-car-9 (C-9.1): a reminder said in car mode; {words} as you set them, never translated.
+    val carReminder = s("car_reminder", "Reminder: {words}.", "Rappel : {words}.")
+    // polish-car-9-c: held for the unlock in car mode, said once for all held; car mode never asks you to unlock.
+    val carReminderWaiting = s("car_reminder_waiting", "A reminder is waiting.", "Un rappel t'attend.")
     val carOff = s("car_off", "Car mode off.", "Mode auto désactivé.")
+    // polish-car-6 (C-6.3): "hey robot" paused while driving, said once through the car (car/CarWakeLine.kt).
+    val wakePausedSaver = s("wake_paused_saver", "“Hey robot” is paused while Battery Saver is on. Press your car's voice button or tap Talk.",
+        "« Hey robot » est en pause pendant que l'économiseur de batterie est activé. Presse le bouton vocal de ton auto ou touche Parler.")
+    val wakePausedCharging = s("wake_paused_charging", "“Hey robot” is paused while the phone isn't charging. Press your car's voice button or tap Talk.",
+        "« Hey robot » est en pause tant que le téléphone ne se recharge pas. Presse le bouton vocal de ton auto ou touche Parler.")
+    val wakePausedLow = s("wake_paused_low", "“Hey robot” is paused until the phone charges. Press your car's voice button or tap Talk.",
+        "« Hey robot » est en pause jusqu'à ce que le téléphone se recharge. Presse le bouton vocal de ton auto ou touche Parler.")
     val startNotice = s("start_notice", "Car connected · Start car mode", "Auto connectée · Démarrer le mode auto")
     val aDevice = s("a_device", "a device", "un appareil")
     val isThisYourCar = s("is_this_your_car", "Robot sees “{name}”{tail}. Is this your car?", "Robot voit « {name} »{tail}. Est-ce ton auto ?")
@@ -76,19 +89,20 @@ object HandsFreeStrings : Strings("handsfree", area = "handsfree") {
     val indicator = s("indicator", "Car mode · unlocked features", "Mode auto · déverrouillé")
     val carMode = s("car_mode", "Car mode", "Mode auto")
     val wantMore = s("want_more", "Want more?", "Tu en veux plus ?")
-    val routeReady = s("route_ready", "Route ready in your maps app. Tap Start to go.",
-        "L'itinéraire est prêt dans ton appli de cartes. Touche Démarrer pour partir.")
-    val routeLocked = s("route_locked", "Route ready in your maps app. Unlock to see it, then tap Start.",
-        "L'itinéraire est prêt dans ton appli de cartes. Déverrouille pour le voir, puis touche Démarrer.")
+    val directionsTo = s("directions_to", "Directions to {place}.", "Itinéraire vers {place}.")
+    // M-3.2: true for every link a route opens (Organic Maps shows the place, Google Maps its own route, others the place).
+    val routeReady = s("route_ready", "Opened in your maps app.", "C'est ouvert dans ton appli de cartes.")
+    val routeLocked = s("route_locked", "Opened in your maps app. Unlock to see it.",
+        "C'est ouvert dans ton appli de cartes. Déverrouille pour voir.")
     val unlockToStart = s("unlock_to_start", "Unlock to start the route.", "Déverrouille pour lancer l'itinéraire.")
     val pickInMaps = s("pick_in_maps", "Pick it in your maps app.", "Choisis-le dans ton appli de cartes.")
-    val here = s("here", "Here", "Ici")
-    val noHome = s("no_home", "Save your home address in {page} first.", "Enregistre d'abord l'adresse de ton domicile dans {page}.")
-    val noWork = s("no_work", "Save your work address in {page} first.", "Enregistre d'abord l'adresse de ton travail dans {page}.")
+    val noHome = s("no_home", "Save your home in {page} first.", "Enregistre d'abord ton domicile dans {page}.")
+    val noWork = s("no_work", "Save your workplace in {page} first.", "Enregistre d'abord ton lieu de travail dans {page}.")
     val nothingElse = s("nothing_else", "Nothing else on your calendar today.", "Plus rien à ton agenda aujourd'hui.")
     val anEvent = s("an_event", "an event", "un événement")
     val nowEvent = s("now_event", "Now: {title}.", "En ce moment : {title}.")
     val nextEvent = s("next_event", "Next: {title} at {time}.", "Prochain : {title} à {time}.")
+    val nextEventAt = s("next_event_at", "Next: {title} at {time}, {place}.", "Prochain : {title} à {time}, {place}.")
     val summaryOff = s("summary_off", "Off", "Désactivé")
     val summaryOn = s("summary_on", "On · {cars}", "Activé · {cars}")
     val noCar = s("no_car", "no car added", "aucune auto ajoutée")
@@ -171,6 +185,8 @@ object HandsFreeStrings : Strings("handsfree", area = "handsfree") {
     val readUnlockRest = s("read_unlock_rest", "Unlock to hear the rest.", "Déverrouille pour entendre la suite.")
     val readUnlockFirst = s("read_unlock_first", "Unlock your phone, then ask me again.", "Déverrouille ton téléphone, puis redemande-moi.")
     val readEnd = s("read_end", "That's the end.", "C'est la fin.")
+    /** m26u-1: the end of a file :files cut (ParseReply.TEXT_CUT: past page 10, or 64 KiB of text). */
+    val readCut = s("read_cut", "That's as far as I can read: the file goes on.", "Je ne peux pas lire plus loin : le fichier continue.")
     /** The share door's "Read it to me" button, said for you: ReadRouter hears it as a shared text's reading. */
     val readThisAsk = s("read_this_ask", "Read it to me.", "Lis-le-moi.")
     val readNothing = s("read_nothing", "There's nothing to read.", "Il n'y a rien à lire.")

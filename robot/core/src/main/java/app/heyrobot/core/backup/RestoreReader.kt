@@ -272,6 +272,7 @@ object RestoreReader {
         var linkSettings: app.heyrobot.core.link.LinkSettingsFile.Ok? = null
         var connections: List<app.heyrobot.core.connect.Connection>? = null
         val connKeys = LinkedHashMap<String, Set<app.heyrobot.core.connect.SecretPart>>()
+        var connVoice: ByteArray? = null
         var skillKeys: List<app.heyrobot.core.skills.TrustedKey>? = null
         val mcpTools = LinkedHashMap<String, String>()
         /** Each file's bytes in the backup: the size and SHA-256 counted here. */
@@ -341,6 +342,8 @@ object RestoreReader {
                     if (conv == null || conv.id != BackupCategory.idOf(e.name)) SkipWhy.REFUSED else { history[conv.id] = conv.updated; null }
                 }
                 BackupCategory.TRANSCRIPTS, BackupCategory.VOICEPRINT, BackupCategory.CONN_KEYS -> null
+                // fix-ha-spoken-yes-c: kept as read; SpokenYesFile.apply puts them on the connections below (one it can't read is all off).
+                BackupCategory.CONN_VOICE -> { connVoice = bytes; null }
                 // C10: connections.json strictly, as ConnStore reads it: newer left for a newer Robot; damaged, or a connection
                 // this Robot drops, refuses it whole (a skill's step would point at a connection that didn't come back).
                 BackupCategory.CONNECTIONS -> when (val r = app.heyrobot.core.connect.ConnectionCodec.decode(bytes)) {
@@ -631,7 +634,7 @@ object RestoreReader {
                 moments = ok(BackupCategory.MOMENTS, moments),
                 links = ok(BackupCategory.LINKS, links),
                 linkSettings = ok(BackupCategory.LINKS, linkSettings),
-                connections = ok(BackupCategory.CONNECTIONS, connections),
+                connections = ok(BackupCategory.CONNECTIONS, connections)?.let { app.heyrobot.core.connect.SpokenYesFile.apply(it, ok(BackupCategory.CONN_VOICE, connVoice)) },
                 connKeys = ok(BackupCategory.CONN_KEYS, connKeys).orEmpty(),
                 skillKeys = ok(BackupCategory.SKILL_TRUST, skillKeys),
                 mcpTools = ok(BackupCategory.SKILL_TRUST, mcpTools).orEmpty(),

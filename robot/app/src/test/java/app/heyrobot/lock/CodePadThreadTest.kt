@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.lock
 
+import app.heyrobot.Repo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -15,7 +16,7 @@ class CodePadThreadTest {
     private val calls = Regex("""\b(pad\.(open|tries|check|set|remove|reconcile)|LockStore\.readState|vault\.(isSet|check|set|remove))\(""")
 
     @Test fun thePadsReadsAreOffTheMainThread() {
-        val src = File("src/main/java/app/heyrobot/lock/LockCodeActivity.kt").readLines()
+        val src = File(Repo.root, "app/src/main/java/app/heyrobot/lock/LockCodeActivity.kt").readLines()
         val window = src.takeWhile { !it.startsWith("internal class CodePad") }
         assertTrue(window.size in 100 until src.size)
         val onMain = window.withIndex().filter { (i, line) ->

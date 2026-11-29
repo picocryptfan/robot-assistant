@@ -324,6 +324,56 @@ object ConversationNotices {
         } catch (t: Throwable) { RLog.w("conv_lock_notice", t) }
     }
 
+    /**
+     * conversation-idle-stop: nothing heard for ten minutes ended the session. A silent notice, no words of the
+     * conversation, naming the one phrase that starts it again (unlock first where it can't start on the lock screen).
+     * Silent: conversation mode's own channel has no sound and no vibration.
+     */
+    fun idleStopped(ctx: Context, paused: Boolean, minutes: Int) {
+        try {
+            channels(ctx)
+            val text = idleText(ctx, paused, minutes, inNotice = true)
+            val title = ctx.getString(R.string.conv_transcription_stopped)
+            ctx.getSystemService(NotificationManager::class.java).notify(RESUME_ID + 3, Notification.Builder(ctx, CHANNEL)
+                .setSmallIcon(R.drawable.ic_robot)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setPublicVersion(Notification.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_robot).setContentTitle(title).build())
+                .setContentIntent(openPi(ctx))
+                .setAutoCancel(true)
+                .build())
+        } catch (t: Throwable) { RLog.w("conv_idle_notice", t) }
+    }
+
+    /** fix-conversation-idle-stop, L1: a new session started, so the idle stop's notice goes. */
+    fun clearIdle(ctx: Context) {
+        try { ctx.getSystemService(NotificationManager::class.java).cancel(RESUME_ID + 3) } catch (t: Throwable) { RLog.w("conv_idle_clear", t) }
+    }
+
+    /**
+     * The idle stop's words: which limit ended it ([paused] a paused session's), its [minutes], and a way to start again
+     * that works with your settings (fix-conversation-idle-stop, M1, M2); [inNotice] the notice's own words for a tap.
+     */
+    fun idleText(ctx: Context, paused: Boolean, minutes: Int, inNotice: Boolean): String {
+        val locked = try { ctx.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked } catch (_: Throwable) { true }
+        // fix-conversation-idle-stop-c, L9: the notice stays, so a secure lock set means it will be locked later.
+        val secure = try { ctx.getSystemService(android.app.KeyguardManager::class.java).isDeviceSecure } catch (_: Throwable) { true }
+        val again = app.heyrobot.core.IdleStop.again(VoiceHub.settings, VoiceHub.wakeListens(), locked, secure)
+        val why = ctx.getString(when (app.heyrobot.core.IdleStop.stopped(paused, VoiceHub.wakeListens())) {
+            app.heyrobot.core.IdleStop.Stopped.PAUSED -> R.string.conv_paused_notice
+            app.heyrobot.core.IdleStop.Stopped.TRANSCRIBING -> R.string.conv_idle_notice_wake
+            app.heyrobot.core.IdleStop.Stopped.MICROPHONE -> R.string.conv_idle_notice
+        }, minutes)
+        val how = when {
+            again.phrase == null && again.unlock -> ctx.getString(if (inNotice) R.string.conv_again_unlock_tap_notice else R.string.conv_again_unlock_tap)
+            again.phrase == null -> ctx.getString(if (inNotice) R.string.conv_again_tap_notice else R.string.conv_again_tap)
+            else -> ctx.getString(if (again.unlock) R.string.conv_again_unlock else R.string.conv_again_say, ctx.getString(R.string.conv_idle_phrase, again.phrase))
+        }
+        return ctx.getString(R.string.conv_idle_two, why, how)
+    }
+
     /** A conversation screen's line while the phone is locked: Phone lock's own during a phone lock, else [otherwise]. */
     fun lockedLine(ctx: Context, otherwise: Int): Int = if (app.heyrobot.lock.PhoneLockNow.on(ctx)) R.string.conv_phone_lock_closed else otherwise
 

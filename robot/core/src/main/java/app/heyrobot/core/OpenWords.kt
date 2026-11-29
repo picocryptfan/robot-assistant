@@ -22,7 +22,7 @@ object OpenWords {
 
     /** Whether [text] (live words, with the recognizer's punctuation and capitals) stops on an open word. */
     fun endsOpen(text: String): Boolean {
-        val words = text.lowercase(Locale.ROOT).trim().split(Regex("\\s+")).map { it.replace(EDGES, "") }.filter { it.isNotEmpty() }
+        val words = text.lowercase(Locale.ROOT).trim().split(Spaces.RUN).map { it.replace(EDGES, "") }.filter { it.isNotEmpty() }
         val last = words.lastOrNull() ?: return false
         return last in WORDS || (last == "que" && words.getOrNull(words.size - 2) == "parce")
     }

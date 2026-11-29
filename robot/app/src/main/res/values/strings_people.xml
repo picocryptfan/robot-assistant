@@ -246,7 +246,7 @@
     <!-- Caller name (idea 13, docs/plans/caller-name-plan.md): Settings › People, notes and calendar › Calls. -->
     <string name="people_caller_group">Calls</string>
     <string name="people_caller_name">Caller name</string>
-    <string name="people_caller_name_detail">Robot shows who\'s probably calling from a number you don\'t have, using your texts, calendar and Robot Files, on this phone only. If an app screens your calls for spam now, Robot takes its place, and turning this off doesn\'t give it back. You pick that app again in Android\'s Default apps.</string>
+    <string name="people_caller_name_detail">When a number you don\'t have calls, Robot shows where it has seen it (a text, your calendar or Robot Files) with a short quote, on this phone only and never on the lock screen. It never guesses a name. For this, Robot takes Android\'s Caller ID &amp; spam role, so your phone\'s own spam filter may stop. Turning this off doesn\'t give the role back. You pick that app again in Android\'s Default apps.</string>
     <string name="people_caller_name_still">Robot still holds call screening, showing nothing. To give it back, pick another app in Default apps.</string>
     <string name="people_caller_name_refused">Android didn\'t give Robot call screening. You can choose it in Default apps.</string>
     <!-- seal-notes: the Notes list's card for notes kept aside (their key gone, or damaged). -->

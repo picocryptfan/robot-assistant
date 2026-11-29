@@ -57,4 +57,15 @@ class CalendarsColumnTest {
         assertTrue(sel, "${android.provider.CalendarContract.Instances.STATUS} != ${Events.STATUS_CANCELED}" in sel)
         assertTrue(sel, "${android.provider.CalendarContract.Instances.VISIBLE} = 1" in sel)
     }
+
+    // polish-rem-5 R-5.1 (audit #17): an invitation you declined in your calendar app is never read to you, shown, counted
+    // in the brief or announced by heads-up; LinkCalendar.BUSY_SELECTION already treats it as free. Every reader goes through
+    // this selection. Fails on the base: DAY_SELECTION has no SELF_ATTENDEE_STATUS clause, so declined instances come back.
+    @Test fun aDeclinedInvitationIsNeverRead() {
+        val sel = Calendars.DAY_SELECTION
+        val self = android.provider.CalendarContract.Instances.SELF_ATTENDEE_STATUS
+        assertTrue(sel, "$self != ${android.provider.CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED}" in sel)
+        // An event with no attendee row (your own) has no status: it is still read.
+        assertTrue(sel, "$self IS NULL" in sel)
+    }
 }

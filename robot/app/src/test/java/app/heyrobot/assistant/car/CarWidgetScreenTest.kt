@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant.car
 
+import app.heyrobot.Repo
 import app.heyrobot.assistant.car.CarWidgetScreen.Kind
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -55,7 +56,7 @@ class CarWidgetScreenTest {
         assertFalse(send(Kind(true, false, pinned)) { throw Exception("canceled") })
     }
 
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private fun src(p: String) = File(root, "app/src/main/java/app/heyrobot/assistant/car/$p").readText()
 
     @Test fun itIsSentAdjacentWithNoFillInAndTheLauncherEntryIsTheFallback() {

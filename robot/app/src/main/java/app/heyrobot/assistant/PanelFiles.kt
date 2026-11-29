@@ -489,7 +489,8 @@ internal object PanelFiles {
         val idx = index() ?: return Reply(FilesStrings.locked())
         seen(idx)
         val kind = c.kinds.first()
-        var found = app.heyrobot.core.files.FileDates.upcoming(idx, today, c.kinds, app.heyrobot.core.files.FileMoneyText.until(c.span, today))
+        var found = app.heyrobot.core.files.FileDates.upcoming(idx, today, c.kinds, app.heyrobot.core.files.FileMoneyText.until(c.span, today),
+            from = app.heyrobot.core.files.FileMoneyText.from(c.span, today))
         if (c.terms.isNotBlank()) {
             val words = c.terms.split(' ').filter { it.isNotBlank() }.map(FilesRouter::fold)
             found = found.filter { d -> FilesRouter.fold(FileViews.searchText(d.entry)).let { t -> words.all { t.contains(it) } } }
@@ -694,11 +695,11 @@ internal object PanelFiles {
     @Volatile private var continued = TravelMode.Continued.NONE
 
     fun forget(ctx: Context, drop: (IntakeStep.Duplicate) -> Unit = { FilesIntake.phone(ctx).drop(it) }) {
-        // F9: the numbers find_files gave name nothing in the next conversation, and no answer waits to be kept as a placeholder.
+        // F9: the numbers find_files gave name nothing in the next conversation.
+        // fix-sec-14-a: the private marks (PanelFileAnswer, PanelPrivateEvents) stay: a reply streaming when the panel hides
+        // still ends after this and is kept as its placeholder. Only newConversation clears them.
         continued = TravelMode.Continued.NONE
         PanelFileTools.forget()
-        PanelFileAnswer.forget()
-        PanelPrivateEvents.forget()
         original = null
         originalTooBig = false
         originalName = null

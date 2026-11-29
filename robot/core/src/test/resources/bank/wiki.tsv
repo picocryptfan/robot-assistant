@@ -1,0 +1,10 @@
+# Wikipedia follow-ups, first edition (tester-143-rc1, folded by test-bank-b2). Format: docs/plans/test-depth.md §3-4.
+# clock 2026-11-14T10:00-04:00[America/Halifax]. They need the article on the phone: model only on the JVM (FU-7 is the proof).
+# given (default) -
+id | lang | given | said | call | expect | tags
+cv-wiki143a.1 | en | - | Who wrote Anne of Green Gables? | - | say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" | phone
+cv-wiki143a.2 | en | + | How old was she when it came out? | - | say:wiki-age subject="Lucy Maud Montgomery" age=33 | phone
+cv-wiki143a.3 | en | + | Where was she born? | - | say:wiki-fact subject="Lucy Maud Montgomery" answer="Prince Edward Island" | phone
+cv-wiki143b.1 | fr | - | Qui a écrit Anne… la maison aux pignons verts ? | - | say:wiki-fact subject="Anne… la maison aux pignons verts" answer="Lucy Maud Montgomery" | phone
+cv-wiki143b.2 | fr | + | Quel âge avait-elle à sa parution ? | - | say:wiki-age subject="Lucy Maud Montgomery" age=33 | phone
+cv-wiki143b.3 | fr | + | Où est-elle née ? | - | say:wiki-fact subject="Lucy Maud Montgomery" answer="Île-du-Prince-Édouard" | phone

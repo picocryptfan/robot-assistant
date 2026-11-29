@@ -21,7 +21,7 @@ enum class ListReadCode(override val id: Int, override val title: String) : LogC
 
 /** A tick or a put back by voice (LIST_TICK's a): b = items. */
 enum class ListTickCode(override val id: Int, override val title: String) : LogCode {
-    TICKED(1, "ticked"), PUT_BACK(2, "put back"), ALREADY(3, "already so"), NOT_FOUND(4, "not on the list"), WHICH(5, "asked which"), // l10n: not text (voice log codes)
+    TICKED(1, "ticked"), PUT_BACK(2, "put back"), ALREADY(3, "already so"), NOT_FOUND(4, "not on the list"), WHICH(5, "asked which"), DELETED(6, "deleted"), // l10n: not text (voice log codes)
     ;
 }
 

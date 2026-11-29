@@ -17,6 +17,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -37,6 +38,7 @@ import org.robolectric.annotation.Config
 class PanelFeedbackTest {
     private val ctx = RuntimeEnvironment.getApplication()
     private var locked = false
+    private var driving = false
     private var lastTurn: app.heyrobot.core.feedback.ReportTurn? = null
     private var opens = true
     private var attached = true
@@ -57,6 +59,7 @@ class PanelFeedbackTest {
         override val host get() = if (attached) this@PanelFeedbackTest.host else null
         override fun locked() = locked
         override fun lastTurn(replyId: String) = lastTurn
+        override fun driving() = this@PanelFeedbackTest.driving
         override fun unlockFirst(p: Phrase) = Phrase.plain("[lock] " + p.render(Langs.EN))
         override fun localReply(replyId: String, text: Phrase, spoken: Phrase) { calls += "reply ${text.render(Langs.EN)} | ${spoken.render(Langs.EN)}" }
         override fun notify(p: Phrase) { calls += "notify ${p.render(Langs.EN)}" }
@@ -398,4 +401,324 @@ class PanelFeedbackTest {
         FeedbackFiles.takeTurn(ctx)
         Unit
     }
+
+    private val markCmd = FeedbackCommand(FeedbackKind.BUG, null, mark = true)
+    private val LOG_MS = app.heyrobot.core.feedback.ReportCard.LOG_MS
+
+    /** feedback-voice-log: "that didn't work" keeps the turn and marks the moment, says how to send, opens nothing and keeps no words. */
+    @Test fun thatDidntWorkKeepsTheMomentForTheNextReport() = runBlocking {
+        app.heyrobot.core.VoiceLog.resetForTests()
+        val now = System.currentTimeMillis()
+        app.heyrobot.core.VoiceLog.addAt(now - 60_000, app.heyrobot.core.VoiceEvent.WAKE, 1)
+        lastTurn = ReportTurn("set a timer", "Timer set.", at = now, id = "a1", conv = "c1")
+        feedback.run("r1", markCmd)
+        assertTrue(calls.toString(), calls.single().startsWith("reply I kept the last 10 minutes for a report."))
+        assertTrue(launched.isEmpty())
+        assertNull(FeedbackFiles.takePrefill(ctx))
+        val m = FeedbackFiles.mark(ctx)!!
+        assertTrue(m.at in now..System.currentTimeMillis())
+        // fix-feedback-voice-log M4: the 10 minutes before it are copied, without the mark's own event.
+        assertEquals(listOf(app.heyrobot.core.VoiceEvent.WAKE), m.events.map { it.event })
+        assertEquals(m.at + LOG_MS, m.until)
+        // M3 (this test asserted the opposite before: another turn kept dropped the mark): a turn kept between, the retry's
+        // report, leaves the mark as it was.
+        FeedbackFiles.keepTurn(ctx, lastTurn!!.copy(id = "a2"))
+        assertEquals("a2", FeedbackFiles.takeTurnRef(ctx)!!.id)
+        assertEquals(m, FeedbackFiles.mark(ctx, m.at + 1))
+        // Low 5: 10 minutes from the mark, never renewed by what comes after; deleted once stale.
+        assertEquals(m, FeedbackFiles.mark(ctx, m.until))
+        assertNull(FeedbackFiles.mark(ctx, m.until + 1))
+        assertNull(FeedbackFiles.mark(ctx, m.at + 1))
+    }
+
+    @Test fun lockedThatDidntWorkStillKeepsItAndSaysPhoneLocksSentence() = runBlocking {
+        app.heyrobot.core.VoiceLog.resetForTests()
+        locked = true
+        lastTurn = ReportTurn("set a timer", "Timer set.", at = System.currentTimeMillis(), id = "a1", conv = "c1")
+        feedback.run("r1", markCmd)
+        assertTrue(calls.toString(), calls.single().startsWith("reply [lock] I kept the last 10 minutes"))
+        assertTrue(launched.isEmpty())
+        assertNotNull(FeedbackFiles.mark(ctx))
+        // No turn yet: a turn kept before stays as it was.
+        FeedbackFiles.keepTurn(ctx, lastTurn)
+        lastTurn = null
+        calls.clear()
+        feedback.run("r2", markCmd)
+        assertEquals("a1", FeedbackFiles.takeTurnRef(ctx)?.id)
+    }
+
+    /** fix-feedback-voice-log M2: no turn and nothing in the voice log: nothing is kept, and Robot says so. */
+    @Test fun thatDidntWorkWithNothingToKeepSaysSo() = runBlocking {
+        app.heyrobot.core.VoiceLog.resetForTests()
+        lastTurn = null
+        feedback.run("r1", markCmd)
+        assertTrue(calls.toString(), calls.single().startsWith("reply There's nothing from the last 10 minutes to keep."))
+        assertNull(FeedbackFiles.mark(ctx))
+        assertNull(FeedbackFiles.takeTurnRef(ctx))
+        // No turn but events (a wake word that opened nothing, say): those are kept, and the reply says so.
+        calls.clear()
+        app.heyrobot.core.VoiceLog.addAt(System.currentTimeMillis() - 1_000, app.heyrobot.core.VoiceEvent.WAKE, 1)
+        feedback.run("r2", markCmd)
+        assertTrue(calls.toString(), calls.single().startsWith("reply I kept the last 10 minutes"))
+        assertNotNull(FeedbackFiles.mark(ctx))
+    }
+
+    /** M1: said to the model's answer, the mark is kept without a word. Low 8: in Car mode it lasts until 10 minutes after the drive. */
+    @Test fun aQuietMarkSaysNothingAndADrivingMarkOutlastsTheDrive() {
+        app.heyrobot.core.VoiceLog.resetForTests()
+        val now = System.currentTimeMillis()
+        app.heyrobot.core.VoiceLog.addAt(now - 1_000, app.heyrobot.core.VoiceEvent.WAKE, 1)
+        lastTurn = ReportTurn("how do I reset my router", "Hold the button 10 seconds.", at = now, id = "a1", conv = "c1")
+        driving = true
+        feedback.markQuietly("r1").join()
+        assertTrue(calls.toString(), calls.isEmpty())
+        val m = FeedbackFiles.mark(ctx)!!
+        assertTrue(m.car)
+        assertEquals("a1", FeedbackFiles.takeTurnRef(ctx)?.id)
+        val end = m.at + 3 * LOG_MS
+        assertNotNull(FeedbackFiles.mark(ctx, end))
+        FeedbackFiles.carEnded(ctx, end)
+        assertEquals(end + LOG_MS, FeedbackFiles.mark(ctx, end)!!.until)
+        assertNull(FeedbackFiles.mark(ctx, end + LOG_MS + 1))
+    }
+
+    /** fix-feedback-voice-log-b N1: a quiet mark never replaces a spoken one while it lasts, nor the turn it kept. */
+    @Test fun aQuietMarkNeverReplacesASpokenOne() = runBlocking {
+        app.heyrobot.core.VoiceLog.resetForTests()
+        val now = System.currentTimeMillis()
+        app.heyrobot.core.VoiceLog.addAt(now - 60_000, app.heyrobot.core.VoiceEvent.WAKE, 1)
+        lastTurn = ReportTurn("set an alarm for 7", "Alarm set for 7:00.", at = now, id = "a1", conv = "c1")
+        feedback.run("r1", markCmd)
+        val first = FeedbackFiles.mark(ctx)!!
+        // Then a question to the model, and the phrase said to its answer.
+        app.heyrobot.core.VoiceLog.addAt(System.currentTimeMillis(), app.heyrobot.core.VoiceEvent.WAKE, 2)
+        lastTurn = ReportTurn("why didn't it ring", "Alarms ring at full volume.", at = now + 1, id = "a2", conv = "c2")
+        feedback.markQuietly("r2").join()
+        assertEquals(first, FeedbackFiles.mark(ctx))
+        assertEquals("a1", FeedbackFiles.takeTurnRef(ctx)?.id)
+    }
+
+    /** N3: in Car mode Robot says the moment is kept and there's nothing to do now: never a deadline, never "unlock". */
+    @Test fun aDrivingMarkSaysThereIsNothingToDoNow() = runBlocking {
+        app.heyrobot.core.VoiceLog.resetForTests()
+        app.heyrobot.core.VoiceLog.addAt(System.currentTimeMillis() - 1_000, app.heyrobot.core.VoiceEvent.WAKE, 1)
+        driving = true
+        locked = true
+        feedback.run("r1", markCmd)
+        val said = calls.single()
+        assertTrue(said, said.startsWith("reply [lock] I kept the last 10 minutes for a report. Nothing to do now"))
+        assertFalse(said, "next 10 minutes" in said)
+        // fix-feedback-voice-log-c N9: the limit, from Car mode's end.
+        assertTrue(said, "“report a bug” within 10 minutes of leaving Car mode" in said)
+        // fix-feedback-voice-log-d 5: a drive over 8 hours outlasts the mark, and the sentence says so.
+        assertTrue(said, "8 hours" in said)
+        val fr = app.heyrobot.core.i18n.PanelStrings.feedbackMarkedDriving().render(Langs.of(app.heyrobot.core.i18n.Lang.FR))
+        assertTrue(fr, "instant\u00a0:" in fr)
+        assertNotNull(FeedbackFiles.mark(ctx))
+    }
+
+    /** fix-feedback-voice-log-c N7: "report a bug" after a mark and another turn reports the marked turn, not the newer one. */
+    @Test fun aBugAfterAMarkReportsTheMarkedTurn() = runBlocking {
+        app.heyrobot.core.VoiceLog.resetForTests()
+        lastTurn = ReportTurn("set an alarm for 7", "Alarm set for 7:00.", at = System.currentTimeMillis(), id = "a1", conv = "c1")
+        feedback.run("r1", markCmd)
+        // Then a question to the model, and "report a bug" said after its answer.
+        lastTurn = ReportTurn("why didn't it ring", "Alarms ring at full volume.", at = System.currentTimeMillis(), id = "a2", conv = "c1")
+        feedback.run("r2", FeedbackCommand(FeedbackKind.BUG, null))
+        assertEquals(1, launched.size)
+        assertEquals("a1", FeedbackFiles.takeTurnRef(ctx)?.id)
+        // Once the card has taken it, the newest turn goes, as before.
+        feedback.run("r3", FeedbackCommand(FeedbackKind.BUG, null))
+        assertEquals("a2", FeedbackFiles.takeTurnRef(ctx)?.id)
+    }
+
+    /** fix-feedback-voice-log-c N8: the mark's turn lasts as long as the mark: 10 minutes, or until 10 minutes after Car mode ends. */
+    @Test fun theMarksTurnLastsAsLongAsTheMark() = runBlocking {
+        val f = java.io.File(app.heyrobot.sys.Paths.dir(ctx), ReportTurn.FILE)
+        fun ref() = app.heyrobot.core.feedback.ReportTurnRef.fromJson(f.takeIf { it.exists() }?.readText())
+        app.heyrobot.core.VoiceLog.resetForTests()
+        lastTurn = ReportTurn("set an alarm for 7", "Alarm set for 7:00.", at = System.currentTimeMillis(), id = "a1", conv = "c1")
+        feedback.run("r1", markCmd)
+        val m = FeedbackFiles.mark(ctx)!!
+        assertEquals(m.until, ref()!!.until)
+        FeedbackFiles.dropStaleTurn(ctx, now = m.until)
+        assertNotNull(ref())
+        FeedbackFiles.dropStaleTurn(ctx, now = m.until + 1)
+        assertNull(ref())
+        // In Car mode: kept through the drive, then until 10 minutes after it ends, and dropped with the mark.
+        driving = true
+        feedback.run("r2", markCmd)
+        val d = FeedbackFiles.mark(ctx)!!
+        val end = d.at + 3 * LOG_MS
+        FeedbackFiles.dropStaleTurn(ctx, now = end)
+        assertEquals("a1", ref()?.id)
+        FeedbackFiles.carEnded(ctx, end)
+        assertEquals(end + LOG_MS, ref()!!.until)
+        FeedbackFiles.dropStaleTurn(ctx, now = end + LOG_MS)
+        assertNotNull(ref())
+        FeedbackFiles.dropStaleTurn(ctx, now = end + LOG_MS + 1)
+        assertNull(ref())
+        assertNull(FeedbackFiles.mark(ctx, end + LOG_MS + 1))
+    }
+
+    /** fix-feedback-voice-log-d 1: a mark keeps where its turn is, never its words: History gives them, and with none the card says it's gone. */
+    @Test fun aMarkedTurnIsReadFromHistoryOnly() = runBlocking {
+        app.heyrobot.core.VoiceLog.resetForTests()
+        lastTurn = inHistory("set an alarm for 7", "Alarm set for 7:00.")
+        feedback.run("r1", markCmd)
+        val newer = ReportTurn("why didn't it ring", "Alarms ring at full volume.", at = System.currentTimeMillis(), id = "a2", conv = "c1")
+        lastTurn = newer
+        feedback.run("r2", FeedbackCommand(FeedbackKind.BUG, null))
+        assertEquals("Alarm set for 7:00.", FeedbackFiles.cardTurn(ctx, FeedbackFiles.takeTurnRef(ctx)!!, launched.last())?.answer)
+        // Not in History (Save conversations off, or deleted since): the card gets no words from anywhere.
+        lastTurn = ReportTurn("set an alarm for 8", "Alarm set for 8:00.", at = System.currentTimeMillis(), id = "a1", conv = "c-never-saved")
+        feedback.run("r3", markCmd)
+        lastTurn = newer
+        feedback.run("r4", FeedbackCommand(FeedbackKind.BUG, null))
+        val r = FeedbackFiles.takeTurnRef(ctx)!!
+        assertEquals("c-never-saved", r.conv)
+        assertNull(FeedbackFiles.cardTurn(ctx, r, launched.last()))
+    }
+
+    /** fix-feedback-voice-log-d 2: a second Car mode mark with no turn: the first one's turn still ends 10 minutes after the drive. */
+    @Test fun carEndedEndsAnEarlierMarksTurnToo() = runBlocking {
+        val f = java.io.File(app.heyrobot.sys.Paths.dir(ctx), ReportTurn.FILE)
+        app.heyrobot.core.VoiceLog.resetForTests()
+        driving = true
+        lastTurn = ReportTurn("set an alarm for 7", "Alarm set for 7:00.", at = System.currentTimeMillis(), id = "a1", conv = "c1")
+        feedback.run("r1", markCmd)
+        val first = FeedbackFiles.mark(ctx)!!
+        // A new conversation: no turn, only events.
+        lastTurn = null
+        app.heyrobot.core.VoiceLog.addAt(first.at + 5, app.heyrobot.core.VoiceEvent.WAKE, 1)
+        FeedbackFiles.keepMark(ctx, app.heyrobot.core.feedback.ReportMark.of(first.at + 5, FeedbackFiles.voiceLogNow(ctx), car = true))
+        val second = FeedbackFiles.mark(ctx, first.at + 5)!!
+        assertTrue(second.until > first.until)
+        val end = second.at + 3 * LOG_MS
+        FeedbackFiles.carEnded(ctx, end)
+        assertEquals(end + LOG_MS, app.heyrobot.core.feedback.ReportTurnRef.fromJson(f.readText())!!.until)
+        assertEquals(end + LOG_MS, FeedbackFiles.mark(ctx, end)!!.until)
+    }
+
+    /** fix-feedback-voice-log-d 3: :voice started again mid-drive (it died, or the phone restarted): Car mode is off, so the mark ends 10 minutes on. */
+    @Test fun aRestartedVoiceEndsACarModeMark() = runBlocking {
+        val f = java.io.File(app.heyrobot.sys.Paths.dir(ctx), ReportTurn.FILE)
+        app.heyrobot.core.VoiceLog.resetForTests()
+        driving = true
+        lastTurn = ReportTurn("set an alarm for 7", "Alarm set for 7:00.", at = System.currentTimeMillis(), id = "a1", conv = "c1")
+        feedback.run("r1", markCmd)
+        val m = FeedbackFiles.mark(ctx)!!
+        val start = m.at + 3 * LOG_MS
+        FeedbackFiles.voiceStarted(ctx, start)
+        assertEquals(start + LOG_MS, FeedbackFiles.mark(ctx, start)!!.until)
+        assertFalse(FeedbackFiles.mark(ctx, start)!!.car)
+        assertEquals(start + LOG_MS, app.heyrobot.core.feedback.ReportTurnRef.fromJson(f.readText())!!.until)
+    }
+
+    /** fix-feedback-voice-log-e 2: a card Android recreates has no marked turn once its mark ended, though its ref says 8 hours. */
+    @Test fun aRecreatedCardDropsAMarksTurnOnceTheMarkEnded() = runBlocking {
+        val f = java.io.File(app.heyrobot.sys.Paths.dir(ctx), ReportTurn.FILE)
+        app.heyrobot.core.VoiceLog.resetForTests()
+        driving = true
+        lastTurn = ReportTurn("set an alarm for 7", "Alarm set for 7:00.", at = System.currentTimeMillis(), id = "a1", conv = "c1")
+        feedback.run("r1", markCmd)
+        val m = FeedbackFiles.mark(ctx)!!
+        val saved = f.readText()
+        assertEquals(m.at, app.heyrobot.core.feedback.ReportTurnRef.fromJson(saved)!!.mark)
+        assertNotNull(FeedbackFiles.restoredTurn(ctx, saved, null, m.at + LOG_MS))
+        // Car mode ends; 11 minutes on, Android recreates the card with the ref it saved while driving.
+        val end = m.at + 2 * LOG_MS
+        FeedbackFiles.carEnded(ctx, end)
+        assertNull(FeedbackFiles.restoredTurn(ctx, saved, null, end + LOG_MS + 60_000))
+    }
+
+    /** fix-feedback-voice-log-f 1: a second Car mode mark with no turn, then park: the first mark's turn isn't the second's. */
+    @Test fun anEarlierMarksTurnIsNotTheMarkedTurnOnceParked() = runBlocking {
+        app.heyrobot.core.VoiceLog.resetForTests()
+        driving = true
+        val t1 = System.currentTimeMillis()
+        lastTurn = ReportTurn("set an alarm for 7", "Alarm set for 7:00.", at = t1, id = "a1", conv = "c1")
+        feedback.run("r1", markCmd)
+        val first = FeedbackFiles.mark(ctx)!!
+        lastTurn = null
+        app.heyrobot.core.VoiceLog.addAt(first.at + 5, app.heyrobot.core.VoiceEvent.WAKE, 1)
+        FeedbackFiles.keepMark(ctx, app.heyrobot.core.feedback.ReportMark.of(first.at + 5, FeedbackFiles.voiceLogNow(ctx), car = true))
+        val end = first.at + 5 + LOG_MS / 2
+        FeedbackFiles.carEnded(ctx, end)
+        // Same end, other mark: "report a bug" keeps the newest turn instead, and the card's file gives no turn 11 minutes on.
+        assertNull(FeedbackFiles.markedTurn(ctx, end + 1))
+        assertNull(FeedbackFiles.takeTurnRef(ctx, t1 + LOG_MS + 60_000))
+    }
+
+    /** fix-feedback-voice-log-e 5: a failed turn write deletes the turn kept before, so no older turn stands in for it. */
+    @Test fun aFailedTurnWriteDeletesTheOldTurn() {
+        val f = java.io.File(app.heyrobot.sys.Paths.dir(ctx), ReportTurn.FILE)
+        val now = System.currentTimeMillis()
+        FeedbackFiles.keepTurn(ctx, ReportTurn(null, null, at = now, id = "a1", conv = "c1"))
+        assertTrue(f.exists())
+        val block = java.io.File(f.parentFile, ".${f.name}.tmp")
+        java.io.File(block, "x").apply { parentFile!!.mkdirs(); writeText("x") }
+        try {
+            FeedbackFiles.keepTurn(ctx, ReportTurn(null, null, at = now + 1, id = "a2", conv = "c1"))
+            assertFalse(f.exists())
+        } finally { block.deleteRecursively() }
+    }
+
+    // ------------------------------------------------------------------ c14c-C1: after Robot's own text-only reply
+
+    private val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+
+    /** The main looper run, and the background threads given time, until [done] or [timeoutMs]: false if it never came. */
+    private fun idle(timeoutMs: Long = 20_000, done: () -> Boolean): Boolean {
+        val end = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            looper.idle()
+            if (done()) return true
+            if (System.currentTimeMillis() >= end) return false
+            Thread.sleep(20)
+        }
+    }
+
+    /** [q] typed in the panel (PanelController.send), to the end of its turn: the reply's text. */
+    private fun ask(q: String): String {
+        val before = PanelController.state.value.turns.size
+        idle { PanelController.send(q) }
+        idle { PanelController.state.value.let { s -> !s.busy && s.turns.size == before + 2 && !s.turns.last().streaming } }
+        return PanelController.state.value.turns.last().text
+    }
+
+    /** [question] answered by Robot itself, then [phrase]: the mark reply in [langs], the moment kept, never a model turn. */
+    private fun robotsOwn(question: String, phrase: String, langs: Langs) {
+        VoiceHub.init(ctx)
+        PanelController.newConversation(locked = false)
+        idle { !PanelController.state.value.busy }
+        app.heyrobot.core.VoiceLog.resetForTests()
+        app.heyrobot.core.VoiceLog.addAt(System.currentTimeMillis() - 60_000, app.heyrobot.core.VoiceEvent.WAKE, 1)
+        try {
+            val answer = ask(question)
+            assertTrue("Robot answered \"$question\" itself: $answer", answer.isNotBlank())
+            val reply = ask(phrase)
+            val marked = app.heyrobot.core.i18n.PanelStrings.feedbackMarked().render(langs)
+            assertTrue("the mark reply, not a turn for the model: $reply", reply.startsWith(marked.take(24)))
+            assertNotNull("the moment is kept", FeedbackFiles.mark(VoiceHub.app))
+        } finally {
+            PanelController.newConversation(locked = false)
+            FeedbackFiles.mark(VoiceHub.app, Long.MAX_VALUE) // a stale mark is deleted: none is left for the next test
+        }
+    }
+
+    /**
+     * c14c-C1: "that didn't work" after a sum Robot worked out itself (PanelSums, text-only through the routine host) gives
+     * the mark reply. Fails on 4a1a9d979: routineHost.finish marks the sum's reply as the model's (finishReply's
+     * answers.gave, never answers.local), so the phrase goes to the model as a reply to an answer it never gave.
+     */
+    @Test fun thatDidntWorkAfterASumGivesTheMarkReply() = robotsOwn("what's 15 percent of 80", "that didn't work", Langs.EN)
+
+    /** c14c-C1 in French: the router is language-blind, and so is the gap. Fails on 4a1a9d979 for the same reason. */
+    @Test fun caAPasMarcheAfterAFrenchSumGivesTheMarkReply() =
+        robotsOwn("combien font 15 pour cent de 80", "ça a pas marché", Langs.of(app.heyrobot.core.i18n.Lang.FR))
+
+    /** c14c-C1: a last-time answer (PanelLastTime, text-only) the same. Fails on 4a1a9d979 for the same reason. */
+    @Test fun thatDidntWorkAfterALastTimeAnswerGivesTheMarkReply() =
+        robotsOwn("when did I last water the plants?", "that didn't work", Langs.EN)
 }

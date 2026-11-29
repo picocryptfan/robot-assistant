@@ -47,11 +47,14 @@ sealed class HandsFreeCommand {
 }
 
 object HandsFreeRouter {
+    /** A word, apostrophes joining its parts ("j'ai"); ReplyWords' too. */
+    internal val WORD = Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*")
+
     /** A word: plain (no case, accents or apostrophes: "j'ai-tu" is jai, tu) and where it is in what was said. */
     private class Tok(val w: String, val start: Int, val end: Int)
 
     private fun tokens(text: String): List<Tok> =
-        Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*").findAll(text).map { Tok(HelperRouter.plain(it.value), it.range.first, it.range.last + 1) }.toList()
+        WORD.findAll(text).map { Tok(HelperRouter.plain(it.value), it.range.first, it.range.last + 1) }.toList()
 
     private fun apart(w: List<String>): List<String> = w.flatMap { if (it == "carmode") listOf("car", "mode") else listOf(it) }
 

@@ -57,6 +57,7 @@ import app.heyrobot.ui.pref.ConfirmDialog
 import app.heyrobot.ui.pref.IntroPreference
 import app.heyrobot.ui.pref.PreferenceBlock
 import app.heyrobot.ui.pref.PreferenceItem
+import app.heyrobot.sys.LinkSettingsStore
 import app.heyrobot.ui.pref.PreferenceScreen
 import app.heyrobot.ui.pref.preferenceFooter
 import app.heyrobot.ui.pref.preferenceGroup
@@ -92,6 +93,8 @@ interface FilesStore {
     fun changed()
     /** F8: how many filing rules memory holds (null: memory can't be read now); the phone's reads memory (sys/FilingMemory). */
     fun rules(): Int? = null
+    /** Robot to Robot is on (files-1.5-link.md job 5: "Files from other Robots" shows only then). */
+    fun linkOn(): Boolean = false
     /** F8: Memory is on (Settings › Memory): off, Robot keeps no filing rules. */
     fun memoryOn(): Boolean = true
     /** F10: Settings › Files' values (files_settings.json). */
@@ -141,6 +144,7 @@ class PhoneFilesStore(ctx: Context) : FilesStore {
     // FX1 (finding 6): rules naming a drawer travel mode hides now aren't counted.
     override fun rules(): Int? = settings().let { s -> FilingMemory.count(app) { d -> TravelMode.hidden(d, s, TravelReveal.on()) } }
     override fun memoryOn(): Boolean = MemorySettingsStore.current(app).on
+    override fun linkOn(): Boolean = LinkSettingsStore.current(app).on
     override fun settings(): FilesSettings = FilesSettingsStore.current(app)
     override fun save(pin: Boolean, change: (FilesSettings) -> FilesSettings): Boolean = FilesSettingsStore.update(app, pin, change)
     // FX1 (finding 8): an exception counts as a screen lock (fail closed): turning travel mode off then still asks for the PIN.
@@ -298,7 +302,14 @@ fun FilesSettingsScreen(store: FilesStore, a: AppActions, snackbar: SnackbarHost
                         val askDetail = stringResource(R.string.files_reminders_detail)
                         ListPreference(stringResource(R.string.files_reminders_row), f.reminders, FileReminders.entries, { ctx.getString(remindersTitle(it)) },
                             icon = RIcons.Alarm, summary = ctx.getString(remindersTitle(f.reminders)) + " · " + askDetail) { v -> saveSettings { it.copy(reminders = v) } } // l10n: not text (a separator)
-                        SwitchPreference(stringResource(R.string.files_brief_row), stringResource(R.string.files_brief_detail), f.brief) { v -> saveSettings { it.copy(brief = v) } }
+                        // Review L3: left out from the home page's card, it shows off here, and turning it on puts it back.
+                        // Review MF2: off or on, its count starts again, as Settings › Routines does.
+                        val bctx = androidx.compose.ui.platform.LocalContext.current
+                        val filesOut = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(app.heyrobot.core.BriefItem.FILES in app.heyrobot.sys.BriefSkipFiles.leftOut(bctx)) }
+                        SwitchPreference(stringResource(R.string.files_brief_row), stringResource(R.string.files_brief_detail), f.brief && !filesOut.value) { v ->
+                            app.heyrobot.sys.BriefSkipFiles.putBack(bctx, app.heyrobot.core.BriefItem.FILES); filesOut.value = false
+                            saveSettings { it.copy(brief = v) }
+                        }
                         SwitchPreference(stringResource(R.string.files_cleanup_row), stringResource(R.string.files_cleanup_detail), f.cleanup) { v -> saveSettings { it.copy(cleanup = v) } }
                     }
                 }
@@ -357,6 +368,11 @@ fun FilesSettingsScreen(store: FilesStore, a: AppActions, snackbar: SnackbarHost
             PreferenceItem(app.heyrobot.core.i18n.FilesStrings.rules().str(),
                 if (!r.first) app.heyrobot.core.i18n.FilesStrings.ruleMemoryOff().str() else app.heyrobot.core.i18n.FilesStrings.ruleCount(r.second ?: 0, "page" to page).str(),
                 RIcons.Folder, onClick = { a.openPage(Page.Settings(SettingsRoutes.MEMORY)) })
+        }
+        // files-1.5-link.md job 5: who may send you files is set per person, on their Robot to Robot page; this opens the list.
+        if (store.linkOn()) preferenceGroup(null, "from_robots") {
+            PreferenceItem(stringResource(R.string.files_from_robots), stringResource(R.string.files_from_robots_detail), RIcons.Folder,
+                onClick = { a.openPage(Page.Settings(SettingsRoutes.LINK)) })
         }
         preferenceGroup(null, "backup") {
             PreferenceItem(stringResource(R.string.files_backup), stringResource(R.string.files_backup_detail, UiStrings.backup().str()), RIcons.Alarm,

@@ -2,6 +2,7 @@
 package app.heyrobot.core.logbook
 
 import app.heyrobot.core.LogCode
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.WhenParser
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.sums.SumDates
@@ -76,6 +77,7 @@ data class LogbookHeard(val on: Boolean, val empty: Boolean, val stems: Set<Stri
 
 object LogbookRouter {
     private val I = RegexOption.IGNORE_CASE
+    private val FR_WORDS = Regex("\\b(?:carnet|j'ai|combien|quand)\\b", I)
     private const val LOGW = "log(?:book)?"
 
     private val ADD_EN = listOf(
@@ -120,9 +122,9 @@ object LogbookRouter {
     /** [text] as the logbook's, or null (the routers after it, memory and the model have it). [now]: what times count from. */
     fun route(text0: String, heard: LogbookHeard, now: ZonedDateTime): LogbookCommand? {
         if (!heard.on) return null
-        val text = text0.trim().replace('’', '\'').replace(Regex("\\s+"), " ").trimEnd('?', '.', '!', ' ')
+        val text = text0.trim().replace('’', '\'').replace(Spaces.RUN, " ").trimEnd('?', '.', '!', ' ')
         if (text.isEmpty() || text.length > 400) return null
-        val lang = if (ADD_FR.any { it.matches(text) } || Regex("\\b(?:carnet|j'ai|combien|quand)\\b", I).containsMatchIn(text)) Lang.FR else Lang.EN
+        val lang = if (ADD_FR.any { it.matches(text) } || FR_WORDS.containsMatchIn(text)) Lang.FR else Lang.EN
         add(text, now, lang)?.let { return it }
         if (DELETE_LAST.any { it.matches(text) }) return LogbookCommand.DeleteLast(lang)
         if (RECENT.any { it.matches(text) }) return LogbookCommand.Recent(lang)

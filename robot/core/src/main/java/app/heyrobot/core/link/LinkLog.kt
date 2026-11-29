@@ -40,7 +40,7 @@ enum class LinkEvent(val id: Int) {
      * b = the route it bootstrapped over (TorRoute.code: 1 plain, 2 Snowflake, 3 built-in obfs4, 4 meek, 5 your own bridge).
      */
     TOR(12),
-    /** Push: a = 1 registered, 2 a new endpoint, 3 unregistered, 4 a message not decrypted by RFC 8291 (refused), 5 no distributor. */
+    /** Push: a = 1 registered, 2 a new endpoint, 3 unregistered, 4 a message not decrypted by RFC 8291 (refused), 5 no distributor, 6 the spool read (b = how many). */
     PUSH(13),
     /** A pairing hello: a = 1 sent, 2 accepted, 3 refused; b = the CodeAttempt's ordinal, or a [LinkProblem] code. */
     HELLO(14),
@@ -49,7 +49,11 @@ enum class LinkEvent(val id: Int) {
     /** The direct carrier's listener: a = 1 listening, 0 stopped. */
     LISTEN(16),
     /** 1.5 L5, a pairing step: a = [PairStep] code, b = 0 or the step's own number (a CodeAttempt's ordinal, a mode's code). */
-    PAIR(17);
+    PAIR(17),
+    /** r2r-msg-2: a request of yours was queued, its line written first (Waiting to send): a = its type's code. */
+    QUEUED(18),
+    /** r2r-msg-2: a request of yours couldn't be queued, its line kept (Not delivered): a = its type's code, b = the QueueProblem code. */
+    NOT_SENT(19);
 
     companion object {
         fun of(id: Int): LinkEvent? = entries.firstOrNull { it.id == id }

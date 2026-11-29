@@ -465,14 +465,14 @@ object People {
     /** A number's [label] as words without a language yet: one of [label]'s own in the reader's language, anything else as it is. */
     fun labelText(label: String): Phrase = PhoneKind.entries.firstOrNull { label(it) == label }?.let(::labelText) ?: Phrase.plain(label)
 
-    private fun line(s: String, max: Int): String = ToolCalls.safeTake(s.replace(Regex("\\s+"), " ").trim(), max)
+    private fun line(s: String, max: Int): String = ToolCalls.safeTake(Spaces.oneLine(s), max)
 
     /**
      * What you call someone, as kept: one line, without a leading "my", "mon", "ma" or "mes" ("my mom" is "mom", "ma
      * mère" is "mère"), unless that is all there is ("ma").
      */
     fun aliasName(s: String): String {
-        val t = s.replace(Regex("\\s+"), " ").trim()
+        val t = Spaces.oneLine(s)
         val first = t.substringBefore(' ')
         return if (t.contains(' ') && ContactMatcher.words(first).singleOrNull() in ContactMatcher.POSSESSIVE) t.substringAfter(' ').trim() else t
     }
@@ -514,7 +514,7 @@ object People {
     }
 
     /** Sorted for Settings › People: by name, case and accents aside. */
-    fun sorted(people: List<Person>): List<Person> = people.sortedBy { ContactMatcher.words(it.name).joinToString(" ") }
+    fun sorted(people: List<Person>): List<Person> = people.map { ContactMatcher.words(it.name).joinToString(" ") to it }.sortedBy { it.first }.map { it.second }
 }
 
 /** Pure changes to the list of people (PeopleStore.update applies them under its lock). */
@@ -654,7 +654,7 @@ object PeopleEdit {
      * (the same list) when there is nothing new.
      */
     fun learn(list: List<Person>, name: String, jid: String, account: String, now: Long, newId: () -> String = PeopleStore::newId): List<Person> {
-        val n = name.replace(Regex("\\s+"), " ").trim()
+        val n = Spaces.oneLine(name)
         if (n.isEmpty() || !Addresses.isJid(jid)) return list
         val acct = account.trim().lowercase(Locale.ROOT)
         val old = list.firstOrNull { p -> p.xmpp.any { sameJid(it.jid, jid) } }

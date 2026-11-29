@@ -122,6 +122,11 @@
         <intent>
             <action android:name="android.intent.action.SET_ALARM" />
         </intent>
+        <!-- polish-rem-alerts: whether an app shows calendar alerts (sys/OwnAlerts.kt); Robot rings its own only when none does. -->
+        <intent>
+            <action android:name="android.intent.action.EVENT_REMINDER" />
+            <data android:scheme="content" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:scheme="om" />
@@ -352,6 +357,17 @@
             android:noHistory="false"
             android:taskAffinity="${applicationId}.capture"
             android:theme="@style/Theme.Robot.Translucent" />
+        <!-- Skills 1.2: a skill's home-screen shortcut (skills-design §4.6). Not exported: a pinned shortcut is started as
+             Robot, so only Robot's own shortcut reaches it; it checks the shortcut's secret and opens the panel with the
+             skill's card, never its steps. Its own task, so a tap never clears Robot's open Settings. -->
+        <activity
+            android:name=".assistant.skills.SkillShortcutActivity"
+            android:process=":voice"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity="${applicationId}.shortcut"
+            android:theme="@style/Theme.Robot.Translucent" />
         <!-- 1.0: Robot's app opens the panel for Run now, a Ready card or Continue through this trampoline, which asks the
              assistant service itself to show it (another app's showAssist arguments are dropped). Not exported. -->
         <activity
@@ -487,7 +503,7 @@
             android:exported="false"
             android:launchMode="singleTask"
             android:taskAffinity="${applicationId}.car"
-            android:theme="@style/Theme.Robot" />
+            android:theme="@style/Theme.Robot.Car" />
         <!-- 0.5.0, conversation mode (docs/conversation-mode.md 1, 5): the session's microphone foreground service, its
              transcript screen, the Transcription check (Settings › Voice) and the Quick Settings tile, all in :voice where
              the listener and the speech model live. Never started by Robot on its own (START_NOT_STICKY, never at boot). -->
@@ -543,6 +559,21 @@
              its notification (Next, Repeat, Stop); never sticky, never at boot. -->
         <receiver
             android:name=".assistant.routines.RoutineAlarmReceiver"
+            android:process=":voice"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <!-- polish-rem-alerts: Robot's own alert for a reminder it added, when no app shows calendar alerts (sys/OwnAlerts.kt),
+             in :voice beside the timers' receiver. Not exported: Robot's own alarm (by class name), and the system's
+             BOOT_COMPLETED and MY_PACKAGE_REPLACED to set the alarms again, TIME_SET and TIMEZONE_CHANGED to work their times
+             out again (an all-day one rings at 9:00 in the new zone), as the timers' receiver hears them. -->
+        <receiver
+            android:name=".sys.OwnAlertReceiver"
             android:process=":voice"
             android:exported="false">
             <intent-filter>
@@ -608,7 +639,9 @@
              turned on there only, into RAM only (people.MessageTap). Main process: no model, no voice process; it unbinds
              itself while both are off. Only the system can bind it (BIND_NOTIFICATION_LISTENER_SERVICE). It asks for
              conversations only; 0.7 no longer greys out Silent in Android's page for it, so you may allow quiet messages
-             (Cheogram's quiet hours) there yourself. Never ongoing notifications. -->
+             (Cheogram's quiet hours) there yourself. Ongoing ones only for car mode's Directions: your maps app's navigation
+             notification, its distance and street, in RAM (people.DirectionsTap), and the Directions panel's one
+             line while Robot's car notice shows (people.DirectionsPanelTap). -->
         <service
             android:name=".people.CheogramListener"
             android:exported="true"
@@ -616,14 +649,19 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
-            <meta-data android:name="android.service.notification.default_filter_types" android:value="conversations" />
-            <meta-data android:name="android.service.notification.disabled_filter_types" android:value="ongoing" />
+            <meta-data android:name="android.service.notification.default_filter_types" android:value="conversations|ongoing" />
         </service>
         <!-- 0.7: how the panel (the :voice process) asks for your messages and sends a reply: main process, where the listener,
              the RAM buffer and the notifications' PendingIntents are. Not exported, Robot's signature permission, and it
              answers Robot's own uid only. -->
         <service
             android:name=".people.MessagesBridge"
+            android:exported="false"
+            android:permission="${applicationId}.permission.INTERNAL" />
+        <!-- car-directions: how the car screen (the :voice process) reads your next turn from DirectionsTap, in the main
+             process beside the listener. Not exported, Robot's signature permission, Robot's own uid only. -->
+        <service
+            android:name=".people.DirectionsBridge"
             android:exported="false"
             android:permission="${applicationId}.permission.INTERNAL" />
 
@@ -633,7 +671,7 @@
              CallerNameSettings.AVAILABLE, and CallerNameHiddenTest keeps the two in step. -->
         <service
             android:name=".calls.CallerNameService"
-            android:enabled="false"
+            android:enabled="true"
             android:exported="true"
             android:permission="android.permission.BIND_SCREENING_SERVICE">
             <intent-filter>
@@ -920,6 +958,14 @@
             android:process=":link"
             android:exported="false"
             android:permission="${applicationId}.permission.INTERNAL" />
+        <!-- r2r-pair-walkthrough F3 (deliberately): the pairing hold, a short foreground service in main that binds LinkService
+             from a code showing or a hello going until the next step shows, 3 minutes at most, so Android's freezer can't stop
+             :link mid-pairing. shortService needs no permission of its own (FOREGROUND_SERVICE is declared). Not exported, no
+             intent filter. -->
+        <service
+            android:name=".sys.PairHoldService"
+            android:exported="false"
+            android:foregroundServiceType="shortService" />
         <service
             android:name=".link.LinkJobService"
             android:process=":link"

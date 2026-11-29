@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.heyrobot.R
 import app.heyrobot.core.steps.StepWord
+import app.heyrobot.ui.common.SecureWindow
 
 // VOICE PROCESS. Step by step's window (docs/plans/step-by-step-plan.md): the step in large text, the screen kept on,
 // Back, Again, Next and Stop, the timer button while one is offered, and the microphone mark while StepEar listens.
@@ -45,7 +46,7 @@ class StepsActivity : ComponentActivity() {
         serial = intent.getIntExtra(EXTRA_SERIAL, 0)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
-            MaterialTheme {
+            MaterialTheme { SecureWindow() // fix-sec-14-k: off screenshots, recording and casting, as Notes and Robot Files
                 val ui by StepVoice.ui.collectAsState()
                 LaunchedEffect(ui.on) { if (!ui.on) finish() }
                 StepsScreen(ui, StepVoice::tap)

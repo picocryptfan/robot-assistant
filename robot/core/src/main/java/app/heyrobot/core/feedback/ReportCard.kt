@@ -33,14 +33,23 @@ data class ReportTurn(
     /** fix-seal-14 M1: my answer's id, and History's conversation it's in: where the card finds the turn again. */
     val id: String? = null,
     val conv: String? = null,
+    /** fix-feedback-voice-log-c N8: how long it lasts from [at]: 10 minutes, or as long as the mark it was kept with. */
+    val keep: Long = FRESH_MS,
+    /** fix-feedback-voice-log-e 3: when the mark it was kept with was said (0: none); it lasts only with that mark. */
+    val mark: Long = 0,
 ) {
+    /** When it goes stale. */
+    val until: Long get() = at + keep
+
     /** What I did, as it goes: the tool's id and its outcome code ("set_timer · DONE"), never the tool's own text. */
     val did: String? get() = tool?.let { t -> t.id + (outcome?.let { " · " + it.name } ?: "") }
 
-    /** Still waiting: kept less than 10 minutes ago. */
-    fun fresh(now: Long): Boolean = now - at in 0..FRESH_MS
+    /** Still waiting: kept less than 10 minutes ago (with a mark, while the mark lasts). */
+    fun fresh(now: Long): Boolean = now in at..until
 
     fun toJson(): String = JSONObject().put("v", 1).put("at", at).apply {
+        if (keep != FRESH_MS) put("until", until)
+        if (mark > 0) put("mark", mark)
         said?.let { put("said", it) }
         answer?.let { put("answer", it) }
         tool?.let { put("tool", it.id) }
@@ -58,6 +67,20 @@ data class ReportTurn(
         const val FRESH_MS = 600_000L
         const val MAX_TEXT = 2_000
 
+        /** fix-feedback-voice-log-c N8: the longest a turn kept with a mark lasts (a Car mode mark's 8 hours, then 10 minutes). */
+        const val KEEP_MAX_MS = ReportMark.CAR_MAX_MS + ReportCard.LOG_MS
+
+        /** [keep] from the "until" read: up to [KEEP_MAX_MS] after [at], else the usual 10 minutes (an earlier build's file, or a bad one). */
+        fun keepOf(at: Long, until: Long): Long = if (until in at..at + KEEP_MAX_MS) until - at else FRESH_MS
+
+        /**
+         * fix-feedback-voice-log-e 2, 3: whether a turn kept from [at] until [until] with the mark said at [markAt] (0: none) is
+         * still the card's at [now]: while fresh and, kept longer than 10 minutes, while that same mark lasts, [mark] as it is
+         * now (Car mode's end moves it); with another mark or none, 10 minutes from [at].
+         */
+        fun live(at: Long, until: Long, markAt: Long, now: Long, mark: ReportMark?): Boolean =
+            now in at..until && (until - at <= FRESH_MS || now <= (mark?.takeIf { markAt > 0 && it.at == markAt }?.until ?: (at + FRESH_MS)))
+
         fun fromJson(text: String?): ReportTurn? {
             val o = try { JSONObject(text ?: return null) } catch (_: Exception) { return null }
             if (o.optInt("v") != 1) return null
@@ -66,7 +89,7 @@ data class ReportTurn(
             val tool = s("tool")?.let { id -> ToolName.entries.firstOrNull { it.id == id } }
             val outcome = s("outcome")?.let { n -> ActionStatus.entries.firstOrNull { it.name == n } }
             return ReportTurn(s("said"), s("answer"), tool, outcome, s("heard")?.take(TAG), s("replied")?.take(TAG), at,
-                o.optBoolean("other"), o.optBoolean("locked"), s("id")?.take(128), s("conv")?.take(128))
+                o.optBoolean("other"), o.optBoolean("locked"), s("id")?.take(128), s("conv")?.take(128), keepOf(at, o.optLong("until", 0)), o.optLong("mark", 0).coerceAtLeast(0))
         }
 
         private const val TAG = 35
@@ -120,26 +143,34 @@ data class ReportTurnRef(
     val at: Long, val conv: String?, val id: String?, val heard: String? = null, val replied: String? = null,
     /** fix-bug-card-14-b L-a: 128 random bits the panel's hand must give back with the turn (null: an earlier build's ref). */
     val token: String? = null,
+    /** fix-feedback-voice-log-c N8: as [ReportTurn.keep]. */
+    val keep: Long = ReportTurn.FRESH_MS,
+    /** fix-feedback-voice-log-e 3: as [ReportTurn.mark]. */
+    val mark: Long = 0,
 ) {
-    fun fresh(now: Long): Boolean = now - at in 0..ReportTurn.FRESH_MS
+    val until: Long get() = at + keep
+
+    fun fresh(now: Long): Boolean = now in at..until
 
     fun toJson(): String = JSONObject().put("v", 2).put("at", at).apply {
+        if (keep != ReportTurn.FRESH_MS) put("until", until)
         conv?.let { put("conv", it) }
         id?.let { put("id", it) }
         heard?.let { put("heard", it) }
         replied?.let { put("replied", it) }
         token?.let { put("token", it) }
+        if (mark > 0) put("mark", mark)
     }.toString()
 
     /** The turn as History's [turns] hold it now; null when it isn't there (deleted, never saved). */
     fun resolve(turns: List<ChatTurn>): ReportTurn? =
-        id?.let { ReportTurn.of(turns, it, null, null, at) }?.copy(heard = heard, replied = replied, conv = conv)
+        id?.let { ReportTurn.of(turns, it, null, null, at) }?.copy(heard = heard, replied = replied, conv = conv, keep = keep, mark = mark)
 
     companion object {
         private const val ID_MAX = 128
         private const val TAG = 35
 
-        fun of(t: ReportTurn, token: String? = null) = ReportTurnRef(t.at, t.conv, t.id, t.heard, t.replied, token)
+        fun of(t: ReportTurn, token: String? = null) = ReportTurnRef(t.at, t.conv, t.id, t.heard, t.replied, token, t.keep, t.mark)
 
         /** 128 random bits, as hex. */
         fun newToken(): String = ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
@@ -150,7 +181,7 @@ data class ReportTurnRef(
             if (o.optInt("v") != 2) return null
             val at = o.optLong("at", 0).takeIf { it > 0 } ?: return null
             fun s(k: String, max: Int) = (o.opt(k) as? String)?.take(max)
-            return ReportTurnRef(at, s("conv", ID_MAX), s("id", ID_MAX), s("heard", TAG), s("replied", TAG), s("token", ID_MAX))
+            return ReportTurnRef(at, s("conv", ID_MAX), s("id", ID_MAX), s("heard", TAG), s("replied", TAG), s("token", ID_MAX), ReportTurn.keepOf(at, o.optLong("until", 0)), o.optLong("mark", 0).coerceAtLeast(0))
         }
     }
 }
@@ -204,7 +235,7 @@ object ReportCard {
     fun saved(json: String?, now: Long): String? = json?.takeIf { ReportTurn.fromJson(it)?.fresh(now) == true }
 
     /** How long until [turn] goes stale (0 once it has). */
-    fun staleIn(turn: ReportTurn, now: Long): Long = (turn.at + ReportTurn.FRESH_MS + 1 - now).coerceAtLeast(0L)
+    fun staleIn(turn: ReportTurn, now: Long): Long = (turn.until + 1 - now).coerceAtLeast(0L)
 
     /** What facts say when unticked: the phone, its chip, the model and the look stay on the phone. */
     /** fix-seal-14 M1: the report's turn section when History couldn't give the kept turn. */

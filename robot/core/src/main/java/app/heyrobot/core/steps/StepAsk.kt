@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.steps
 
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.read.ReadRouter
 import app.heyrobot.core.sums.SumsRouter
 
@@ -14,7 +15,7 @@ object StepAsk {
         "combien", "quoi", "quel", "quelle", "quels", "quelles", "quand", "ou", "qui", "pourquoi", "comment", "de", "du", "des", // l10n: not text (words Robot hears)
         "le", "la", "les", "l", "un", "une", "d", "j", "je", "tu", "il", "on", "est", "c", "ce", "ca", "qu", "que", "en", "faut", // l10n: not text (words Robot hears)
         "mettre", "met", "dit", "dis", "moi", "encore", "deja", "y", "a", "avec", "pour", "dans", "et", "ai", "besoin", "temps", // l10n: not text (words Robot hears)
-        "so", "ok", "okay", "then", "now", "alors", "donc", "puis", "wheres", // l10n: not text (words Robot hears; fillers, since every other word must be on the page)
+        "so", "ok", "okay", "then", "now", "alors", "donc", "puis", "wheres", "sont", // l10n: not text (words Robot hears; fillers, since every other word must be on the page)
     )
 
     private val AMOUNT = listOf("how much", "how many", "how long", "what temperature", "combien", "quelle temperature") // l10n: not text (words Robot hears)
@@ -24,7 +25,7 @@ object StepAsk {
     private val ASKS = listOf("how much", "how many", "how long", "how hot", "how big", "what temperature", "what temp", // l10n: not text (words Robot hears)
         "what size", "what kind of", "which", "do i need", "do we need", "combien", "pendant combien", "quelle temperature", // l10n: not text (words Robot hears)
         "quelle taille", "quel genre de", "faut il", "est ce qu il faut", "il faut combien", // l10n: not text (words Robot hears)
-        "where is", "where s", "wheres", "ou est") // l10n: not text (words Robot hears; "where is the reset button", only when a line answers; "where's" folds to "where s")
+        "where is", "where s", "wheres", "ou est", "where are", "ou sont") // l10n: not text (words Robot hears; "where is the reset button", only when a line answers; "where's" folds to "where s")
 
     private val QWORDS = setOf("what", "whats", "how", "which", "quel", "quelle", "quels", "quelles", "combien") // l10n: not text (words Robot hears)
     private val TOPIC = setOf("temperature", "temp", "hot", "chaud", "size", "taille") // l10n: not text (words Robot hears)
@@ -47,7 +48,7 @@ object StepAsk {
      *  the timer ("how long is left on my timer"). */
     fun elsewhere(q: String): Boolean = words(q).any { it in TIMER } || SumsRouter.route(q) != null
 
-    private fun tidy(l: String) = l.replace(Regex("""\s+"""), " ").removePrefix("- ").removePrefix("• ")
+    private fun tidy(l: String) = l.replace(Spaces.RUN, " ").removePrefix("- ").removePrefix("• ")
 
     private fun stem(w: String) = if (w.length > 3 && w != "temps") w.removeSuffix("s") else w // « temps » is time, not "temp"
 
@@ -56,10 +57,12 @@ object StepAsk {
     /** The best line of [page] for [question], or null. A bare "How long?" (« combien de temps ») reads [shown], the step
      *  on screen, when it names a time, else the page's first line that does; "What temperature?" finds the degrees. */
     fun answer(page: String, question: String, shown: String? = null): String? {
-        val asked = words(question)
+        val folded = ReadRouter.fold(question)
+        val parts = folded.split(' ').filter { it.isNotEmpty() }
+        val asked = parts.map(::stem).toSet()
         // SKIP is checked before the plural goes ("does", "has" stay small words).
-        val want = ReadRouter.fold(question).split(' ').filter { it.isNotEmpty() && it !in SKIP }.map(::stem).toSet() - SKIP
-        val q = " ${ReadRouter.fold(question)} "
+        val want = parts.filter { it !in SKIP }.map(::stem).toSet() - SKIP
+        val q = " $folded "
         val time = TIME_ASK.any { q.contains(" $it ") }
         val temp = asked.any { it in TEMP }
         if (want.isEmpty()) {
@@ -70,7 +73,8 @@ object StepAsk {
         // Every word asked about is on the page, a temperature word on a line with degrees, a time word on a line with a
         // duration; else the question isn't about the page ("how long until Christmas", "the temperature outside").
         val lines = page.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        val onPage = lines.flatMap { words(it) }.toSet()
+        val lineWords = lines.map { words(it) }
+        val onPage = lineWords.flatten().toSet()
         val deg = lines.any { DEGREE.containsMatchIn(it) }
         val dur = lines.any { StepTime.seconds(it) != null }
         if (!want.all { it in onPage || (deg && it in TEMP) || (dur && it in TIME) }) return null
@@ -78,13 +82,13 @@ object StepAsk {
         val amount = AMOUNT.any { q.contains(" $it ") }
         var best: String? = null
         var score = 0
-        for (l in lines) {
-            val w = words(l)
+        for ((i, l) in lines.withIndex()) {
+            val w = lineWords[i]
             val d = DEGREE.containsMatchIn(l)
             val t = StepTime.seconds(l) != null
             val hits = want.count { it in w || (d && it in TEMP) || (t && it in TIME) } + if (temp && d) 1 else 0
             if (hits == 0) continue
-            val n = hits * 2 + (if (amount && l.any(Char::isDigit)) 1 else 0) + if (time && StepTime.seconds(l) != null) 1 else 0
+            val n = hits * 2 + (if (amount && l.any(Char::isDigit)) 1 else 0) + if (time && t) 1 else 0
             if (n > score) { score = n; best = l }
         }
         return best?.let(::tidy)

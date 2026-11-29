@@ -25,7 +25,7 @@ import app.heyrobot.ui.ConversationScreen
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.After
@@ -87,7 +87,7 @@ class TranscriptTest {
         assertEquals("Show all", inset.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].label)
         inset.performClick()
         assertEquals("Show less", inset.fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.OnClick].label)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun anOfferAsksBeforeAnythingGoes() {
@@ -99,7 +99,7 @@ class TranscriptTest {
         rule.onNodeWithText("No thanks").performClick()
         rule.onNodeWithText("Send").performClick()
         assertEquals(listOf("dismiss r1", "accept r1"), log)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     // ------------------------------------------------------------------ History › a conversation
@@ -124,7 +124,7 @@ class TranscriptTest {
         rule.onNodeWithContentDescription("Done").assertExists()
         rule.onNodeWithText("Claude").assertExists()
         // Every button has a name (the Continue button's is on its icon: Material hides an extended button's text).
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithContentDescription("Continue").assertExists()
         rule.shot("history_conversation_classic")
     }

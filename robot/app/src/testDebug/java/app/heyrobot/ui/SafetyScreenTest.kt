@@ -24,7 +24,7 @@ import app.heyrobot.ui.testing.SettingsHost
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.showSettings
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -50,10 +50,10 @@ class SafetyScreenTest {
 
     @Test fun everyRowIsLabelledAndLargeEnough() {
         open()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         for (t in listOf("Maps directions", "Direct answers", "Remove saved screenshots and photos", "Robot helps with whatever you ask")) {
             rule.scrollToText(t, substring = t.startsWith("Robot"))
-            assertEquals(emptyList<String>(), rule.touchTargetProblems())
+            rule.assertNoTouchProblems()
         }
     }
 
@@ -89,7 +89,7 @@ class SafetyScreenTest {
         row.assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, SafetyCards.UNASKED.title))
         row.performClick()
         rule.onNode(isDialog()).assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText(SafetyCards.UNSURE_ONLY.title).performClick()
         rule.onNode(isDialog()).assertDoesNotExist()
         assertEquals(RobotSettings(safetyCards = SafetyCards.UNSURE_ONLY), host.last)

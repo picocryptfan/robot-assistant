@@ -61,10 +61,15 @@ object PanelLastTime {
     fun route(q: String): LastAsk? = LastTimeRouter.parse(q)
 
     suspend fun handle(replyId: String, ask: LastAsk, host: PanelRoutines.Host) {
-        val l = host.langs(null, ask.lang)
-        val p = withContext(Dispatchers.IO) { answer(VoiceHub.app, ask, ZonedDateTime.now()) }
-        host.text(replyId, p.render(l))
-        host.say(p.render(l.voice), personal = true)
+        try {
+            val l = host.langs(null, ask.lang)
+            val p = withContext(Dispatchers.IO) { answer(VoiceHub.app, ask, ZonedDateTime.now()) }
+            host.text(replyId, p.render(l))
+            host.say(p.render(l.voice), personal = true)
+        } finally {
+            // c14c-C1: the turn ends here, as Robot's own words (routineHost.finish); without it the reply stayed streaming.
+            host.finish(replyId)
+        }
     }
 
     fun answer(ctx: Context, ask: LastAsk, now: ZonedDateTime): Phrase {

@@ -13,29 +13,21 @@ import app.heyrobot.assistant.car.CallPlacer
 import app.heyrobot.core.Action
 import app.heyrobot.core.ActionStatus
 import app.heyrobot.core.i18n.ToolStrings
-import app.heyrobot.core.lock.LockFile
 import app.heyrobot.core.lock.LockFor
-import app.heyrobot.core.lock.LockRule
-import app.heyrobot.core.lock.LockSettings
-import app.heyrobot.core.lock.PhoneLock
-import app.heyrobot.core.TimeWindow
 import app.heyrobot.lock.LockEngine
 import app.heyrobot.lock.LockSignals
 import app.heyrobot.lock.LockStore
 import app.heyrobot.lock.PhoneLockNow
+import app.heyrobot.lock.clearLocks
+import app.heyrobot.lock.writeLockOnNow
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.io.File
-import java.time.DayOfWeek
-import java.time.LocalTime
-import java.time.temporal.ChronoUnit
 
 /** A call during a phone lock, run for real up to the launch: what opens, and what Robot says when nothing does. */
 @RunWith(RobolectricTestRunner::class)
@@ -46,17 +38,13 @@ class CallPlacerLockTest {
     private val launch: (Intent) -> Boolean = { launched += it; true }
 
     private fun lockOn(who: LockFor = LockFor.ME) {
-        val now = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
-        val l = PhoneLock("lk_call0", "Homework", LockRule.Time(TimeWindow(now.minusHours(1), now.plusHours(1)), DayOfWeek.entries.toSet()))
-        assertNotNull(LockStore.editLocks(ctx) { LockFile(LockSettings(on = true, forWho = who), listOf(l)) })
+        ctx.writeLockOnNow("lk_call0", who = who)
         LockEngine.refresh(ctx)
         assertTrue(PhoneLockNow.on(ctx))
     }
 
     @After fun lockOff() {
-        File(LockStore.dir(ctx), LockStore.STATE).delete()
-        File(LockStore.dir(ctx), LockStore.LOCKS).delete()
-        LockEngine.refresh(ctx)
+        ctx.clearLocks()
     }
 
     private fun call(emergency: Boolean = false) = CallPlacer.run(ctx, Action.Call("Sam", number = if (emergency) "911" else "9025550123", emergency = emergency), launch)

@@ -310,7 +310,7 @@ class LinkCarrierPiecesTest {
             val rows = ArrayList<app.heyrobot.core.online.NetEntry>()
             app.heyrobot.core.online.NetRecord.sink = app.heyrobot.core.online.NetSink { rows += it }
             try {
-                HttpPushPoster(http, { null }, lookup = { InetAddress.getAllByName(it).toList() }).post(PushRoute("https://localhost:${ss.localPort}/up/abc", ByteArray(65).also { it[0] = 4 }, ByteArray(16) { 1 }), body, 60, false, "p")
+                HttpPushPoster(http, { null }, lookup = ::offlineLookup).post(PushRoute("https://localhost:${ss.localPort}/up/abc", ByteArray(65).also { it[0] = 4 }, ByteArray(16) { 1 }), body, 60, false, "p")
             } finally {
                 app.heyrobot.core.online.NetRecord.sink = null
             }

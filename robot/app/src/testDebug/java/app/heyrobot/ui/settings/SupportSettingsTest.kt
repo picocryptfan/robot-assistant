@@ -31,7 +31,7 @@ import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -79,7 +79,7 @@ class SupportSettingsTest {
         assertEquals(emptyList<SupportLink>(), copied)
         copyEach()
         assertEquals(SupportLinks.ADDRESSES, copied)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun eachAddressShowsItsQrCodeWithCopyAndClose() {
@@ -92,7 +92,7 @@ class SupportSettingsTest {
             rule.onNode(isDialog()).assertExists()
             rule.onNodeWithContentDescription("QR code of the ${name(link.kind)} address").assertExists()
             rule.onNode(hasText(link.value) and hasAnyAncestor(isDialog())).assertExists()
-            assertEquals(emptyList<String>(), rule.touchTargetProblems())
+            rule.assertNoTouchProblems()
             rule.onNode(hasText("Copy") and hasAnyAncestor(isDialog())).performClick()
             rule.onNode(isDialog()).assertDoesNotExist()
         }
@@ -166,7 +166,7 @@ class SupportSettingsTest {
         rule.show { AboutSettingsScreen(log.actions, onBack = {}) }
         rule.onRow("Support Robot").performScrollTo().performClick()
         assertEquals(listOf("openPage ${Page.Settings(SettingsRoutes.SUPPORT)}"), log)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun light() {
@@ -203,7 +203,7 @@ class SupportSettingsFrenchTest {
         for (link in SupportLinks.ADDRESSES) rule.onNodeWithText(link.value).assertExists()
         rule.onAllNodesWithContentDescription("Copier l’adresse Monero")[0].performScrollTo().performClick()
         assertEquals(listOf(SupportLinks.ADDRESSES.single { it.kind == SupportKind.MONERO }), copied)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     /** WP9b: support_light's page in French. */

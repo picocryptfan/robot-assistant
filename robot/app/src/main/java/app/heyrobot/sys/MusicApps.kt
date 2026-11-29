@@ -92,12 +92,7 @@ object MusicApps {
 
     /** The app's name as Android shows it, fit for MusicApp: no control characters, at most its length; the package when it has none. */
     internal fun label(ctx: Context, pkg: String): String {
-        val raw = try {
-            val pm = ctx.packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-        } catch (_: Throwable) {
-            ""
-        }
+        val raw = AppLabels.of(ctx, pkg) ?: ""
         return raw.filter { it >= ' ' && it != '\u007f' }.trim().take(MusicApp.MAX_LABEL).ifEmpty { pkg.take(MusicApp.MAX_LABEL) }
     }
 }

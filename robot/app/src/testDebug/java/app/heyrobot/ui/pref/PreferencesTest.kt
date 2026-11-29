@@ -38,7 +38,7 @@ import app.heyrobot.ui.common.RIcons
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -98,11 +98,11 @@ class PreferencesTest {
 
     @Test fun galleryLight() {
         rule.show { Gallery() }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("prefs_light")
         // The rest of the page: the two-target row, the status rows and the footer.
         rule.onNode(hasScrollToIndexAction()).performScrollToKey("footer")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("prefs_light_end")
     }
 
@@ -115,7 +115,7 @@ class PreferencesTest {
     fun galleryAtTwiceTheTextSize() {
         rule.show { Gallery() }
         // Titles wrap rather than being cut, and no two targets crowd each other.
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Use wake words").assertHeightIsAtLeast(72.dp)
         rule.shot("prefs_font200")
     }
@@ -136,7 +136,7 @@ class PreferencesTest {
         row.performClick()
         row.assertIsOn()
         assertEquals(true, on)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun aDisabledSwitchRowDoesNothing() {
@@ -161,7 +161,7 @@ class PreferencesTest {
         rule.onNode(isDialog()).assertExists()
         rule.onNodeWithText("Voice only").assert(role(Role.RadioButton)).assertIsSelected()
         rule.onNodeWithText("Always").assertIsNotSelected().assert(hasText("Also when you typed")).assertHeightIsAtLeast(56.dp)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("prefs_radio_dialog")
         rule.onNodeWithText("Always").performClick()
         // A pick closes the dialog.
@@ -187,7 +187,7 @@ class PreferencesTest {
         rule.onNodeWithText("“hey robot”").assert(hasText("Sensitivity Medium")).performClick()
         assertEquals(1, opened)
         rule.onNodeWithContentDescription("Listen for “hey robot”").assert(role(Role.Switch)).assertIsOn().performClick().assertIsOff()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     // At 411 dp Robolectric never settles once a text field in any Compose dialog has the focus (a plain M3 AlertDialog
@@ -223,7 +223,7 @@ class PreferencesTest {
             }
         }
         for ((label, n) in listOf("Done" to 1, "To do" to 2, "Problem" to 1)) rule.onAllNodesWithContentDescription(label, useUnmergedTree = true).assertCountEquals(n)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("A").assert(SemanticsMatcher.expectValue(SemanticsProperties.ContentDescription, listOf("Done")))
     }
 

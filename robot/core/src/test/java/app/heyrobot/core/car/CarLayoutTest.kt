@@ -168,4 +168,60 @@ class CarLayoutTest {
         assertFalse(CarLayout().swapsBottom(beside = true, locked = false, phoneLockCloses = false))
         assertEquals(CarInfo.MEDIA, CarLayout().slotNow(beside = true, locked = false, phoneLockCloses = false, swapped = true))
     }
+
+    /** car-directions-1: Directions' idle choice is kept in car.json; a layout from before it reads as your places. */
+    @Test fun directionsIdleRoundTripsAndOldLayoutsReadPlaces() {
+        val l = CarLayout(info = CarInfo.DIRECTIONS, directionsIdle = DirectionsIdle.MEDIA)
+        assertEquals(l, CarLayout.fromJson(JSONObject(l.toJson().toString())))
+        assertEquals(DirectionsIdle.PLACES, CarLayout.fromJson(JSONObject().put("info", "DIRECTIONS")).directionsIdle)
+        assertEquals(DirectionsIdle.PLACES, CarLayout.fromJson(JSONObject().put("info", "DIRECTIONS").put("directionsIdle", "MOON")).directionsIdle)
+        assertFalse(CarLayout(info = CarInfo.DIRECTIONS).toJson().has("directionsIdle"))
+    }
+
+    /** car-directions-1: the turn while navigating; over the lock screen only a PUBLIC one; the idle choice otherwise. */
+    @Test fun directionsSlotShowsTheTurnOrTheIdleChoice() {
+        val places = CarLayout(info = CarInfo.DIRECTIONS)
+        val media = places.copy(directionsIdle = DirectionsIdle.MEDIA)
+        assertEquals(CarInfo.DIRECTIONS, media.slotNow(false, locked = false, phoneLockCloses = false, navigating = true))
+        assertTrue(media.turnNow(navigating = true, locked = false, turnPublic = false, mapsCloses = false))
+        assertEquals(CarInfo.MEDIA, media.slotNow(false, locked = false, phoneLockCloses = false, navigating = false))
+        assertEquals(CarInfo.DIRECTIONS, places.slotNow(false, locked = false, phoneLockCloses = false, navigating = false))
+        assertFalse(places.turnNow(navigating = false, locked = false, turnPublic = true, mapsCloses = false))
+        // Locked: a PRIVATE (or secret) notification's turn never shows; a PUBLIC one does.
+        assertFalse(places.turnNow(navigating = true, locked = true, turnPublic = false, mapsCloses = false))
+        assertTrue(places.turnNow(navigating = true, locked = true, turnPublic = true, mapsCloses = false))
+        assertEquals(CarInfo.MEDIA, media.slotNow(false, locked = true, phoneLockCloses = false, navigating = true, turnPublic = false))
+        assertEquals(CarInfo.DIRECTIONS, media.slotNow(false, locked = true, phoneLockCloses = false, navigating = true, turnPublic = true))
+        // Phone lock closes your maps app: the media player, never the turn.
+        assertFalse(places.turnNow(navigating = true, locked = false, turnPublic = true, mapsCloses = true))
+        assertEquals(CarInfo.MEDIA, places.slotNow(false, locked = false, phoneLockCloses = false, navigating = true, turnPublic = true, mapsCloses = true))
+        // The media player never shows twice: with media on the large panel, the idle media choice reads as your places.
+        val big = media.copy(large = CarLarge.MEDIA)
+        assertEquals(CarInfo.DIRECTIONS, big.slotNow(false, locked = false, phoneLockCloses = false, navigating = false))
+        assertEquals(CarInfo.DIRECTIONS, big.slotNow(false, locked = false, phoneLockCloses = false, mapsCloses = true))
+    }
+
+    /** car-directions-2: with Directions set, the panel's swap trades it for the media player, navigating or not. */
+    @Test fun directionsSwapsWithTheMediaPlayer() {
+        val big = CarLarge.entries.first { it != CarLarge.MEDIA && it != CarLarge.MESSAGES }
+        val d = CarLayout(large = big, info = CarInfo.DIRECTIONS)
+        assertEquals(true, d.swapsBottom(false, locked = false, phoneLockCloses = false))
+        assertEquals(CarInfo.DIRECTIONS, d.slotNow(false, false, false))
+        assertEquals(CarInfo.MEDIA, d.slotNow(false, false, false, swapped = true))
+        assertEquals(CarInfo.MEDIA, d.slotNow(false, false, false, swapped = true, navigating = true))
+        val m = d.copy(directionsIdle = DirectionsIdle.MEDIA)
+        assertEquals(CarInfo.MEDIA, m.slotNow(false, false, false))
+        assertEquals(CarInfo.DIRECTIONS, m.slotNow(false, false, false, swapped = true))
+        assertEquals(CarInfo.DIRECTIONS, m.slotNow(false, false, false, navigating = true))
+        assertEquals(CarInfo.MEDIA, m.slotNow(false, false, false, swapped = true, navigating = true))
+        // Over the lock screen the swap stays (nothing of another app shows); Phone lock closing your maps app: no swap.
+        assertEquals(true, d.swapsBottom(false, locked = true, phoneLockCloses = false))
+        assertEquals(false, d.swapsBottom(false, false, false, mapsCloses = true))
+        assertEquals(CarInfo.MEDIA, d.slotNow(false, false, false, swapped = true, mapsCloses = true))
+        // The large panel is the media player: no swap, never media twice; messages in the slot: no swap.
+        val media = d.copy(large = CarLarge.MEDIA)
+        assertEquals(false, media.swapsBottom(false, false, false))
+        assertEquals(CarInfo.DIRECTIONS, media.slotNow(false, false, false, swapped = true))
+        assertEquals(false, d.copy(info = CarInfo.LATEST_MESSAGE).swapsBottom(false, false, false))
+    }
 }

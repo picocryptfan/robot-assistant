@@ -19,7 +19,7 @@ import app.heyrobot.ui.testing.inDialog
 import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.show
 import app.heyrobot.ui.testing.showSettings
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -39,7 +39,7 @@ class HistorySettingsTest {
     @Test fun theMainSwitchSavesAndTurnsThePicturesRowOff() {
         val host = SettingsHost()
         rule.showSettings(host) { s, u -> HistorySettingsScreen(s, u, log.actions, SnackbarHostState(), onBack = {}) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("Screenshots and photos").assertIsEnabled().performClick()
         assertEquals(listOf("openPage ${Page.Safety}"), log)
         rule.onRow("Save conversations").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)).performClick()
@@ -55,7 +55,7 @@ class HistorySettingsTest {
 
     @Test fun advancedOpensTheFixesAndTheLog() {
         rule.show { AdvancedSettingsScreen(log.actions, onBack = {}) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("ADB fixes").performClick()
         rule.onRow("Voice log").performClick()
         assertEquals(listOf("openPage ${Page.AdbFixes}", "openPage ${Page.VoiceLog}"), log)
@@ -63,7 +63,7 @@ class HistorySettingsTest {
 
     @Test fun aboutHasTheVersionAndTheLicences() {
         rule.show { AboutSettingsScreen(log.actions, onBack = {}) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("Licences").performClick()
         assertEquals(listOf("openPage ${Page.Licences}"), log)
     }

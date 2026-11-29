@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
+import app.heyrobot.Repo
 import app.heyrobot.core.ChatTurn
 import app.heyrobot.core.ConversationCodec
 import app.heyrobot.core.HistoryEnvelope
@@ -8,15 +9,7 @@ import app.heyrobot.core.SealedOpen
 import app.heyrobot.core.StoredConversation
 import app.heyrobot.core.TurnRole
 import app.heyrobot.core.memory.KeyProblem
-import app.heyrobot.core.memory.MemoryCipher
-import app.heyrobot.core.memory.MemoryKeyException
 import java.io.File
-import java.security.SecureRandom
-import javax.crypto.AEADBadTagException
-import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
-import javax.crypto.spec.GCMParameterSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -24,45 +17,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-
-/** History's keys for JVM tests: software keys by alias. [locked] fails the unlock-only key; [gone] as Android's invalidated key. */
-class SoftHistoryKeys : MemoryKeys {
-    val keys = HashMap<String, SecretKey>()
-    var locked = false
-    val gone = HashSet<String>()
-    var created = 0
-    var opens = 0
-    /** Thrown by the key fetch itself, as AndroidKeyStoreSpi.engineGetKey does. */
-    val refuse = HashMap<String, Throwable>()
-
-    override fun cipher(alias: String, create: Boolean): MemoryCipher? {
-        refuse[alias]?.let { throw it }
-        val k = keys[alias] ?: if (create) KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { keys[alias] = it; created++ } else return null
-        return object : MemoryCipher {
-            override val alias = alias
-            private fun check() {
-                if (alias in gone) throw MemoryKeyException(KeyProblem.GONE)
-                if (locked && alias == HistoryKeyAliases.UNLOCKED) throw MemoryKeyException(KeyProblem.LOCKED)
-            }
-            override fun seal(plain: ByteArray, aad: ByteArray): ByteArray {
-                check()
-                val iv = ByteArray(12).also { SecureRandom().nextBytes(it) }
-                val c = Cipher.getInstance("AES/GCM/NoPadding")
-                c.init(Cipher.ENCRYPT_MODE, k, GCMParameterSpec(128, iv)); c.updateAAD(aad)
-                return iv + c.doFinal(plain)
-            }
-            override fun open(sealed: ByteArray, aad: ByteArray): ByteArray {
-                opens++
-                check()
-                val c = Cipher.getInstance("AES/GCM/NoPadding")
-                c.init(Cipher.DECRYPT_MODE, k, GCMParameterSpec(128, sealed, 0, 12)); c.updateAAD(aad)
-                return try { c.doFinal(sealed, 12, sealed.size - 12) } catch (e: AEADBadTagException) { throw MemoryKeyException(KeyProblem.BAD_DATA, e) }
-            }
-        }
-    }
-
-    override fun delete(alias: String) { keys.remove(alias); gone.remove(alias); refuse.remove(alias) }
-}
 
 class HistoryVaultTest {
     @get:Rule val tmp = TemporaryFolder()
@@ -434,7 +388,7 @@ class HistoryVaultTest {
     /** Only History's store opens files/conversations: every other reader goes through it (ConversationStore, HistoryVault). */
     @Test fun nothingOutsideTheStoreOpensTheConversationsFolder() {
         val allowed = setOf("Stores.kt", "HistoryVault.kt")
-        val bad = File("src/main/java").walkTopDown().filter { it.isFile && it.name.endsWith(".kt") && it.name !in allowed }
+        val bad = File(Repo.root, "app/src/main/java").walkTopDown().filter { it.isFile && it.name.endsWith(".kt") && it.name !in allowed }
             .filter { f -> f.readText().let { it.contains("Paths.conversations") || Regex(""""conversations"\)""").containsMatchIn(it) } }
             .map { it.name }.toList()
         assertEquals(emptyList<String>(), bad)

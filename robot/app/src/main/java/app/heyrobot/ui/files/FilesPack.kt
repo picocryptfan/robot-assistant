@@ -45,6 +45,9 @@ import kotlinx.coroutines.withContext
 object FilesRequests {
     val pack = MutableStateFlow<String?>(null)
 
+    /** files-1.5-link job 4: a file a person's page opened, shown as Files opens it. */
+    val file = MutableStateFlow<app.heyrobot.core.files.FileId?>(null)
+
     /** L8: a Robot's request for a file, from Requests: you pick the file here, and only you (D17). */
     val robotAsk = MutableStateFlow<Pair<app.heyrobot.sys.RobotAsk, app.heyrobot.core.i18n.Phrase>?>(null)
 

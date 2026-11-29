@@ -462,6 +462,7 @@ internal class RestoreSession(private val ctx: Context,
         val settings = if (BackupCategory.SETTINGS in restoring) RestoreMerge.settings(settingsNow(), v.settings - BackupCategory.UPDATES_FILE, mine, peopleLanded) else null
         val robot: RobotSettings = settings?.settings ?: SettingsStore.load(ctx)
         var kept = settings?.kept?.size ?: 0
+        var remindersLeft = 0
 
         step(BackupCategory.PEOPLE) {
             j.begin(BackupCategory.PEOPLE, RestoreProcess.VOICE)
@@ -527,6 +528,7 @@ internal class RestoreSession(private val ctx: Context,
                 v.routines["reminders.json"]?.let(BriefReminders::decode), // l10n: not text (a file name)
                 mode(BackupCategory.ROUTINES), mine, devicesLanded, langs = AppLanguage.langs(ctx))
             kept += m.kept.size
+            remindersLeft = m.remindersLeftOut
             j.begin(BackupCategory.ROUTINES, RestoreProcess.VOICE)
             val st = j.staging(BackupCategory.ROUTINES).apply { mkdirs() }
             writeAtomic(File(st, "routines.json"), RoutineCodec.encode(m.routines)) // l10n: not text (a file name)
@@ -607,6 +609,8 @@ internal class RestoreSession(private val ctx: Context,
             j.done(BackupCategory.CONNECTIONS)
             CategoryOutcome.Done
         }
+        // fix-ha-spoken-yes-c: the switches went back on the connections, above; this line ends as Connections did.
+        step(BackupCategory.CONN_VOICE) { out[BackupCategory.CONNECTIONS] ?: CategoryOutcome.Failed }
 
         // skills-backup-b: the keys you trust and the MCP tool choices, after Connections and only for a connection it brought,
         // only from your own backup (the plan and RestoreMerge.skillTrust both say so). Each file written whole, as Settings writes it.
@@ -965,7 +969,7 @@ internal class RestoreSession(private val ctx: Context,
         val waited = out[BackupCategory.FILES]
         if ((waited == CategoryOutcome.AfterUnlock || waited == CategoryOutcome.WaitsForRoom) && j.state(BackupCategory.FILES) != JournalState.COMMIT)
             finished?.let { went -> out[BackupCategory.FILES] = if (went) CategoryOutcome.Done else CategoryOutcome.Failed }
-        return finish(out, v, mine, kept)
+        return finish(out, v, mine, kept, remindersLeft)
     }
 
     /**
@@ -998,8 +1002,8 @@ internal class RestoreSession(private val ctx: Context,
 
     private fun copy(data: InputStream, to: File) = StagedFiles.copy(data, to)
 
-    private fun finish(out: Map<BackupCategory, CategoryOutcome>, v: VerifiedBackup, mine: Boolean, kept: Int): RestoreResult {
-        val r = RestoreResult(System.currentTimeMillis(), mine, out, kept, v.manifest.robot, filesLeftOut = filesLeft(out, v))
+    private fun finish(out: Map<BackupCategory, CategoryOutcome>, v: VerifiedBackup, mine: Boolean, kept: Int, remindersLeft: Int = 0): RestoreResult {
+        val r = RestoreResult(System.currentTimeMillis(), mine, out, kept, v.manifest.robot, filesLeftOut = filesLeft(out, v), remindersLeftOut = remindersLeft)
         RestoreFiles.progress(ctx).end(r)
         val notDone = out.filterValues { it != CategoryOutcome.Done && it !is CategoryOutcome.Skipped }.keys
         VoiceLog.add(VoiceEvent.RESTORE, if (notDone.isEmpty()) 1 else 2, BackupExport.bits(r.done), BackupExport.bits(notDone))

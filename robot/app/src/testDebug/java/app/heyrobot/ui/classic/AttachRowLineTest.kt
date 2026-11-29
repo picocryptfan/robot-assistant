@@ -12,7 +12,7 @@ import app.heyrobot.core.LookSettings
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.setShotContent
 import app.heyrobot.ui.testing.shot
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.theme.RobotTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -53,7 +53,7 @@ class AttachRowLineTest {
         val across = boxes.all { it.top == boxes[0].top }
         val stacked = boxes.all { it.left == boxes[0].left && it.right == boxes[0].right }
         assertFalse("the buttons are neither in a line nor stacked: $boxes", !across && !stacked)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot(shot)
     }
 

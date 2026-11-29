@@ -80,6 +80,9 @@ import app.heyrobot.core.files.PackWords
 /** A file's page to show: [pixels] and how many pages the file has. */
 class ShownPage(val pixels: ParsedPixels, val pages: Int)
 
+/** A Robot you're paired with: its pairing's id, whose it is, and its mode. */
+data class PairedRobot(val id: String, val name: Phrase, val mode: app.heyrobot.core.link.LinkMode)
+
 /** What the Files screens ask of the phone. Every call may block: never on the main thread. */
 interface FilesPort {
     /** The phone is locked, or a phone lock is on: nothing is read, shown or changed. */
@@ -99,8 +102,11 @@ interface FilesPort {
     fun page(e: FileEntry, page: Int): ShownPage?
     /** The type [e]'s bytes are (its provenance's sniff, else its first bytes'). */
     fun type(e: FileEntry): FileType
-    /** L8: the Robots you're paired with, their pairing's id and whose it is. */
-    fun robots(): List<Pair<String, Phrase>> = emptyList()
+    /**
+     * L8: the Robots you're paired with, their pairing's id, whose it is and its mode (job 6: the send card's Anonymous-mode
+     * line), in one read of :link (review-files-link-asks L3).
+     */
+    fun pairedRobots(): List<PairedRobot> = emptyList()
     /** L8: [e] offered to [pairing]'s Robot, the copy made here ([ask]: as the answer to its request). */
     /** L11: your file into a shared folder, as [sendToRobot]. */
     fun addToFolder(e: FileEntry, pairing: String, folder: String, allowOriginal: Boolean): PeerSent = PeerSent.FAILED
@@ -215,12 +221,12 @@ class PhoneFilesPort(ctx: Context) : FilesPort {
         vault.open(e.id).use { FileSniff.sniff(it.readNBytes(FileSniff.PREFIX), e.from.size) }
     } catch (_: Exception) { FileType.UNKNOWN }
 
-    override fun robots(): List<Pair<String, Phrase>> {
+    override fun pairedRobots(): List<PairedRobot> {
         if (locked() || !LinkSettingsStore.current(app).on) return emptyList()
         val port = LinkPorts.make(app)
         return try {
             val people = port.people()
-            port.pairings().orEmpty().filter { it.phase == PairingPhase.ACTIVE }.map { it.id to LinkNames.of(it, people) }
+            port.pairings().orEmpty().filter { it.phase == PairingPhase.ACTIVE }.map { PairedRobot(it.id, LinkNames.of(it, people), it.mode) }
         } finally {
             port.close()
         }
@@ -331,5 +337,30 @@ class FilesReader(private val ctx: Context, private val open: () -> FileParseLin
         link = null
         once.forEach { it.end("files_screen") }  // l10n: not text (a log code)
         once.clear()
+    }
+}
+
+/**
+ * files-1.5-link job 4: Robot Files' part of a person's page in People, behind the Files tab's gate: whether Files is on, and
+ * the files that went between you and their Robot (names and days only), none while [FilesPort.locked] (the phone locked, or
+ * Robot's phone lock on), with Files off or with nothing tied; Robot Files isn't read then.
+ */
+object PersonFilesPart {
+    fun on(ctx: Context): Boolean = app.heyrobot.sys.FilesSettingsStore.current(ctx).on
+
+    /** A person's page's files, the port built here (review-fix-files-people-drawer Low 1): pages name no PhoneFilesPort. */
+    fun files(ctx: Context, filesOn: Boolean, personId: String, views: List<app.heyrobot.core.link.PairingView>,
+        transfers: () -> List<app.heyrobot.core.link.TransferView>): List<app.heyrobot.core.link.PersonFile> =
+        files(PhoneFilesPort(ctx), filesOn, personId, views, transfers)
+
+    fun files(port: FilesPort, filesOn: Boolean, personId: String, views: List<app.heyrobot.core.link.PairingView>,
+        transfers: () -> List<app.heyrobot.core.link.TransferView>): List<app.heyrobot.core.link.PersonFile> =
+        files(port::locked, port::load, filesOn, personId, views, transfers)
+
+    internal fun files(locked: () -> Boolean, load: () -> IndexLoad, filesOn: Boolean, personId: String,
+        views: List<app.heyrobot.core.link.PairingView>, transfers: () -> List<app.heyrobot.core.link.TransferView>): List<app.heyrobot.core.link.PersonFile> {
+        if (!filesOn || app.heyrobot.core.link.PersonTie.tied(personId, views).isEmpty() || locked()) return emptyList()
+        val entries = load().current?.entries ?: return emptyList()
+        return app.heyrobot.core.link.PersonTie.files(personId, views, entries, transfers(), filesOn = true, linkOn = true)
     }
 }

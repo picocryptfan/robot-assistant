@@ -20,7 +20,7 @@ import app.heyrobot.ui.testing.inDialog
 import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.showSettings
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -50,7 +50,7 @@ class HelpersScreensFrenchTest {
         rule.onRow("Claude").assert(hasText("Anthropic · Claude Opus 5.5", substring = true))
         rule.onRow("Ajouter une IA externe").assertExists()
         rule.onRow("Quand Robot a besoin d’aide").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Demander d’abord · Claude"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("Quand Robot a besoin d’aide").performClick()
         rule.inDialog("Robot ne suggère jamais d’IA externe.").assertExists()
         rule.inDialog("Désactivé").performClick()
@@ -65,7 +65,7 @@ class HelpersScreensFrenchTest {
         rule.showSettings(host) { s, u -> HelperScreen(HelperConfig.CLAUDE_ID, s, snap, u, log.actions, SnackbarHostState(), onBack = {}) }
         rule.onRow("Utiliser Claude").assertExists()
         rule.onRow("Ajouter une clé").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.scrollToText("Voix de Claude")
         rule.onRow("Voix de Claude").performClick()
         rule.inDialog("Emma (britannique, femme)").performClick()
@@ -81,7 +81,7 @@ class HelpersScreensFrenchTest {
         val host = SettingsHost()
         rule.showSettings(host) { s, u -> AddHelperScreen(s, u, log.actions, SnackbarHostState(), onAdded = {}, onBack = {}) }
         rule.onRow("OpenRouter (des centaines de modèles)").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.scrollToText("Ton propre serveur (Ollama, LM Studio, llama.cpp, vLLM…)")
         rule.onRow("Ton propre serveur (Ollama, LM Studio, llama.cpp, vLLM…)").performClick()
         rule.inDialog("L’adresse de ton serveur").assertExists()

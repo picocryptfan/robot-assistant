@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.update
 
+import app.heyrobot.ui.testing.await
 import android.app.job.JobScheduler
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
@@ -29,11 +30,6 @@ class UpdateJobsTest {
     private fun release(version: String, test: Boolean) =
         FoundRelease("o/r", "v$version", version, test, null, "", FileRef(1, "Robot-$version.apk", 10), FileRef(2, "SHA256SUMS", 10))
 
-    private fun waitFor(what: () -> Boolean) {
-        val end = System.currentTimeMillis() + 5_000
-        while (!what() && System.currentTimeMillis() < end) Thread.sleep(10)
-    }
-
     private fun foundWithAWaitingDownload(found: FoundRelease) {
         UpdateStore.update(ctx) { it.copy(found = found, outcome = CheckOutcome.AVAILABLE, firstSeen = 5) }
         UpdateStore.saveSettings(ctx, UpdateSettings(testBuilds = true))
@@ -45,7 +41,7 @@ class UpdateJobsTest {
     @Test fun turningOffTestBuildsDropsAFoundTestBuildAndItsDownload() {
         foundWithAWaitingDownload(release("9.0.0-beta.1", test = true))
         Updater.setSettings(ctx, UpdateSettings(testBuilds = false))
-        waitFor { UpdateStore.state(ctx).found == null }
+        await(5_000, { UpdateStore.state(ctx).found }) { it == null }
         assertNull(UpdateStore.state(ctx).found)
         assertEquals(CheckOutcome.UP_TO_DATE, UpdateStore.state(ctx).outcome)
         assertNull(js.getPendingJob(UpdateJobs.DOWNLOAD))

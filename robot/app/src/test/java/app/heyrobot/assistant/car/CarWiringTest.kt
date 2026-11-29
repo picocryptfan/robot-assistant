@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant.car
 
+import app.heyrobot.Repo
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -8,7 +9,7 @@ import java.io.File
 
 /** The car fixes that live in Android code no unit test can run: the wiring stays (the 1.1.2 audit's car findings). */
 class CarWiringTest {
-    private fun code(path: String) = File("src/main/java/app/heyrobot/$path").readText().replace(Regex("\\s+"), " ")
+    private fun code(path: String) = Repo.collapsed(path)
     private val screen = code("assistant/car/CarModeActivity.kt")
     private val controller = code("assistant/car/CarModeController.kt")
 

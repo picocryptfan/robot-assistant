@@ -121,6 +121,7 @@ screenshot	capture d'écran		-	WP2: « Envoyer une capture d'écran de Signal à
 PIN	NIP		-	WP2: Québec usage (« les mots de passe, NIP, codes ou numéros de carte »)
 voiceprint	empreinte vocale		-	WP2: Home's message after Your voice is deleted
 notification access (Android's)	accès aux notifications		-	WP3: Android's special access, as Android names it (UNVERIFIED on GrapheneOS fr-CA)
+Real-time (notification access)	En temps réel		-	1.4: the kind of notification Android's notification access page lets you allow, as Android names it (UNVERIFIED on a Pixel in fr-CA); car mode's text directions
 Robot Notes	Notes de Robot		-	WP3: the notes app's launcher name and title
 nickname	surnom		-	WP3: People's Nicknames field
 pin / pinned (a memory)	épingler / épinglé		-	WP3: Settings › Memory; « Six choses sont déjà épinglées »
@@ -340,4 +341,10 @@ logbook (spoken log)	carnet		-	The Logbook: « Carnet », « inscris » to add; 
 home network	réseau domestique	réseau local, réseau maison, réseau de la maison, réseau résidentiel, Wi-Fi de la maison	word	Connections, helpers, web: « sur ton réseau domestique », « hors de ton réseau domestique »; the English "your network" / "your own network" (any network you control, not only home) stays « ton réseau » / « ton propre réseau »; « à la maison » still fine in a sentence (« même à la maison »)
 short link	lien court		-	Scam check: the line for a shortened link (ScamWhy.SHORT_LINK)
 scam	arnaque		-	Scam check: every warning opens with it
+Caller ID & spam (Android's role)	Identification de l'appelant et spam		-	1.5 Caller name: the role Robot takes; Android's French label UNVERIFIED on a fr-CA phone
+Caller name (Robot's setting)	Nom de l'appelant		-	1.5 Caller name: the setting's name (Settings › People, notes and calendar › Calls); the role is Caller ID & spam
+seen (a number Robot has seen)	vu (« Robot a déjà vu ce numéro »)		-	1.5 Caller name, design A: the notice's title; never « reconnu », Robot doesn't know who it is
+shortcut (home screen)	raccourci (le)		-	Skills 1.2: Android's own word (« Ajouter à l'écran d'accueil », its launcher's pin dialog)
 Remove	Retirer		-	On buttons that take something off a list or out of a place (a pairing, a shared folder's file, your bridge lines); « Supprimer » is Delete
+tie (a paired Robot to a People entry)	lier		-	files-people-drawer: Tie their Robot, Lier son Robot
+untie (a paired Robot)	délier		-	files-people-drawer: Untie this Robot, Délier ce Robot

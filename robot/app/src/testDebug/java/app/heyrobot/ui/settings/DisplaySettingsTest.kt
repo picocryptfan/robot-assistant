@@ -26,7 +26,7 @@ import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.setShotContent
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.theme.RobotTheme
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -48,10 +48,17 @@ class DisplaySettingsTest {
     @get:Rule val rule = createComposeRule()
     private val ctx: Context = ApplicationProvider.getApplicationContext()
 
+    // Settings › Display shows home's time zone (feat-home-time): one zone on every machine, so the shots match.
+    private val zone0 = java.util.TimeZone.getDefault()
+
     @Before fun freshLook() {
         LookStore.file(ctx).delete()
         LookStore.reload(ctx)
+        java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone("America/Halifax"))
+        app.heyrobot.sys.HomeTimeStore.file(ctx).delete()
     }
+
+    @org.junit.After fun zoneBack() = java.util.TimeZone.setDefault(zone0)
 
     @Test fun theSwitchShowsAndChangesTheColours() {
         val seen = ArrayList<LookSettings>()
@@ -64,7 +71,7 @@ class DisplaySettingsTest {
         rule.onNodeWithText("Classic look").assertDoesNotExist()
         rule.onNodeWithText("Look").assertDoesNotExist()
         rule.onNodeWithText("Light or dark follows your phone.").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         colours.performClick()
         colours.assertIsOff().assert(hasText("Robot's blue"))
         assertEquals(listOf(LookSettings(wallpaperColors = false)), seen)
@@ -121,7 +128,7 @@ class DisplaySettingsTest {
     @Test @Config(fontScale = 2f)
     fun atTwiceTheTextSize() {
         rule.show { DisplaySettingsScreen(LookSettings(), {}, {}) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("display_font200")
     }
 

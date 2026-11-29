@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui
 
+import app.heyrobot.Repo
 import app.heyrobot.Source
 import app.heyrobot.assistant.car.CoveredLine
 import app.heyrobot.core.i18n.Lang
@@ -13,7 +14,7 @@ import java.io.File
 
 /** fix-covered-partial-b (review-covered-partial-b): what car mode's refused Yes says, and where the cards live. */
 class CoveredPartialBTest {
-    private val root = File(System.getProperty("robot.rootDir"))
+    private val root = Repo.root
     private val src = File(root, "app/src/main/java/app/heyrobot")
     private fun code(name: String) = Source.strip(File(src, name).readText(), keepStrings = false)
     private val said = "on my way"

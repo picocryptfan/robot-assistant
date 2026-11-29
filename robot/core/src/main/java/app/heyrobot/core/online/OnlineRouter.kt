@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.online
 
+import app.heyrobot.core.Fold
 import app.heyrobot.core.i18n.Lang
-import java.text.Normalizer
 import java.util.Locale
 
 // Pure. The everyday set's questions about what Robot sent online (docs/plans/everyday-set-plan.md §5.6): "what went
@@ -26,7 +26,7 @@ data class OnlineAsk(override val lang: Lang, val day: OnlineDay) : OnlineComman
 
 object OnlineRouter {
     /** "Était" → "etait", "qu'est-ce" → "quest ce": no accents, apostrophes, case or punctuation. */
-    fun plain(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "") // l10n: not text (words Robot hears)
+    fun plain(s: String): String = Fold.marks(s) // l10n: not text (words Robot hears)
         .lowercase(Locale.ROOT).replace("'", "").replace("’", "").replace(Regex("[^a-z0-9]+"), " ").trim() // l10n: not text (words Robot hears)
 
     /** Polite words before the question, any number of them. */

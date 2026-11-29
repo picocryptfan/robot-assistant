@@ -33,6 +33,7 @@ import app.heyrobot.core.messages.MessageTaint
 import app.heyrobot.core.skills.NameContext
 import app.heyrobot.core.skills.RecentAction
 import app.heyrobot.core.skills.Skill
+import app.heyrobot.core.skills.SkillShortcut
 import app.heyrobot.core.skills.SkillCards
 import app.heyrobot.core.skills.SkillCheck
 import app.heyrobot.core.skills.SkillCommand
@@ -595,9 +596,9 @@ object PanelSkills {
     // ------------------------------------------------------------------ running
 
     /** [s] named in your words, with [values] (plan §7.3): its level, the lock, its card, then its steps. */
-    private suspend fun run(replyId: String, s: Skill, values: Map<String, String>, host: Host, l: Langs) {
+    private suspend fun run(replyId: String, s: Skill, values: Map<String, String>, host: Host, l: Langs, shortcut: Boolean = false) {
         val links = withContext(Dispatchers.IO) { links() }
-        val go = SkillPolicy.decide(s, host.locked, host.phoneLock, host.messages.active, links)
+        val go = SkillPolicy.decide(s, host.locked, host.phoneLock, host.messages.active, links).let { if (shortcut) SkillPolicy.shortcut(it, host.messages.active) else it }
         if (go !is SkillGo.Refused) withContext(Dispatchers.IO) { overLimit(s) }?.let { return reply(replyId, host, it, l) }
         when (go) {
             is SkillGo.Refused -> {
@@ -630,6 +631,33 @@ object PanelSkills {
             SkillGo.Run -> Unit
         }
         SkillRunner.run(replyId, s, values, named = true, host = host, l = l)
+    }
+
+    /**
+     * Skills 1.2: a home-screen shortcut's tap (SkillShortcutActivity's one-time [token]): the skill's card with its
+     * defaults, never its steps at once; or only a line (gone, renamed, a wrong secret, or the token used or expired).
+     */
+    private fun shortcut(token: String): Pair<String, suspend (String, Host) -> Unit> {
+        val l = PanelRoutines.decideLangs(null, null)
+        val open = SkillShortcutActivity.take(token)
+        val s = (open as? SkillShortcut.Open.Card)?.skill
+        return (s?.let { SkillStrings.runTitle("name" to it.name) } ?: SkillStrings.shortcutAny()).shown(l) to { replyId, host ->
+            try {
+                when {
+                    s != null -> {
+                        VoiceLog.add(VoiceEvent.SKILL_RUN, SkillRunCode.SHORTCUT_CARD.id, 0, s.steps.size)
+                        run(replyId, s, s.params.associate { it.name to it.default }, host, l, shortcut = true)
+                    }
+                    else -> {
+                        val line = open as? SkillShortcut.Open.Line ?: SkillShortcut.expired()
+                        VoiceLog.add(VoiceEvent.SKILL_RUN, line.code.id, 0, 0)
+                        reply(replyId, host, line.why, l)
+                    }
+                }
+            } finally {
+                host.finish(replyId)
+            }
+        }
     }
 
     // ------------------------------------------------------------------ deleting (always a tap)
@@ -890,6 +918,7 @@ object PanelSkills {
      * steps, each through its gate again); null when the show isn't one.
      */
     fun onShow(args: Bundle?): Pair<String, suspend (String, Host) -> Unit>? {
+        args?.getString(SkillIntents.ARG_SHORTCUT)?.let { return shortcut(it) }
         val token = args?.getString(SkillIntents.ARG_SKILL) ?: return null
         val l = PanelRoutines.decideLangs(null, null)
         val w = SkillContinue.peek(token)

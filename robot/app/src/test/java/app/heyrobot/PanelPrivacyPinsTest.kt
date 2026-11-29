@@ -12,7 +12,7 @@ import java.io.File
  * search's consent is made from the settings shown.
  */
 class PanelPrivacyPinsTest {
-    private val root = File("src/main/java/app/heyrobot")
+    private val root = File(Repo.root, "app/src/main/java/app/heyrobot")
 
     private fun flat(path: String): Flat {
         val f = File(root, path)
@@ -123,9 +123,41 @@ class PanelPrivacyPinsTest {
         assertHas(free, "if (recent.isNullOrEmpty()) FreeUp.adviceText(mem, modelBytes, recent, now)", "InfoStrings.recentAppsOnCard(recent.size)")
     }
 
+    /**
+     * fix-sec-14-a (security-14 vuln 1): hiding the panel never drops a private file's or a private event's mark, since the
+     * reply it belongs to can still end after the hide (closed: stopped, ended later; hidden for an app: it goes on). Only a
+     * new conversation clears them, and the reply it stopped is never saved (finishReply returns on a reply not current).
+     */
+    @Test fun hidingThePanelKeepsThePrivateMarksUntilANewConversation() {
+        val panel = flat("assistant/PanelController.kt")
+        val hide = panel.body("fun onHide(")
+        assertHas(hide, "PanelFiles.forget(VoiceHub.app)")
+        assertHasNot(hide, "PanelFileAnswer.forget()")
+        assertHasNot(hide, "PanelPrivateEvents.forget()")
+        val files = flat("assistant/PanelFiles.kt").body("fun forget(")
+        assertHasNot(files, "PanelFileAnswer.forget()")
+        assertHasNot(files, "PanelPrivateEvents.forget()")
+        assertInOrder(panel.body("fun newConversation("), "stopGenerating(TtsStop.OTHER)", "PanelFiles.forget(VoiceHub.app)",
+            "PanelFileAnswer.forget()", "PanelPrivateEvents.forget()", "chat.clear()")
+        assertEquals(0, panel.body("private fun finishReply(").at("{ if (!current(replyId)) return"))
+    }
+
     @Test fun webSearchsConsentComesFromTheSettingsShown() {
         val web = flat("ui/settings/WebSearchSettings.kt")
         assertEquals(2, web.count(Regex("""WebSetup\.consentText\(""")))
         assertHas(web, "WebSetup.consentText(it, web)", "WebSetup.consentText(s, web)")
+    }
+
+    /**
+     * polish-rem-5-b 1 (check-polish-rem-5): a helper's turn can call read_calendar (HelperTools.OFFERED holds it), so its
+     * read is prepared for a helper, which reads only the phone's calendar and never opens your private events' vault,
+     * with or without HelperTrust (the trust decides only whether the read goes without "Share with …"). Fails at
+     * 4eac29ffa: the remote prepare sends read_calendar on to TermuxTool.prepareTurn and executor().prepare, the read that
+     * opens the vault, so a private "Physio" reaches the helper.
+     */
+    @Test fun aHelpersCalendarReadLeavesYourPrivateEventsOut() {
+        assertEquals(true, app.heyrobot.core.ToolName.READ_CALENDAR in app.heyrobot.core.HelperTools.OFFERED)
+        val panel = flat("assistant/PanelController.kt")
+        assertEquals(true, panel.has("else if (remote && action is Action.ReadCalendar) withContext(Dispatchers.IO) { executor().prepareForHelper(action) }"))
     }
 }

@@ -15,7 +15,7 @@ import app.heyrobot.core.lock.PhoneLock
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -44,7 +44,7 @@ class PhoneLockFrenchTest {
     @Test fun thePageInFrench() {
         rule.show { PhoneLockScreen(data, act, SnackbarHostState(), onBack = {}) }
         rule.onNodeWithText("Dodo").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("phone_lock_fr")
     }
 }

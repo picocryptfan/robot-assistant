@@ -24,12 +24,15 @@ https only, D2). CN8 needs your own ntfy server, or ntfy.sh with your OK, not th
 import argparse
 import json
 import re
-import ssl
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from fakeserve import QuietHandler, add_server_args, serve  # noqa: E402
 
 TOPIC = re.compile(r'^[-_A-Za-z0-9]{1,64}$')
 TAG = re.compile(r'^[^,]{1,100}$')
@@ -77,12 +80,8 @@ class Fake:
 
 
 def handler(fake, quiet):
-    class H(BaseHTTPRequestHandler):
+    class H(QuietHandler):
         server_version = 'FakeNtfy/1'
-        sys_version = ''
-
-        def log_message(self, fmt, *args):
-            pass
 
         def say(self, line):
             if not quiet:
@@ -149,32 +148,15 @@ def handler(fake, quiet):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description='A fake ntfy server for Robot (nothing is delivered).')
-    p.add_argument('--host', default='127.0.0.1')
-    p.add_argument('--port', type=int, default=8080, help='0 picks a free port, printed as "port <n>"')
+    add_server_args(p, 8080)
     p.add_argument('--topic', default='robot_demo_topic')
     p.add_argument('--token', help='act as a server with users: this Bearer token is the only one accepted')
     p.add_argument('--old', action='store_true', help='answer 404 to /v1/health, as a server older than it')
     p.add_argument('--limit', type=int, help='answer 429 after this many publishes')
-    p.add_argument('--cert', help='PEM certificate chain: serve https')
-    p.add_argument('--key', help='PEM private key for --cert')
-    p.add_argument('--quiet', action='store_true', help='print no request lines')
     a = p.parse_args(argv)
     if not TOPIC.match(a.topic):
         p.error('a topic has only letters, digits, _ and -, at most 64')
-    httpd = ThreadingHTTPServer((a.host, a.port), handler(Fake(a.topic, a.token, a.old, a.limit), a.quiet))
-    httpd.daemon_threads = True
-    if a.cert:
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        ctx.load_cert_chain(a.cert, a.key)
-        httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
-    print(f'port {httpd.server_address[1]}', flush=True)
-    try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        httpd.server_close()
+    serve(handler(Fake(a.topic, a.token, a.old, a.limit), a.quiet), a)
 
 
 if __name__ == '__main__':

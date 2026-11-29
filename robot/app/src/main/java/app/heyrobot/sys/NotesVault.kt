@@ -339,5 +339,5 @@ object NotesFiles {
 
     /** The device is locked (the unlock-only key can't be used). Unknown counts as locked. */
     private fun deviceLocked(ctx: Context): Boolean =
-        try { ctx.getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked } catch (_: Exception) { true }
+        Assistant.deviceLocked(ctx)
 }

@@ -191,7 +191,7 @@ object Rehear {
     fun keepHalves(wordsWhole: Int, wordsHalves: Int): Boolean = wordsHalves > wordsWhole
 
     /** Words in a decoded text, as the check counts them. */
-    fun words(text: String): Int = text.split(Regex("\\s+")).count { w -> w.any(Char::isLetterOrDigit) }
+    fun words(text: String): Int = text.split(Spaces.RUN).count { w -> w.any(Char::isLetterOrDigit) }
 }
 
 /**

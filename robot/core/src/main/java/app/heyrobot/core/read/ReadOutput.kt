@@ -34,6 +34,13 @@ object ReadOutput {
         return OutputGuard.decide(ReadGate.utterance(piece), context(route, phone), s) is OutputDecision.Speak
     }
 
+    /**
+     * May a step line (app StepVoice) be said now? fix-sec-14-k: a note read step by step is as private as the note, so
+     * each line is personal and takes [mayPlay]'s check. The steps window is on the phone: no fallback rule.
+     */
+    fun mayPlayStep(line: String, route: RoutineRoute, phone: PhoneState, s: GuardSettings): Boolean =
+        mayPlay(ReadPiece(line, 0, line.length), route, phone, startedOnPhone = true, s)
+
     /** AudioManager's focus change as the reading sees it: a ducking loss pauses too (speech isn't heard under a duck). */
     fun focus(change: Int): ReadFocus = when (change) {
         FOCUS_LOSS -> ReadFocus.LOST

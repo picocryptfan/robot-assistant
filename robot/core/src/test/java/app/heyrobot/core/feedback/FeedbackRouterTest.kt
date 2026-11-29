@@ -2,7 +2,11 @@
 package app.heyrobot.core.feedback
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import app.heyrobot.core.ChatTurn
+import app.heyrobot.core.TurnRole
 import org.junit.Test
 
 /** 0.7: the panel's feedback phrases, English and Québec French, before the model; a question stays a question. */
@@ -66,5 +70,34 @@ class FeedbackRouterTest {
             "Is it a bug report?", "I found a bug in my code", "what's an idea for dinner", "reporting a bug", "the bug report was long",
             "comment signaler un bogue dans Excel?", "j'ai une question", "feedback", "send a text to mom", "", "   ", "hey robot"))
             assertNull(s, FeedbackRouter.route(s))
+    }
+
+    /** feedback-voice-log: "that didn't work" alone marks the moment; with more words, or asked, it's for Robot. */
+    @Test fun thatDidntWorkMarksTheMomentOnlyAlone() {
+        val mark = FeedbackCommand(FeedbackKind.BUG, null, mark = true)
+        for (s in listOf("that didn't work", "That didn’t work.", "hey robot, it didn't work", "this did not work", "that didn't work again",
+            "it didn't work either", "ça n'a pas marché", "Ça a pas marché!", "cela n'a pas fonctionné", "ça n'a pas marché du tout", "ça n'a pas marché encore"))
+            assertEquals(s, mark, FeedbackRouter.route(s))
+        for (s in listOf("that didn't work, try 5 minutes", "it didn't work?", "why didn't that work", "the timer didn't work", "ça marche pas",
+            "ça n'a pas marché?", "that works", "it didn't work out with my landlord"))
+            assertEquals(s, null, FeedbackRouter.route(s)?.takeIf { it.mark })
+        assertFalse(FeedbackRouter.route("that's a bug")!!.mark)
+    }
+
+    /** fix-feedback-voice-log Lows: "no" and its kin before it, "for me", « encore », « pantoute » mark too; M1: an answer of the model's. */
+    @Test fun thatDidntWorkMarksAfterNoAndTheModelsAnswerIsReplied() {
+        val mark = FeedbackCommand(FeedbackKind.BUG, null, mark = true)
+        for (s in listOf("No, that didn't work", "nope it didn't work", "well that didn't work for me", "Non, ça a pas marché", "ben ça a encore pas marché",
+            "ça a pas marché pantoute", "hey robot, no, that didn't work"))
+            assertEquals(s, mark, FeedbackRouter.route(s))
+        for (s in listOf("no", "no that didn't work, try 5 minutes", "no, it didn't work out with my landlord"))
+            assertEquals(s, null, FeedbackRouter.route(s)?.takeIf { it.mark })
+        val q = ChatTurn("q1", TurnRole.USER, "how do I reset my router?", 1)
+        val a = ChatTurn("a1", TurnRole.ASSISTANT, "Hold the button 10 seconds.", 2)
+        assertTrue(FeedbackRouter.toAnswer(listOf(q, a), null))
+        assertTrue(FeedbackRouter.toAnswer(listOf(q, a.copy(fromHelper = true)), "a0"))
+        assertFalse(FeedbackRouter.toAnswer(listOf(q, a), "a1"))
+        assertFalse(FeedbackRouter.toAnswer(listOf(q, a.copy(error = true)), null))
+        assertFalse(FeedbackRouter.toAnswer(listOf(q), null))
     }
 }

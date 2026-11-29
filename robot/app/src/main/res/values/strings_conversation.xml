@@ -87,7 +87,6 @@
     <string name="conv_saved_where">It\'s in Robot › Transcripts, to read, export or delete.</string>
     <string name="conv_similar_one">Two speakers sounded alike: open it to merge them if they are one person.</string>
     <string name="conv_similar_pairs">%1$d pairs of speakers sounded alike: open it to merge the ones who are one person.</string>
-    <string name="conv_new">New</string>
     <string name="conv_paused_user">Paused. Tap Resume to go on.</string>
     <string name="conv_paused_mic">Paused: another app is using the microphone. It goes on by itself when the microphone is free.</string>
     <string name="conv_paused_call">Paused for a call. It goes on by itself after.</string>
@@ -397,5 +396,17 @@
     <string name="conv_where_other_started">Where did the other person start?</string>
     <string name="conv_who_said_rest">Who said the rest?</string>
     <string name="conv_quoted">“%1$s”</string>
-    <string name="conv_stopped_quiet">Stopped: nothing heard for %1$d minutes. The transcript is saved.</string>
+    <string name="conv_idle_notice">Nothing heard for %1$d minutes, so I turned the microphone off. The transcript is saved.</string>
+    <string name="conv_idle_notice_wake">Nothing heard for %1$d minutes, so I stopped transcribing. The transcript is saved.</string>
+    <string name="conv_paused_notice">Paused for %1$d minutes, so I stopped. The transcript is saved.</string>
+    <string name="conv_again_say">To start again, say “%1$s”.</string>
+    <string name="conv_again_unlock">To start again, unlock your phone and say “%1$s”.</string>
+    <string name="conv_again_tap_notice">To start again, tap this notification, then Start.</string>
+    <string name="conv_again_tap">To start again, tap Start.</string>
+    <string name="conv_again_unlock_tap_notice">To start again, unlock your phone, then tap this notification and Start.</string>
+    <string name="conv_again_unlock_tap">To start again, unlock your phone, then tap Start.</string>
+    <string name="conv_idle_two">%1$s %2$s</string>
+    <string name="conv_idle_spoken">Nothing heard for %1$d minutes, so I stopped listening.</string>
+    <string name="conv_idle_spoken_wake">Nothing heard for %1$d minutes, so I stopped transcribing.</string>
+    <string name="conv_idle_phrase">%1$s, start transcribing</string>
 </resources>

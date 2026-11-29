@@ -172,9 +172,10 @@ class BackupStreamPinTest {
          * Earbud buttons the same way: headset.json's never-shown "buttonsWhileTalking" (false) became "earbudButtons" (on),
          * so a stored false is never read (RestoreOldHeadsetKeyTest); backup-content's input changed and only it.
          * Keep listening (idea 7) the same way: headset.json always holds panelFollowUp now, so backup-content's input changed and only it.
+         * polish-car-1 the same way: car.json (version 2) holds "screenOn" in place of "keepScreenOn", so backup-content's input changed and only it.
          */
         val PINNED = """
-backup-content ef6ff01afeae31190b1fb3f9542558f495214109f3044dc46c6c77e66aeb05a8
+backup-content 6aac02119d43d05ffcea98e5b7bd35fc478a070a825d8b72785d546f4ae7263e
 stream-1 5735a2f3c7e66c08f62acf11eb714629700b308bd26850bb0966d20084b23083
 stream-65535 433cc4ff3f8e3014028baa16af4ec09c07c14a2d45b70aca2c0e3b7e414fec8f
 stream-65536 4537ca2f42d664368994346ad30c2f132e3b0a3563f8e879dfcc29abbb9808cf

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.lists
 
+import app.heyrobot.ui.testing.waitForSay
 import android.content.Intent
 import androidx.compose.material3.SnackbarHostState
 import app.heyrobot.core.link.ListShare
@@ -49,7 +50,7 @@ import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.inDialog
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -150,7 +151,7 @@ class ListsScreenTest {
     private fun waitFor(text: String, substring: Boolean = false) =
         rule.waitUntil(5_000) { runCatching { rule.onNodeWithText(text, substring = substring).assertExists() }.isSuccess }
 
-    private fun says(text: String) = rule.waitUntil(5_000) { log.lastOrNull() == "say $text" }
+    private fun says(text: String) = rule.waitForSay(log, text)
 
     // ------------------------------------------------------------------ the lists screen
 
@@ -162,7 +163,7 @@ class ListsScreenTest {
         rule.onNodeWithText("3 items left").assertExists()
         rule.onNodeWithText("Oat milk, eggs, bread").assertExists()
         rule.onNodeWithText("1 item left").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("lists_screen")
         rule.onNodeWithText("Shopping").performClick()
         assertEquals(shopping, opened)
@@ -312,7 +313,7 @@ class ListsScreenTest {
         rule.onNodeWithText("Oat milk").assertExists()
         rule.onNodeWithText("2 L").assertExists()
         rule.onNodeWithText("Added while the phone was locked").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("lists_page")
         // Typed: commas and "and" split, the article off, the quantity read.
         rule.onNode(hasSetTextAction()).performTextInput("some coffee and 3 avocados")

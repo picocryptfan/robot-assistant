@@ -19,7 +19,7 @@ import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -55,7 +55,7 @@ class SentReportsScreenTest {
         rule.onNodeWithText("What you said", substring = true).assertExists()
         rule.onNodeWithText("Screenshot", substring = true).assertExists()
         rule.onNodeWithText("Your words only", substring = true).assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun anEmptyListSaysSoAndHasNoDeleteAll() {

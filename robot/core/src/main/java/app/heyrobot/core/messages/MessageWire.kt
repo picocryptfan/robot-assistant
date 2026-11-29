@@ -34,6 +34,8 @@ object MessagesProtocol {
     const val REQ_MISSED = 8
     /** 1.3, a hold asked for (core messages/Hold.kt): HoldPlan's ask in, its result out. */
     const val REQ_HOLD = 9
+    /** 1.4, the car screen's Directions panel: CarDirectionsNow.ask in, CarDirectionsNow out (car/CarDirectionsHold.kt). */
+    const val REQ_DIRECTIONS = 10
     /** Every answer. */
     const val ANSWER = 100
 

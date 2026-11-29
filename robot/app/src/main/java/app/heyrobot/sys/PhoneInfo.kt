@@ -13,6 +13,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.pm.ResolveInfo
 import android.net.Uri
 import android.net.VpnService
 import android.os.BatteryManager
@@ -90,7 +91,7 @@ object PhoneInfo {
         val left = try { bm.computeChargeTimeRemaining() } catch (_: Exception) { -1L }
         val percent = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).takeIf { it in 0..100 }
             ?: sticky?.let { s -> s.getIntExtra(BatteryManager.EXTRA_LEVEL, 0) * 100 / s.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1) } ?: 0
-        return BatteryFacts(percent, charging, full, temp, if (left > 0) (left / 60_000).toInt() else null)
+        return BatteryFacts(percent, charging, full, temp, if (left > 0) (left / 60_000).toInt() else null, BatteryLog.plugged(sticky))
     }
 
     fun memory(ctx: Context): MemoryFacts {
@@ -104,8 +105,7 @@ object PhoneInfo {
         val pm = ctx.packageManager
         val ssm = ctx.getSystemService(StorageStatsManager::class.java)
         val user = Process.myUserHandle()
-        val packages = pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_ALL)
-            .map { it.activityInfo.packageName }.distinct()
+        val packages = launcherPackages(ctx)
         return packages.mapNotNull { pkg ->
             try {
                 val st = ssm.queryStatsForPackage(StorageManager.UUID_DEFAULT, pkg, user)
@@ -127,6 +127,25 @@ object PhoneInfo {
     private inline fun <T> safe(f: () -> T): T? = try { f() } catch (_: Exception) { null }
 
     fun label(ctx: Context, pkg: String): String = ctx.packageManager.let { pm -> pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() }
+
+    /** [label], or the package name itself when the app can't be found. */
+    fun labelOr(ctx: Context, pkg: String): String = try { label(ctx, pkg) } catch (_: Throwable) { pkg }
+
+    /**
+     * The settings pickers' app list (App pause, Missed, a phone lock's apps): the apps [query] finds (every launcher app
+     * unless told), each package once, those [keep] lets through, as package to [label], sorted by label, case aside; empty
+     * if the query fails. Each picker keeps its own [flags] (Missed queries with 0 and shows the activity's label).
+     */
+    fun launcherApps(ctx: Context, keep: (String) -> Boolean, flags: Int = PackageManager.MATCH_ALL,
+                     query: Intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+                     label: (ResolveInfo) -> String = { labelOr(ctx, it.activityInfo.packageName) }): List<Pair<String, String>> = try {
+        ctx.packageManager.queryIntentActivities(query, flags).distinctBy { it.activityInfo.packageName }
+            .filter { keep(it.activityInfo.packageName) }
+            .map { it.activityInfo.packageName to label(it) }
+            .sortedBy { it.second.lowercase() }
+    } catch (_: Throwable) {
+        emptyList()
+    }
 
     private fun launcherPackages(ctx: Context): Set<String> =
         ctx.packageManager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.MATCH_ALL)
@@ -260,6 +279,8 @@ object SettingsIntents {
         SettingsPage.FREE_UP -> listOf(Intent(StorageManager.ACTION_MANAGE_STORAGE), Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS))
         // 0.7: Robot's own Settings › Memory, in the main app (AppPages).
         SettingsPage.MEMORY -> listOf(HandOffApps.robotPage(ctx, AppPages.MEMORY))
+        // R-3.1: Robot's notifications in Android's settings (the permission, the app's switch and each channel).
+        SettingsPage.NOTIFICATIONS -> listOf(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName))
         else -> emptyList()
     }.map { it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }
 

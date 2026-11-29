@@ -2,6 +2,7 @@
 package app.heyrobot.core.memory
 
 import app.heyrobot.core.ToolGroup
+import app.heyrobot.core.ToolName
 import app.heyrobot.core.ToolRouter
 import app.heyrobot.core.files.FilesRouter
 import app.heyrobot.core.i18n.InfoStrings
@@ -79,10 +80,38 @@ object MemoryWhere {
 
     /**
      * The recall [question] asks for ("your car", « ta voiture », "where you parked"), or null when it isn't one, or when the
-     * files router or ToolRouter's FILES group claims its words ("where's my lease": fix-124-recall-b, Files first).
+     * files router or ToolRouter's FILES group claims its words ("where's my lease": fix-124-recall-b, Files first). m25-1
+     * (code-review-14): nor when it asks the calendar, a reminder or an alarm ("Where's my meeting at 3?"), unless it's
+     * about parking: an item that only shares a word ("level 3") isn't where your meeting is.
      */
     fun recall(question: String): MemoryCommand.Recall? =
-        if (FilesRouter.route(question) != null || ToolGroup.FILES in ToolRouter.route(question)) null else heard(question)
+        if (FilesRouter.route(question) != null || ToolGroup.FILES in ToolRouter.route(question)) null
+        else heard(question)?.takeIf { it.parking || !dated(head(it.about) ?: question) }
+
+    /**
+     * m25-1 round b: the head noun of what's asked about, so a calendar word that only describes it ("morning pills", « pilules
+     * du matin », "my car this morning") leaves it memory's, and a calendar thing ("morning meeting", « réunion du matin »)
+     * doesn't. English puts the head last, before what follows it ("at 3", "for tomorrow", "this morning"); French first,
+     * past the words that come before a noun (« prochain », « deuxième »). Null when there's none: the whole question decides.
+     */
+    private fun head(about: String): String? {
+        val w = about.split(' ').filter { it.isNotEmpty() }
+        val rest = w.drop(1)
+        return when (w.firstOrNull()) {
+            in EN_OWN -> rest.takeWhile { it !in EN_AFTER }.lastOrNull()?.removeSuffix("'s")
+            in FR_OWN -> rest.firstOrNull { it !in FR_BEFORE }
+            else -> null
+        }
+    }
+    private val EN_OWN = setOf("your", "our") // l10n: not text (the recall's search words)
+    private val FR_OWN = setOf("ton", "ta", "tes", "notre", "nos") // l10n: not text (the recall's search words)
+    private val EN_AFTER = setOf("at", "for", "about", "on", "in", "from", "with", "to", "of", "by", "before", "after", "this", "that", // l10n: not text (words Robot hears)
+        "tomorrow", "today", "tonight", "yesterday", "next", "last", "when") // l10n: not text (words Robot hears)
+    private val FR_BEFORE = setOf("prochain", "prochaine", "premier", "première", "dernier", "dernière", "deuxième", "second", "seconde", // l10n: not text (words Robot hears)
+        "petit", "petite", "grand", "grande", "nouveau", "nouvel", "nouvelle", "autre") // l10n: not text (words Robot hears)
+
+    private fun dated(question: String): Boolean =
+        ToolGroup.CALENDAR in ToolRouter.route(question) || ToolName.SET_ALARM in ToolRouter.asked(question)
 
     private fun heard(question: String): MemoryCommand.Recall? {
         val q = question.trim().replace('’', '\'').lowercase().replace(Regex("\\s+"), " ").removePrefix("robot, ").removePrefix("robot ")

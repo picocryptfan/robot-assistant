@@ -246,9 +246,12 @@ object LinkBackupCodec {
             only(r, PUSH_KEYS)
             val k = LinkBytes.unhex(r.get("p256dh") as String, (r.get("p256dh") as String).length / 2) ?: throw Bad() // l10n: not text (JSON keys)
             val a = LinkBytes.unhex(r.get("auth") as String, (r.get("auth") as String).length / 2) ?: throw Bad() // l10n: not text (JSON keys)
-            PushRoute(r.get("endpoint") as String, k, a) // l10n: not text (a JSON key)
+            val e = r.get("endpoint") as String // l10n: not text (a JSON key)
+            // A peer's address, as PairHello's: out on the internet, never one on your own network (security-14).
+            if (!PushRoute.peerEndpointOk(e)) throw Bad()
+            PushRoute(e, k, a)
         }
-        val levels = LinkLevels.decode(LinkBytes.unhex(j.get("levels") as String, (j.get("levels") as String).length / 2) ?: throw Bad()) ?: throw Bad() // l10n: not text (JSON keys)
+        val levels = LinkLevels.decodeSaved(LinkBytes.unhex(j.get("levels") as String, (j.get("levels") as String).length / 2) ?: throw Bad()) ?: throw Bad() // l10n: not text (JSON keys)
         return LinkPairingBackup(j.get("id") as String, LinkMode.of(j.get("mode") as Int) ?: throw Bad(), number(j, "created"), j.get("name") as String, // l10n: not text (JSON keys)
             bytes(j, "caps", LinkCaps.BITMAP), bytes(j, "identity", IDENTITY), push, j.opt("person") as String?, // l10n: not text (JSON keys)
             j.opt("preset")?.let { LinkLevels.preset(it as Int) ?: throw Bad() }, levels, // l10n: not text (a JSON key)

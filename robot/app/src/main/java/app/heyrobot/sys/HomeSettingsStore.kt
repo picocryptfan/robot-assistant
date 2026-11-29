@@ -4,6 +4,7 @@ package app.heyrobot.sys
 import android.content.Context
 import app.heyrobot.core.HomeSettings
 import app.heyrobot.core.RLog
+import app.heyrobot.core.fileStamp
 import app.heyrobot.core.writeAtomic
 import java.io.File
 import java.nio.channels.FileChannel
@@ -26,7 +27,7 @@ object HomeSettingsStore {
     }
 
     /** today-fix-d: changes with each write by either process (a new file renamed over the old one). */
-    fun stamp(ctx: Context): Long = file(ctx).let { if (it.isFile) it.lastModified() * 31 + it.length() else 0L }
+    fun stamp(ctx: Context): Long = fileStamp(file(ctx))
 
     private const val LOCK = "home_settings.lock" // l10n: not text (a file name)
 

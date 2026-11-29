@@ -87,6 +87,36 @@ internal fun featureText(f: GuideFeature): Pair<Int, Int> = when (f) {
     GuideFeature.CAR_SOUND -> R.string.guide_f_car_sound to R.string.guide_f_car_sound_d
     GuideFeature.NO_EMPTY_REPLY -> R.string.guide_f_no_empty_reply to R.string.guide_f_no_empty_reply_d
     GuideFeature.KEPT_QUESTIONS_SURE -> R.string.guide_f_kept_questions_sure to R.string.guide_f_kept_questions_sure_d
+    GuideFeature.CAR_RESUME -> R.string.guide_f_car_resume to R.string.guide_f_car_resume_d
+    GuideFeature.CAR_PAIR -> R.string.guide_f_car_pair to R.string.guide_f_car_pair_d
+    GuideFeature.CAR_DIRECTIONS -> R.string.guide_f_car_directions to R.string.guide_f_car_directions_d
+    GuideFeature.SERIES_DELETE -> R.string.guide_f_series_delete to R.string.guide_f_series_delete_d
+    GuideFeature.TIMERS_KEPT -> R.string.guide_f_timers_kept to R.string.guide_f_timers_kept_d
+    GuideFeature.CAN_DO_ASK -> R.string.guide_f_can_do_ask to R.string.guide_f_can_do_ask_d
+    GuideFeature.CONVERSATION_STOP -> R.string.guide_f_conversation_stop to R.string.guide_f_conversation_stop_d
+    GuideFeature.BATTERY_HOURS -> R.string.guide_f_battery_hours to R.string.guide_f_battery_hours_d
+    GuideFeature.PEOPLE_TIE -> R.string.guide_f_people_tie to R.string.guide_f_people_tie_d
+    GuideFeature.PAIRED_WORDS -> R.string.guide_f_paired_words to R.string.guide_f_paired_words_d
+    GuideFeature.CAR_TURNS -> R.string.guide_f_car_turns to R.string.guide_f_car_turns_d
+    GuideFeature.CAR_LOOK -> R.string.guide_f_car_look to R.string.guide_f_car_look_d
+    GuideFeature.CAR_TALK -> R.string.guide_f_car_talk to R.string.guide_f_car_talk_d
+    GuideFeature.CAR_STOP -> R.string.guide_f_car_stop to R.string.guide_f_car_stop_d
+    GuideFeature.CAR_CALLS -> R.string.guide_f_car_calls to R.string.guide_f_car_calls_d
+    GuideFeature.CAR_ROUTE -> R.string.guide_f_car_route to R.string.guide_f_car_route_d
+    GuideFeature.CAR_NAMES -> R.string.guide_f_car_names to R.string.guide_f_car_names_d
+    GuideFeature.CAR_REMINDER -> R.string.guide_f_car_reminder to R.string.guide_f_car_reminder_d
+    GuideFeature.OWN_ALERTS -> R.string.guide_f_own_alerts to R.string.guide_f_own_alerts_d
+    GuideFeature.REPEATS_KEPT -> R.string.guide_f_repeats_kept to R.string.guide_f_repeats_kept_d
+    GuideFeature.REMINDERS_SURE -> R.string.guide_f_reminders_sure to R.string.guide_f_reminders_sure_d
+    GuideFeature.TODAY_REMINDERS -> R.string.guide_f_today_reminders to R.string.guide_f_today_reminders_d
+    GuideFeature.CALENDAR_AS_IS -> R.string.guide_f_calendar_as_is to R.string.guide_f_calendar_as_is_d
+    GuideFeature.CALENDAR_ALERTS -> R.string.guide_f_calendar_alerts to R.string.guide_f_calendar_alerts_d
+    GuideFeature.LINK_REMINDER -> R.string.guide_f_link_reminder to R.string.guide_f_link_reminder_d
+    GuideFeature.LINK_ARRIVES -> R.string.guide_f_link_arrives to R.string.guide_f_link_arrives_d
+    GuideFeature.LINK_ONE_MODE -> R.string.guide_f_link_one_mode to R.string.guide_f_link_one_mode_d
+    GuideFeature.LINK_BUSY -> R.string.guide_f_link_busy to R.string.guide_f_link_busy_d
+    GuideFeature.LINK_EVERYDAY -> R.string.guide_f_link_everyday to R.string.guide_f_link_everyday_d
+    GuideFeature.PAIR_WALK -> R.string.guide_f_pair_walk to R.string.guide_f_pair_walk_d
 }
 
 /** The pages 1.5 added: their title and intro; their rows are the features on them. */

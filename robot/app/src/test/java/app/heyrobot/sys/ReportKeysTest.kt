@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
+import app.heyrobot.Repo
 import app.heyrobot.BuildConfig
 import app.heyrobot.core.feedback.ReportKey
 import java.io.File
@@ -43,7 +44,7 @@ class ReportKeysTest {
         val src = File("src/debug/java/app/heyrobot/sys/ReportTestKey.kt")
         val key = src.readText().substringAfter("KEY = \"").substringBefore('"')
         val lookup = "app.heyrobot.sys.ReportTestKey"
-        assertTrue(File("src/main/java/app/heyrobot/sys/ReportKeys.kt").readText().contains("\"$lookup\""))
+        assertTrue(File(Repo.root, "app/src/main/java/app/heyrobot/sys/ReportKeys.kt").readText().contains("\"$lookup\""))
         fun hits(vararg entries: Pair<String, ByteArray>): String {
             val apk = File.createTempFile("report-key", ".apk")
             try {

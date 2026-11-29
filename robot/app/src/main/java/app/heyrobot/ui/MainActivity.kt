@@ -738,6 +738,11 @@ fun RobotAppUi(activity: MainActivity) {
         permissionTick++
         // Idea 5: a heads-up turned on before the calendar was allowed is scheduled now, not at the next change.
         if (HeadsUpAlarms.calendarGranted(result)) HeadsUpAlarms.armSoon(activity)
+        // polish-r2r-4-e: a plan you accepted that Robot couldn't add lands in your calendar now, not at the next desk view.
+        Calendars.Plan.allowed(result) {
+            val c = app.heyrobot.sys.LinkClient(activity.applicationContext)
+            kotlin.concurrent.thread(name = "robot-backfill") { try { c.backfill() } finally { c.close() } } // l10n: not text (a thread's name)
+        }
         if (result.values.any { !it }) tell(R.string.home_not_allowed, android(AndroidPath.APP_PERMISSIONS))
     }
     // Photos and videos (0.4.0): "Select photos" grants only READ_MEDIA_VISUAL_USER_SELECTED, which is allowed too.

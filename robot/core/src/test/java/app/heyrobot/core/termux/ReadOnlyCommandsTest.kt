@@ -12,11 +12,11 @@ class ReadOnlyCommandsTest {
     @Test fun allowedForms() {
         for (s in listOf(
             "pwd", "whoami", "id", "date", "date +%F", "uptime", "uname -a", "nproc", "free -h", "df -h", "arch", "hostname", "hostname -I",
-            "ls", "ls -la ~", "ls ~/notes", "ls *.txt", "ls \$HOME/notes", "ls \"\$HOME\"/x", "du -sh ~", "stat notes.md", "file x.bin", "wc -l notes.md",
+            "ls", "ls -la ~", "ls ~/notes", "ls \$HOME/notes", "ls \"\$HOME\"/x", "du -sh ~", "stat notes.md", "file x.bin", "wc -l notes.md",
             "head -n 5 notes.md", "tail -n 20 ~/logs/sync.log", "cat notes.md", "cat",
             "find ~ -name '*.md'", "find ~/notes -type f -mtime -1",
             "grep -n todo notes.md", "grep -rn TODO ~/projects", "grep -e x -e y notes.md",
-            "ps", "ps -eo pid,pcpu,comm --sort=-pcpu | head -5", "ps aux | grep ssh", "ps -ef", "top -b -n 1", "top -bn1", "ls ~/storage/shared",
+            "ps", "ps -eo pid,pcpu,comm --sort=-pcpu | head -5", "ps aux | grep ssh", "ps -ef", "top -b -n 1", "top -bn1",
             "which git", "type ls", "command -v git",
             "pkg list-installed", "dpkg -l", "apt list --installed",
             "termux-battery-status", "termux-audio-info", "termux-camera-info", "termux-tts-engines",
@@ -68,5 +68,17 @@ class ReadOnlyCommandsTest {
             // Hidden characters.
             "ls​", "lѕ",
         )) assertFalse("'${CommandAnalyzer.visible(s)}' shouldn't be allowed", ok(s))
+    }
+
+    /**
+     * security-14 (the user's yes, 15 Nov 2026): a listing of shared storage shows your photos' and documents' names, and an
+     * unquoted glob or brace list makes words after Robot checked the command: each asks first.
+     */
+    @Test fun sharedStorageListingsGlobsAndBraceWordsAskFirst() {
+        for (s in listOf("ls -R ~/storage/shared/DCIM", "find ~/storage/shared", "ls ~/storage/shared", "ls /sdcard", "du -sh ~/storage/dcim",
+            "find ~ *", "ls ~/*", "ls *.txt", "find ~ -name *.md", "find ~ -type f {-delete,-print}", "ls ~/{a,b}", "ls ~/x{1..3}"))
+            assertFalse("'$s' shouldn't be read-only", ok(s))
+        for (s in listOf("ls ~", "cat ~/notes.txt", "find ~ -name '*.txt'", "find ~ -name \\*.txt", "ls '{a,b}'"))
+            assertTrue("'$s' should stay read-only", ok(s))
     }
 }

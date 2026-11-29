@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant.car
 
+import app.heyrobot.Repo
 import java.io.File
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The car widget's helpers are called where they must be, read from the source (no Android here). */
 class CarWidgetWiringSourceTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private fun src(path: String) = File(root, "app/src/main/java/app/heyrobot/$path").readText()
     private val car = src("assistant/car/CarModeActivity.kt")
     private val settings = src("ui/settings/CarLayoutSettings.kt")

@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.people
 
-import android.app.Application
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.RemoteInput
@@ -126,7 +125,7 @@ object MessageTap {
     private fun rebuild(ctx: Context, l: CheogramListener) {
         val allow = file(ctx).settings.allowlist
         val active = try { l.activeNotifications.orEmpty() } catch (_: Throwable) { emptyArray() }
-        val threads = active.filter { allow.allows(it.packageName) != null }.mapNotNull { parse(ctx, it) }
+        val threads = active.filter { !it.isOngoing && allow.allows(it.packageName) != null }.mapNotNull { parse(ctx, it) } // car-directions-1: the gate's rule
         buffer.connected(threads, System.currentTimeMillis())
     }
 
@@ -206,6 +205,8 @@ object MessageTap {
         val allow = file(ctx).settings.allowlist
         // A work profile's copy of an allowed app is that profile's: never read, counted or announced here.
         if (sbn.user != android.os.Process.myUserHandle()) null
+        // Ongoing notices (a call in progress, say; they arrive with Real-time allowed) are dropped before anything is read.
+        else if (sbn.isOngoing) null
         else if (allow.allows(sbn.packageName) == null || !trusted(ctx, sbn.packageName)) null
         else (NotificationParsing.parse(snapshot(sbn), allow) as? Parsed.Thread)?.thread
     } catch (_: Throwable) {
@@ -252,12 +253,17 @@ object MessageTap {
     fun markRead(ctx: Context, conversation: String): Boolean {
         val held = buffer.thread(conversation) ?: return false
         val (sbn, t) = fresh(ctx, held.notificationKey) ?: return false
-        val ref = t.markRead ?: return false
+        return markFrom(ctx, held, sbn, t)
+    }
+
+    /** Fires the mark-as-read action of [sbn] (the [held] conversation's notification, just read again as [fresh]), after ReplyGuard's check. */
+    internal fun markFrom(ctx: Context, held: MessageThread, sbn: StatusBarNotification, fresh: MessageThread): Boolean {
+        val ref = app.heyrobot.core.messages.ReplyGuard.markTarget(held, fresh) ?: return false
         if (!app.heyrobot.core.messages.ReplyGuard.markable(ref, app.heyrobot.sys.Assistant.locked(ctx))) return false
         val action = sbn.notification.actions?.getOrNull(ref.index) ?: return false
         return try {
             action.actionIntent.send()
-            log(ctx, VoiceEvent.MSG_MARK, MarkKind.READ.id, MsgAppCode.of(t.app).id)
+            log(ctx, VoiceEvent.MSG_MARK, MarkKind.READ.id, MsgAppCode.of(fresh.app).id)
             true
         } catch (_: Throwable) {
             false
@@ -336,7 +342,7 @@ object MessageTap {
     /** The main process's own small log (the voice log screen shows both). Codes and counts only. */
     private fun log(ctx: Context, e: VoiceEvent, a: Int, b: Int = 0) {
         try {
-            if (!Application.getProcessName().contains(':')) VoiceLog.init(Paths.voiceLogMain(ctx))
+            Paths.initMainLog(ctx)
             VoiceLog.add(e, a, b)
         } catch (_: Throwable) {}
     }

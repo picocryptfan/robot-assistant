@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.lock
 
+import app.heyrobot.Repo
 import app.heyrobot.Source
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -14,7 +15,7 @@ import java.io.File
  * settings for a turn narrows them with core SomeoneElseLock and PhoneLockNow.someoneElse.
  */
 class SomeoneElseNarrowingTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private fun code(path: String) = Source.strip(File(root, "app/src/main/java/app/heyrobot/$path").readText(), keepStrings = false)
 
     @Test fun messagesLockScreenSettingNarrowed() {

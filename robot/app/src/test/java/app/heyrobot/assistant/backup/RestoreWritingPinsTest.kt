@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant.backup
 
+import app.heyrobot.Repo
 import app.heyrobot.Source
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -14,7 +15,7 @@ class RestoreWritingPinsTest {
 
     /** seal-transcripts: Robolectric has no Android Keystore; the transcripts' store takes soft keys. */
     @org.junit.Before fun transcriptKeys() { app.heyrobot.sys.Transcripts.testKeys(app.heyrobot.sys.SoftListsKeys(setOf(app.heyrobot.core.TranscriptKeyAliases.UNLOCKED))) }
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private fun code(path: String) = Source.strip(File(root, "app/src/main/java/app/heyrobot/$path").readText(), keepStrings = true, kotlin = true)
     private val writer by lazy { code("assistant/backup/RestoreWriter.kt") }
 

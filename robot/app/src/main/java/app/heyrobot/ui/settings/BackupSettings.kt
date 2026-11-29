@@ -77,6 +77,7 @@ fun BackupSettingsScreen(onBack: () -> Unit) {
                 if (r.cut) PreferenceItem(stringResource(R.string.backup_restore_stopped))
                 for ((c, o) in r.outcomes) PreferenceItem(outcomeLine(c, o, r.madeBy))
                 if (r.filesLeftOut > 0) PreferenceItem(pluralStringResource(R.plurals.backup_restore_files_left_out, r.filesLeftOut, r.filesLeftOut))
+                if (r.remindersLeftOut > 0) PreferenceItem(pluralStringResource(R.plurals.backup_restore_reminders_left_out, r.remindersLeftOut, r.remindersLeftOut))
                 if (r.outcomes[BackupCategory.LINKS] == CategoryOutcome.Done) PreferenceItem(stringResource(R.string.backup_restore_result_links))
                 if (!r.mine && r.outcomes.isNotEmpty()) PreferenceItem(stringResource(R.string.backup_restore_result_others))
                 if (!r.mine && r.keptSafer > 0) PreferenceItem(pluralStringResource(R.plurals.backup_restore_kept, r.keptSafer, r.keptSafer))

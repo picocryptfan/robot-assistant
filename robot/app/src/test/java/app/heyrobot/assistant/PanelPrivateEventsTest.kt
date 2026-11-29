@@ -46,4 +46,15 @@ class PanelPrivateEventsTest {
         assertEquals("Gymnastics, then X.", PanelPrivateEvents.hide("Gymnastics, then Gym.", setOf("Gym"), "X"))
         assertEquals("X (\$5) at 6", PanelPrivateEvents.hide("Dr. Lee (\$5) at 6", setOf("Dr. Lee"), "X"))
     }
+
+    // polish-rem-5-b 2: the title as you'd read it, in any case and with or without its accents, whole words only. Fails at
+    // 4eac29ffa at the first assertEquals: hide matches only the title as written.
+    @Test fun aTitleIsHiddenWhateverItsCaseOrAccents() {
+        PanelPrivateEvents.read("r1", listOf(ev("Rendez-vous Médecin", EventKind.PRIVATE), ev("Gym", EventKind.PRIVATE)))
+        assertEquals("Tu as un événement privé à 9 h, puis Gymnastique.",
+            PanelPrivateEvents.forHistory(turn("r1", "Tu as rendez-vous medecin à 9 h, puis Gymnastique."), Langs.of(Lang.FR)).text)
+        PanelPrivateEvents.read("r2", listOf(ev("Médecin", EventKind.PRIVATE)))
+        assertEquals("You have a private event at 3 and a private event at 5.",
+            PanelPrivateEvents.forHistory(turn("r2", "You have MEDECIN at 3 and médecin at 5."), Langs.of(Lang.EN)).text)
+    }
 }

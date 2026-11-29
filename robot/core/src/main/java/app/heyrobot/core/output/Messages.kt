@@ -75,6 +75,8 @@ enum class ReplyResult(override val id: Int, override val title: String) : LogCo
 
 /** The words of a reply without what introduces them ("tell her", "reply that", "dis-lui que", "réponds-lui que"). */
 object ReplyWords {
+    private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
+
     private val LEADS: List<List<String>> = listOf(
         "reply to her that", "reply to him that", "reply to them that", "reply to her", "reply to him", "reply to them", "reply that", "reply with", "reply",
         "respond that", "respond", "answer that", "answer", "tell her that", "tell him that", "tell them that", "tell her", "tell him", "tell them",
@@ -96,8 +98,8 @@ object ReplyWords {
     /** Where the lead-in of [s] ends, or null without one. */
     private fun leadEnd(s: String): Int? {
         // Words with where they are in [s], to cut the lead off the original text.
-        val words = Regex("[\\p{L}\\p{N}]+(?:['’][\\p{L}\\p{N}]+)*").findAll(s).map { HelperRouter.plain(it.value) to it.range }.toList()
-        val split = words.flatMap { (w, r) -> w.split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }.map { it to r } }
+        val words = HandsFreeRouter.WORD.findAll(s).map { HelperRouter.plain(it.value) to it.range }.toList()
+        val split = words.flatMap { (w, r) -> w.split(NOT_WORD).filter { it.isNotEmpty() }.map { it to r } }
         val lead = LEADS.firstOrNull { l -> l.size <= split.size && l.indices.all { split[it].first == l[it] } } ?: return null
         return split[lead.size - 1].second.last + 1
     }

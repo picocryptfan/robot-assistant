@@ -64,7 +64,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -154,7 +154,7 @@ class SetupGuideScreenTest {
         for ((i, t) in titles.withIndex()) {
             heading(t)
             rule.onNode(hasText("Step ${i + 1} of ${SetupGuide.COUNT}", substring = true)).assertExists()
-            assertEquals(t, emptyList<String>(), rule.touchTargetProblems())
+            rule.assertNoTouchProblems(t)
             rule.scrollToText("Privacy")
             rule.scrollToText("Find it later: ", substring = true)
             assertEquals(GuideStep.entries[i], stores.state.at)
@@ -256,7 +256,7 @@ class SetupGuideScreenTest {
         rule.waitForIdle()
         // Asked once already: not again while it runs.
         assertEquals(emptyList<String>(), log)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("guide_phone_checking")
     }
 
@@ -397,7 +397,7 @@ class SetupGuideScreenTest {
         rule.onNode(hasText("Translate transcripts: on")).assertDoesNotExist()
         rule.waitForIdle()
         assertEquals(emptyList<String>(), log)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("guide_phone_slow")
     }
 
@@ -457,7 +457,7 @@ class SetupGuideScreenTest {
             "need room too: it may not load here, or Android may stop it while it answers. Robot has no smaller model yet.")).assertExists()
         // On its GPU: nothing said about speed.
         rule.onNode(hasText("Robot will be slow", substring = true)).assertDoesNotExist()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("guide_phone_small")
         rule.onNodeWithContentDescription("Set up a helper").performClick()
         assertEquals(listOf("openPage ${Page.Helpers}"), log)
@@ -496,7 +496,7 @@ class SetupGuideScreenTest {
     fun aCpuPhoneAt200() {
         guide(Stores(GuideStep.PHONE), SettingsHost(RobotSettings(convTranslate = true)), snap = cpuNineA)
         rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Turn off Translate transcripts"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("guide_phone_slow_font200")
     }
 
@@ -545,7 +545,7 @@ class SetupGuideScreenTest {
         rule.scrollToText("Stay the assistant after a restart")
         rule.onNode(hasText("Stay the assistant after a restart")).assert(hasText("Probably not needed on this phone", substring = true))
         rule.onNode(hasText("Stay the assistant after a restart") and hasClickAction()).assertDoesNotExist()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("guide_opening_own_recognizer")
     }
 
@@ -593,7 +593,7 @@ class SetupGuideScreenTest {
         rule.inDialog("Robot will read the notifications of the apps you tick here", substring = true).assertExists()
         rule.inDialog("Cheogram").assertIsOn()
         assertEquals(emptyList<String>(), stores.events)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.inDialog("Turn on").performClick()
         rule.onRow("Notification access").assert(hasText("Needed: three steps in Android's settings")).performClick()
         rule.onRow("Announce new messages").performClick()
@@ -689,7 +689,7 @@ class SetupGuideScreenTest {
     @Test fun theBriefWithoutClockSaysSo() {
         guide(Stores(GuideStep.ROUTINES), snap = fresh.copy(facts = fresh.facts!!.copy(clockInstalled = false)))
         rule.onNodeWithText("Needs a Clock app", substring = true).assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("guide_routines_no_clock")
     }
 
@@ -727,7 +727,7 @@ class SetupGuideScreenTest {
     @Test fun theWebPageListsTheEnginesAndTheFreeServicesWithTheirLevels() {
         val stores = Stores(GuideStep.WEB_TERMUX)
         guide(stores)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNode(hasText("Startpage") and hasClickAction()).assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
             .assert(hasContentDescription("Privacy: High"))
         rule.scrollToText("DuckDuckGo")
@@ -744,12 +744,13 @@ class SetupGuideScreenTest {
             rule.onNode(hasText(name)).assert(hasContentDescription("Privacy: $level"))
         }
         rule.scrollToText("A search in your browser goes from your browser", substring = true)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
-    @Test fun whatRobotCanDoListsTenExamples() {
+    // 13 since polish-mkt-1 (M-1.1: page 2 gains a calendar, a reminder and a Robot to Robot example; the user, 28 Nov 2026, Waiting on me 168).
+    @Test fun whatRobotCanDoListsThirteenExamples() {
         guide(Stores(GuideStep.CAN_DO))
-        assertEquals(10, EXAMPLES.size)
+        assertEquals(13, EXAMPLES.size)
         for (say in listOf("“Transcribe this meeting”, then “summarize this conversation”", "“Be my interpreter”", "“Read my messages”, then " +
             "“reply in French: I'll be there at six”", "“Run backup”", "In the car: “navigate home”")) {
             rule.scrollToText(say, substring = true)
@@ -798,7 +799,7 @@ class SetupGuideScreenTest {
         rule.show { AboutSettingsScreen(log.actions, onBack = {}) }
         rule.onRow("Setup guide").performClick()
         assertEquals(listOf("openGuide"), log)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     // Goldens: What Robot can do (light), Voice (dark), How Robot asks first at 200 % font, the summary (light).
@@ -816,7 +817,7 @@ class SetupGuideScreenTest {
     @Test @Config(fontScale = 2f)
     fun asksFirstFont200() {
         guide(Stores(GuideStep.ASKS_FIRST))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.scrollToText("Find it later: ", substring = true)
         rule.shot("guide_asks_font200")
     }

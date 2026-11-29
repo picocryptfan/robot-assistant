@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.settings
 
+import app.heyrobot.Repo
 import android.content.Intent
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -28,7 +29,7 @@ import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -95,7 +96,7 @@ class SkillSharingTest {
         SkillSigning.mainProcess = { false }
         assertNull(SkillSigning.signer(ks))
         // The key's alias is named in one file only.
-        val users = File("src/main/java").walk().filter { it.isFile && it.readText().contains("\"" + SkillSigning.ALIAS + "\"") }.map { it.name }.toList()
+        val users = File(Repo.root, "app/src/main/java").walk().filter { it.isFile && it.readText().contains("\"" + SkillSigning.ALIAS + "\"") }.map { it.name }.toList()
         assertEquals(listOf("SkillSharing.kt"), users)
     }
 
@@ -142,7 +143,7 @@ class SkillSharingTest {
         val now = ZonedDateTime.of(2026, 11, 4, 10, 0, 0, 0, ZoneId.of("America/Halifax"))
         rule.show { SkillImportScreen(SkillsData(), SkillActions(), SnackbarHostState(), onBack = {}, now = now) }
         rule.onNodeWithText("Tablette", substring = true).assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("skill_import_fr")
     }
 

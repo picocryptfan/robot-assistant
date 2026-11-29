@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant.steps
 
+import app.heyrobot.Repo
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -8,7 +9,7 @@ import java.io.File
 
 /** Step by step's Android half (StepVoice, StepEar), which no unit test can run: the wiring stays (review-step-by-step-b). */
 class StepWiringTest {
-    private fun code(path: String) = File("src/main/java/app/heyrobot/$path").readText().replace(Regex("\\s+"), " ")
+    private fun code(path: String) = Repo.collapsed(path)
     private val voice = code("assistant/steps/StepVoice.kt")
     private val ear = code("assistant/steps/StepEar.kt")
     private val watch = voice.substringAfter("private val watch = object : Runnable {").substringBefore("val on: Boolean")
@@ -23,6 +24,30 @@ class StepWiringTest {
         has(watch, "CarModeController.on -> StepEnd.CAR")
         has(watch, "inCall() || e?.silencedNow(SystemClock.uptimeMillis()) == true -> StepEnd.CALL")
         has(watch, "act(synchronized(this@StepVoice) { session?.cut(why) } ?: return)")
+    }
+
+    @Test fun aStepLineGoesThroughOutputGuardLikeAReadingPiece() {
+        // fix-sec-14-k: "personal only in private headphones" on, a speaker not marked private: the step shows, unsaid.
+        val speak = voice.substringAfter("private fun speak(p: Phrase").substringBefore("go(tries)")
+        has(speak, "if (!mayPlay(t)) { RLog.i(\"steps_held\"); return }")
+        assertTrue(speak.indexOf("mayPlay(t)") in 0 until speak.indexOf("VoiceHub.tts.speak(t)"))
+        has(voice, "ReadOutput.mayPlayStep(t, ReadingVoice.route(), ReadingVoice.phone(), ReadingVoice.guard())")
+        // Can't tell where the voice goes: not said.
+        has(voice.substringAfter("private fun mayPlay(t: String)").substringBefore("/**"), "catch (e: Throwable) { RLog.w(\"steps_route\", e); false }")
+    }
+
+    @Test fun thePanelsStepRepliesAreSaidOnlyThroughTheStepCheck() {
+        // fix-sec-14-k-b: "Hey Robot, next", a question the page answers and the page not saying: StepVoice.said, the window's mayPlay.
+        val panel = code("assistant/PanelController.kt")
+        has(panel, ".let { p -> localReply(replyId, p, app.heyrobot.assistant.read.PanelRead.said(readCmd, p, turnLangs.voice)) }")
+        has(panel, "?.let { localReply(replyId, it, app.heyrobot.assistant.steps.StepVoice.said(it, turnLangs.voice)); true }")
+        has(voice, "internal val mayNow: (String) -> Boolean = ::mayPlay")
+    }
+
+    @Test fun theStepsWindowIsKeptOffScreenshotsAndCasting() {
+        // fix-sec-14-k: FLAG_SECURE, as Notes and Robot Files (SecureWindow).
+        val steps = code("assistant/steps/StepsActivity.kt").substringAfter("setContent {").substringBefore("override fun onNewIntent")
+        has(steps, "MaterialTheme { SecureWindow()")
     }
 
     @Test fun robotsOwnHeadsetSessionIsNotACall() {

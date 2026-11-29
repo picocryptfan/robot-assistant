@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
-import android.app.KeyguardManager
 import android.content.Context
 import app.heyrobot.core.RLog
 import app.heyrobot.core.calendar.PrivateEdit
@@ -144,7 +143,7 @@ object PrivateEventsFiles {
 
     /** As Robot Lists: the lock screen is up, a phone lock is on, or the device is locked. */
     fun locked(ctx: Context): Boolean = Assistant.locked(ctx) ||
-        try { ctx.getSystemService(KeyguardManager::class.java).isDeviceLocked } catch (_: Exception) { true }
+        Assistant.deviceLocked(ctx)
 
     /** The private events now, or an empty list when they can't be opened (locked, unreadable). */
     fun events(ctx: Context): List<app.heyrobot.core.calendar.PrivateEvent> = now(ctx).events

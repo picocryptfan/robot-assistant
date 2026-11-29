@@ -9,20 +9,27 @@ package app.heyrobot.core.calendar
  */
 object SplitBatch {
     sealed interface Step {
+        /**
+         * fix-calendar-lows-c (review-fix-calendar-lows E): first, an assert that the series still has no exception
+         * (ORIGINAL_ID = it, DELETED = 0, count 0), so one your calendar app writes after the check fails the batch.
+         */
+        data object NoException : Step
         /** The occurrence as an event of its own (a split-off only). */
         data object AddEvent : Step
-        /** One of the series' alerts, for the event added at step [eventAt]. */
+        /** One of the series' alerts, for the event added at step [eventAt] (1, after [NoException]). */
         data class AddAlert(val minutes: Int, val method: Int, val eventAt: Int) : Step
         /** The series' EXDATE ([index] 0), then each exception sent its own time columns again ([index] 1 on), so it stays shown. */
         data class Exclude(val index: Int) : Step
     }
 
-    /** A split-off: the event, its alerts, then [excludes] series writes. */
+    /** A split-off: the assert, the event, its alerts, then [excludes] series writes. */
     fun split(alerts: List<Pair<Int, Int>>, excludes: Int): List<Step> =
-        listOf(Step.AddEvent) + alerts.map { (m, k) -> Step.AddAlert(m, k, 0) } + delete(excludes)
+        listOf(Step.NoException, Step.AddEvent) + alerts.map { (m, k) -> Step.AddAlert(m, k, 1) } + excludes(excludes)
 
-    /** A deleted occurrence: the series writes alone. */
-    fun delete(excludes: Int): List<Step> = (0 until excludes).map { Step.Exclude(it) }
+    /** A deleted occurrence: the assert, then the series writes alone. */
+    fun delete(excludes: Int): List<Step> = listOf(Step.NoException) + excludes(excludes)
+
+    private fun excludes(n: Int): List<Step> = (0 until n).map { Step.Exclude(it) }
 }
 
 /**

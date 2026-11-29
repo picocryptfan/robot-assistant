@@ -44,6 +44,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.testing.touchTargetProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -107,7 +108,7 @@ class HandsFreeSettingsTest {
     @Test fun theHeadsetPageHasTheDesignsDefaults() {
         memory = DeviceMemory().remember(buds, DeviceRole.HEADSET, 10)!!.first.answerPrivate(1, true)
         rule.show { HeadsetSettingsScreen(HeadsetPageData(HeadsetFile(), memory, facts()), actions(), SnackbarHostState(), onBack = {}) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("Headset button opens Robot").assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
         rule.onNodeWithText("→ Robot ✓").assertExists()
         rule.shot("settings_headset")
@@ -154,7 +155,7 @@ class HandsFreeSettingsTest {
         memory = DeviceMemory().remember(myCar, DeviceRole.CAR, 10)!!.first
         val d = CarPageData(CarFile(on = true), Places(home = SavedPlace("Home", 45.5017, -73.5673)), memory, facts = facts())
         rule.show { CarSettingsScreen(d, actions(), SnackbarHostState(), onBack = {}) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("settings_car")
         rule.onNodeWithContentDescription("MyCar starts car mode").performClick()
         assertFalse(memory.byNumber(1)!!.enabled)

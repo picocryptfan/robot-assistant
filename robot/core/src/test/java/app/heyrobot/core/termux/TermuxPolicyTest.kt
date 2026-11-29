@@ -207,4 +207,32 @@ class TermuxPolicyTest {
         assertEquals(TermuxReason.OWN_SECRET, TermuxPolicy.script("backup", "my-own-key-12345", TYPED, auto, false, false, true, listOf("my-own-key-12345")).reasons.single())
         assertEquals(TermuxReason.OFF, script(settings = TermuxSettings()).reasons.single())
     }
+
+    /**
+     * security-14 -h-b: with read-only on, a listing that reaches shared storage through a link (an option that follows
+     * links, start points read from a file, $HOME or an absolute path) shows its card; a brace word inside a nested
+     * shell gets the same chips as outside it.
+     */
+    @Test fun readOnlyListingsThatFollowLinksToSharedStorageShowTheirCard() {
+        listOf("find ~ -follow -iname '*beach*'", "find ~ -type f -follow", "ls -RL ~", "ls -RL ~ | grep -i jpg", "ls -L ~", "ls -lL ~",
+            "ls --dereference ~", "ls --deref ~", "ls -H ~", "ls --dereference-command-line ~", "du -aL ~", "du -L ~", "du --dereference ~",
+            "du -D ~", "du -H ~", "du --dereference-args ~", "stat -L ~/x", "stat --dereference ~/x", "file -L ~/x",
+            "grep -R beach ~/notes", "grep -rR beach ~/notes", "grep --dereference-recursive beach ~/notes",
+            "find -files0-from ~/list", "find -files0-from ~/list -name x", "find ~ -files0-from ~/list",
+            "ls \$HOME/storage/shared", "ls -R \$HOME/storage/shared/DCIM", "find \$HOME/storage/dcim", "ls /storage/emulated/0",
+            "du -sh /storage/emulated/0/DCIM", "ls /data/data/com.termux/files/home/storage/shared",
+            "ls /data/user/0/com.termux/files/home/storage/shared", "find /sdcard -name x", "ls /mnt/sdcard").filter { cmd(it, settings = readOnlyOn).verdict !in setOf(CARD, TAP_ONLY) }
+            .let { assertEquals("these should show their card, not run", emptyList<String>(), it) }
+        listOf("ls -R ~", "ls ~", "ls -la ~", "ls -lhR ~", "du -sh ~", "du -ah ~", "stat notes.md", "file x.bin", "cat ~/notes.txt",
+            "find ~ -name '*.txt'", "find -P ~ -name x", "grep -rn TODO ~/projects", "df -h", "wc -L notes.md").filter { cmd(it, settings = readOnlyOn).verdict != RUN }
+            .let { assertEquals("these should stay read-only", emptyList<String>(), it) }
+        for (s in listOf("sh -c 'find ~ {-delete,-print}'", "sh -c 'find ~ -type f {-delete,-print}'", "bash -c \"sh -c 'find ~ {-delete,-print}'\"")) {
+            val w = CommandAnalyzer.analyze(s).warnings
+            assertTrue("'$s' should show the brace chip: $w", CommandWarning.BRACE_WORDS in w)
+            assertTrue("'$s' should show the deletes chip: $w", CommandWarning.DELETES in w)
+            assertEquals(TAP_ONLY, cmd(s, settings = readOnlyOn).verdict)
+        }
+        // Outside a nested shell too: bash makes {-delete,-print} two words, and find gets -delete.
+        assertTrue(CommandWarning.DELETES in CommandAnalyzer.analyze("find ~ -type f {-delete,-print}").warnings)
+    }
 }

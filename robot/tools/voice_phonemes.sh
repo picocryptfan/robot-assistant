@@ -22,12 +22,14 @@ JNI_SHA=f18bf581b408d8c28539c1b28899b4d4811faebb74eede08db21fd6e9243e346
 KOKORO_SHA="model.onnx b40f62b166ac8164b0627ef48a0b358eda0985e272fb03ef5252e7206305da11
 voices.bin 1c5a5b983d3d50d8586d437a51f3faa2da7919ce76a013c081e65671a3447c29
 tokens.txt 6ebb6bb288f20f3ae8d004d3c2ca27697da27c037d75e81a60e2a6a663f95425"
-KOTLIN=2.4.21
 
 [ $# -ge 3 ] || { sed -n '13,18p' "$0"; exit 2; }
 tarball=$(realpath "$1"); kokoro=$(realpath "$2"); texts=$(realpath "$3")
 here=$(cd "$(dirname "$0")" && pwd)
 robot=$(dirname "$here")
+# The Kotlin version the build uses (build.gradle's Kotlin plugin), whose compiler Gradle's cache holds.
+KOTLIN=$(sed -nE "s/.*id 'org\.jetbrains\.kotlin\.android' version '([^']+)'.*/\1/p" "$robot/build.gradle")
+[ -n "$KOTLIN" ] || { echo "no Kotlin plugin version in build.gradle" >&2; exit 1; }
 espeak="$robot/voice/src/main/assets/espeak-ng-data"
 [ -f "$espeak/phontab" ] || { echo "No espeak-ng data in $espeak (copy voice's assets in first)." >&2; exit 1; }
 

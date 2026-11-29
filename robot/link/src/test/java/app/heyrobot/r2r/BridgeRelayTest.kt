@@ -44,7 +44,7 @@ class BridgeRelayTest {
 
     /** CONNECT [host] [port] on [s]; the relay's reply code. */
     private fun ask(s: Socket, host: String, port: Int): Int {
-        val a = runCatching { InetAddress.getByName(host).address }.getOrNull()?.takeIf { host.first().isDigit() || host.contains(':') }
+        val a = if (host.first().isDigit() || host.contains(':')) InetAddress.getByName(host).address else null // a literal: no lookup; a name goes as type 3
         val target = a?.let { byteArrayOf(5, 1, 0, if (it.size == 4) 1 else 4) + it } ?: (byteArrayOf(5, 1, 0, 3, host.length.toByte()) + host.toByteArray())
         s.getOutputStream().write(target + byteArrayOf((port shr 8).toByte(), port.toByte()))
         val i = DataInputStream(s.getInputStream())

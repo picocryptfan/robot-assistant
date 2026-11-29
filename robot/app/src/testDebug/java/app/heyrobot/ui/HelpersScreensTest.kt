@@ -29,7 +29,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.showSettings
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -68,7 +68,7 @@ class HelpersScreensTest {
 
     @Test fun theListOpensEachHelperAndAddAHelper() {
         helpers()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("Claude").assert(hasText("Anthropic · Claude Opus 5.5", substring = true)).performClick()
         rule.onRow("Add a helper").performClick()
         assertEquals(listOf("openPage ${Page.Helper(HelperConfig.CLAUDE_ID)}", "openPage ${Page.AddHelper}"), log)
@@ -78,7 +78,7 @@ class HelpersScreensTest {
         val host = helpers()
         rule.onRow("When Robot needs help").performClick()
         rule.onNode(isDialog()).assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.inDialog("Off").performClick()
         rule.onNode(isDialog()).assertDoesNotExist()
         assertEquals(legacy.copy(help = Escalation.OFF), host.last)
@@ -101,7 +101,7 @@ class HelpersScreensTest {
 
     @Test fun aHelpersMainSwitchTurnsTheRestOff() {
         val host = claude()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("Use Claude").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)).performClick()
         assertEquals(false, host.last.claude!!.enabled)
         rule.onRow("Use Claude").assertIsOff()
@@ -143,7 +143,7 @@ class HelpersScreensTest {
     fun addingACompanyOpensItsKeyWindow() {
         val host = SettingsHost()
         rule.showSettings(host) { s, u -> AddHelperScreen(s, u, log.actions, SnackbarHostState(), onAdded = { log += "added $it" }, onBack = {}) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow(Presets.OPENAI.title).performClick()
         val added = host.last.helpers.last()
         assertEquals(Presets.OPENAI.id, added.preset)
@@ -152,7 +152,7 @@ class HelpersScreensTest {
         rule.onRow(Presets.HOME.title).performClick()
         rule.onNode(isDialog()).assertExists()
         rule.inDialog("Your server's address").assertExists()
-        assertTrue(rule.touchTargetProblems().isEmpty())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun light() {

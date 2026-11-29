@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.settings
 
+import app.heyrobot.ui.testing.waitForSay
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.hasStateDescription
@@ -27,7 +28,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -118,7 +119,7 @@ class FilesSettingsTest {
         rule.waitUntil(5_000) { runCatching { rule.onNodeWithText(opened, substring = true).assertExists() }.isSuccess }
     }
 
-    private fun says(text: String) = rule.waitUntil(5_000) { log.lastOrNull() == "say $text" }
+    private fun says(text: String) = rule.waitForSay(log, text)
 
     /**
      * F10 (§6.6, §7.4): Reminders from files, Show in morning brief and Clean-up suggestions, saved as you change them; the
@@ -144,7 +145,7 @@ class FilesSettingsTest {
         rule.scrollToText("Files that could go")
         rule.onRow("Train to Québec 2026-01-15").assert(hasText("A ticket for a date that has passed."))
         rule.onNodeWithText("Flight to Halifax 1").assertDoesNotExist()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_settings_cleanup")
         // Keep: nothing goes.
         rule.onRow("Train to Québec 2026-01-15").performClick()
@@ -189,6 +190,20 @@ class FilesSettingsTest {
      * now: Robot Files on or off, each kind's filing level, reading text in images, stripping location; each saved as you
      * change it, with travel mode as it was.
      */
+    /** Review MF2: turning the brief's line off here starts Robot Files' skip count again, as Settings › Routines does. */
+    @Test fun turningTheBriefOffStartsItsCountAgain() {
+        val ctx = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        val routines = app.heyrobot.sys.RoutineFiles.store(ctx)
+        val files = app.heyrobot.core.BriefItem.FILES
+        repeat(4) { routines.editSkips { it.heard(setOf(app.heyrobot.core.BriefItem.WEATHER, files), setOf(files)) } }
+        org.junit.Assert.assertTrue(routines.skips().skips(files) > 0)
+        store.add(10)
+        open()
+        rule.onRow("Show in morning brief").performClick()
+        rule.waitUntil(5_000) { !store.settings.brief }
+        assertEquals(0, routines.skips().skips(files))
+    }
+
     @Test fun robotFilesFilingLevelsTextAndLocation() {
         store.add(10)
         store.settings = store.settings.copy(travel = true, hidden = setOf(app.heyrobot.core.files.Drawers.MEDICAL))
@@ -211,7 +226,7 @@ class FilesSettingsTest {
         rule.waitUntil(5_000) { !store.settings.readImageText }
         rule.onRow("Strip location from photos I send").performClick()
         rule.waitUntil(5_000) { !store.settings.stripLocation }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         // Each saved over the settings as they were: travel mode and its hidden drawer stay.
         assertTrue(store.settings.travel)
         assertEquals(setOf(app.heyrobot.core.files.Drawers.MEDICAL), store.settings.hidden)
@@ -243,7 +258,7 @@ class FilesSettingsTest {
         rule.inDialog("Demander d’abord").performClick()
         rule.waitUntil(5_000) { store.settings.bills == app.heyrobot.core.files.FileLevel.ASK }
         rule.waitUntil(5_000) { runCatching { rule.onRow("Lire le texte dans les images").assertExists() }.isSuccess }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_settings_levels_fr")
     }
 
@@ -346,7 +361,7 @@ class FilesSettingsTest {
         rule.onRow("Backup reminder").assert(hasText("Back up and restore can remind you every month")).performClick()
         assertEquals("openPage ${Page.Settings(SettingsRoutes.BACKUP)}", log.last())
         rule.scrollToText("Your files never show on the lock screen", substring = true)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     /** F8 (§6.6): your filing rules live in memory: their count and a link to Settings › Memory, or why Robot keeps none. */
@@ -357,7 +372,7 @@ class FilesSettingsTest {
         rule.scrollToText("Filing rules")
         rule.onRow("Filing rules").assert(hasText("4 filing rules, in Settings › Memory")).performClick()
         assertEquals("openPage ${Page.Settings(SettingsRoutes.MEMORY)}", log.last())
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_settings_rules")
     }
 
@@ -375,7 +390,7 @@ class FilesSettingsTest {
         store.add(120_000, 2_400_000, 40)
         open()
         rule.onNodeWithText("3 files · 2.5 MB").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_settings")
         rule.onRow("Delete them all").assert(hasText("Every file in Robot Files, and the key that opens them")).performClick()
         rule.inDialog("Robot deletes every file in Robot Files and the key that opens them. Copies stay in backups you made before. This can't be undone.").assertExists()
@@ -431,7 +446,7 @@ class FilesSettingsTest {
         rule.onNodeWithText("Robot's files key is gone, so your files can't be read. Robot keeps them until you choose: restore them from a backup, or delete them.")
             .assertExists()
         rule.onNodeWithText("2 files · ", substring = true).assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_settings_key_gone")
         rule.onRow("Restore from a backup").assert(hasText("In Back up and restore")).performClick()
         assertEquals("openPage ${Page.Settings(SettingsRoutes.BACKUP)}", log.last())
@@ -476,7 +491,7 @@ class FilesSettingsTest {
         // F10: the reminders, brief and clean-up rows (§6.6), in French.
         rule.onRow("Rappels tirés des fichiers").assert(hasStateDescription("Demander d’abord · Ajouter à ton agenda passe toujours par une carte."))
         rule.onRow("Afficher dans le résumé du matin").assert(hasText("Ce que Robot a classé et tes rappels, seulement quand le téléphone est déverrouillé."))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_settings_fr")
         rule.scrollToText("Rappel de sauvegarde")
         rule.onRow("Rappel de sauvegarde").assert(hasText("Sauvegarde et restauration peut te le rappeler chaque mois"))
@@ -490,7 +505,7 @@ class FilesSettingsTest {
         rule.scrollToText("Mode voyage")
         rule.onNodeWithText("Les tiroirs masqués et leurs fichiers restent hors de vue partout jusqu’à ce que tu confirmes avec ton NIP.").assertExists()
         rule.scrollToText("Tiroirs masqués")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test @Config(qualifiers = "fr-rCA-$PHONE")
@@ -501,7 +516,7 @@ class FilesSettingsTest {
         rule.onNodeWithText("La clé des fichiers de Robot n’existe plus${nb}: tes fichiers ne peuvent donc pas être lus. Robot les garde jusqu’à ce que tu " +
             "choisisses${nb}: les restaurer à partir d’une sauvegarde, ou les supprimer.").assertExists()
         rule.onRow("Restaurer à partir d’une sauvegarde").assert(hasText("Dans Sauvegarde et restauration"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_settings_key_gone_fr")
     }
 

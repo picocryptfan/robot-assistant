@@ -48,7 +48,7 @@ class SourceTest {
 
     /** The two files that hold that string are read whole now. */
     @Test fun peopleScreenAndMainActivityAreReadToTheEnd() {
-        val root = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+        val root = Repo.root
         for ((path, after) in listOf("ui/PeopleScreen.kt" to "fun NotificationAccessScreen(", "ui/MainActivity.kt" to "Problems.copy(")) {
             val f = File(root, "app/src/main/java/app/heyrobot/$path")
             val text = f.readText()

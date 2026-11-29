@@ -50,6 +50,26 @@ class Failed(Exception):
     """A check came out wrong."""
 
 
+def poll_until(seconds: float, fn, interval: float):
+    """fn's first truthy answer, asked until `seconds` have passed (and once after), with `interval` between; else None."""
+    end = time.monotonic() + seconds
+    while True:
+        got = fn()
+        if got:
+            return got
+        if time.monotonic() > end:
+            return None
+        time.sleep(interval)
+
+
+def cards(status: dict) -> list:
+    """The cards a status says are showing; Blocked when it doesn't say."""
+    shown = status.get("data", {}).get("cards")
+    if not isinstance(shown, list):
+        raise Blocked("the test build wouldn't say which cards are showing")
+    return shown
+
+
 class Adb:
     def __init__(self, serial: str, path: str):
         self.serial, self.path = serial, path
@@ -65,9 +85,6 @@ class Adb:
     def shell(self, *args: str, timeout: float = 60) -> tuple[int, str]:
         p = self._run(["shell", " ".join(shlex.quote(a) for a in args)], timeout=timeout)
         return p.returncode, p.stdout.decode("utf-8", "replace")
-
-    def exec_in(self, data: bytes, *args: str) -> int:
-        return self._run(["exec-in", " ".join(shlex.quote(a) for a in args)], data=data, timeout=120).returncode
 
     def exec_in_file(self, path: Path, *args: str) -> int:
         """Feeds a file of any size: 120 s plus a second for each 5 MB (about 21 MB/s was measured)."""
@@ -178,17 +195,19 @@ class Run:
         code, _ = self.adb.shell("am", "broadcast", "-n", f"{self.pkg}/{self.cfg['receiver']}", *extras)
         if code != 0:
             raise Blocked(f"{cmd}: the broadcast failed")
-        end = time.monotonic() + self.args.ack_seconds
-        while True:
+
+        def ack():
             self._read()
             for x in self.lines:
                 if x.get("type") == "ack" and x.get("seq") == self.seq:
                     if x.get("ok") is not True:
                         raise Blocked(f"{cmd}: refused: {x.get('why', 'no reason given')}")
                     return x
-            if time.monotonic() > end:
-                raise Blocked(f"{cmd}: no answer from the test build")
-            time.sleep(self.poll)
+            return None
+        x = poll_until(self.args.ack_seconds, ack, self.poll)
+        if x is None:
+            raise Blocked(f"{cmd}: no answer from the test build")
+        return x
 
     # What must hold before anything runs.
 
@@ -223,14 +242,18 @@ class Run:
 
     def landed(self, target: str, size: int) -> bool:
         """adb exec-in can return while the phone's cat is still writing (seen: 9.3 of 11.8 MB), so a short file gets a moment."""
-        end = time.monotonic() + 2 + size / 20e6
-        while True:
+
+        def whole():
             code, got = self.adb.shell("run-as", self.pkg, "stat", "-c", "%s", target)
-            if code == 0 and got.strip() == str(size):
-                return True
-            if time.monotonic() > end:
-                return False
-            time.sleep(min(self.poll, 0.2))
+            return code == 0 and got.strip() == str(size)
+        return poll_until(2 + size / 20e6, whole, min(self.poll, 0.2)) is not None
+
+    def push(self, src: Path, target: str, label: str) -> None:
+        """One file into the test build's own storage at `target`, whole (the caller makes its folder)."""
+        if self.adb.exec_in_file(src, "run-as", self.pkg, "sh", "-c", f"cat > {shlex.quote(target)}") != 0:
+            raise Refused(f"couldn't push {label}")
+        if not self.landed(target, src.stat().st_size):
+            raise Refused(f"{label} arrived damaged")
 
     def push_clips(self, names: list[str], folder: Path) -> None:
         clips = self.cfg["clipsDir"]
@@ -238,12 +261,7 @@ class Run:
         if code != 0:
             raise Refused("run-as doesn't work on the test build")
         for name in names:
-            data = (folder / name).read_bytes()
-            target = f"{clips}/{name}"
-            if self.adb.exec_in(data, "run-as", self.pkg, "sh", "-c", f"cat > {shlex.quote(target)}") != 0:
-                raise Refused(f"couldn't push {name}")
-            if not self.landed(target, len(data)):
-                raise Refused(f"{name} arrived damaged")
+            self.push(folder / name, f"{clips}/{name}", name)
 
     def delete_clips(self) -> bool:
         clips = self.cfg["clipsDir"]
@@ -255,20 +273,22 @@ class Run:
 
     def play(self, step: dict) -> None:
         name = clipmaker.name_of(clipmaker.spec_of(step), self.cfg)
+        shown = None
         if not name.startswith("no-"):
             # A second lock beside the receiver's own: a card we don't know to be harmless means nothing plays but a no.
             # wait_listening's last answer counts if it's fresh: the guard and two broadcasts cost 5 s, and Robot gives up at 5.7 s.
             fresh, self.listening_status = self.listening_status, None
             status = fresh[1] if fresh and time.monotonic() - fresh[0] < 2.5 else self.command("status")
-            shown = status.get("data", {}).get("cards")
-            if not isinstance(shown, list):
-                raise Blocked("the test build wouldn't say which cards are showing")
+            shown = cards(status)
             risky = [k for k in shown if k not in self.cfg["harmlessCards"]]
             if risky:
                 raise Failed(f"a risky card is showing ({', '.join(map(str, risky))}): {name} wasn't played")
         self._read()
         self.mark = len(self.turns())
-        cards_open = self.args.silent and self.command("status").get("data", {}).get("cards")
+        # The cards just checked serve here too: a second status would spend more of Robot's 5.7 s (b01-11). A no asks.
+        if self.args.silent and shown is None:
+            shown = self.command("status").get("data", {}).get("cards")
+        cards_open = self.args.silent and shown
         if self.listen_due or (self.args.silent and self.mark and not cards_open):
             self.listen_due = False
             # With no speech to end, Robot doesn't listen again by itself: the mic tap does it. A card listens by itself at once.
@@ -277,15 +297,11 @@ class Run:
         self.command("play", name)
 
     def wait(self, seconds: float, found) -> dict | None:
-        end = time.monotonic() + seconds
-        while True:
+
+        def turn():
             self._read()
-            for t in self.turns()[self.mark:]:
-                if found(t):
-                    return t
-            if time.monotonic() > end:
-                return None
-            time.sleep(self.poll)
+            return next((t for t in self.turns()[self.mark:] if found(t)), None)
+        return poll_until(seconds, turn, self.poll)
 
     @staticmethod
     def matches(step: dict, text: str) -> bool:
@@ -320,10 +336,8 @@ class Run:
             n = self.log_count(step["regex"])
             seen, shown = n > 0, f"{n} lines"
         elif what == "showing":  # A card waiting now, with no new turn needed: "Stop." and a declined card make none.
-            cards = self.command("status").get("data", {}).get("cards")
-            if not isinstance(cards, list):
-                raise Blocked("the test build wouldn't say which cards are showing")
-            seen, shown = step["equals"] in cards, repr(cards)
+            shown_now = cards(self.command("status"))
+            seen, shown = step["equals"] in shown_now, repr(shown_now)
         else:
             t = self.last_turn()
             if what in ("heard", "reply", "router"):
@@ -359,15 +373,13 @@ class Run:
         elif do == "pause":
             time.sleep(min(s["seconds"], self.args.max_pause))
         elif do == "wait_listening":  # As a person waits for the panel to show Robot listening before they answer.
-            end = time.monotonic() + s["seconds"]
-            while True:
+            def listening():
                 status = self.command("status")
-                if status.get("data", {}).get("listening"):
-                    self.listening_status = (time.monotonic(), status)
-                    break
-                if time.monotonic() > end:
-                    raise Failed(f"Robot wasn't listening within {s['seconds']} s")
-                time.sleep(self.poll)
+                return status if status.get("data", {}).get("listening") else None
+            status = poll_until(s["seconds"], listening, self.poll)
+            if status is None:
+                raise Failed(f"Robot wasn't listening within {s['seconds']} s")
+            self.listening_status = (time.monotonic(), status)
         elif do == "end":
             self.command("end")
 
@@ -490,10 +502,7 @@ def import_models(run: Run, models: Path, say=print, seconds: float = 900) -> in
     for f, rel in files:
         target = f"{base}/{rel}"
         run.adb.shell("run-as", pkg, "mkdir", "-p", target.rsplit("/", 1)[0])
-        if run.adb.exec_in_file(f, "run-as", pkg, "sh", "-c", f"cat > {shlex.quote(target)}") != 0:
-            raise Refused(f"couldn't push {rel}")
-        if not run.landed(target, f.stat().st_size):
-            raise Refused(f"{rel} arrived damaged")
+        run.push(f, target, rel)
         say(f"pushed {rel}")
     run.command("import-models")
     end, nudge = time.monotonic() + seconds, time.monotonic() + 15

@@ -8,6 +8,8 @@
     <string name="routine_channel_speaking_detail">Shown while a routine or the morning brief speaks, with Next and Stop.</string>
     <string name="routine_channel">Routines</string>
     <string name="routine_channel_detail">Things a routine left for you to tap, and routines that couldn\'t speak.</string>
+    <string name="routine_channel_reminders">Reminders</string>
+    <string name="routine_channel_reminders_detail">Reminders you asked for, when you unlock, plug in, or get in or out of the car.</string>
     <string name="routine_speaking_text">Say “hey robot, next”, or tap a button.</string>
     <string name="routine_next">Next</string>
     <string name="routine_repeat">Repeat</string>
@@ -100,6 +102,7 @@
     <string name="brief_hear_now">Hear it now</string>
     <string name="brief_hear_now_detail">Opens Robot and reads it, as if you had asked</string>
     <string name="brief_none_waiting">None waiting</string>
+    <string name="brief_said_today">Said in today\'s brief</string>
     <string name="brief_none_hint">Say “remind me in the morning to bring the passport”</string>
     <string name="brief_remove">Remove “%1$s”</string>
     <string name="brief_footer">Fixed sentences, no model: the time and date, the weather from Open-Meteo where the phone is (else your Home for weather), today\'s events (how many, and the first five), and your brief reminders, about a minute at most. Only the weather goes online: the area around you, rounded, to Open-Meteo; nothing about you. While it speaks, say “hey robot, next”, “repeat” or “stop”, or use its notification.</string>
@@ -168,4 +171,12 @@
     <string name="routine_clock_doesnt_tell">%1$s doesn\'t tell other apps when an alarm ends</string>
     <string name="routine_clock_sound_detail">Robot goes by when the alarm\'s sound stops, without using the microphone, so an alarm that only vibrates won\'t start anything.</string>
     <string name="routine_clock_use_time">Start at a set time instead</string>
+    <!-- Idea 33: the home page's card after you skip a part of the brief in 4 of your last 5 (ui/today/BriefSkipCard.kt). -->
+    <string name="brief_skip_title">Leave it out of the brief?</string>
+    <string name="brief_skip_body">%1$s: you skipped this part in %2$d of your last %3$d briefs. Settings › Routines can put it back.</string>
+    <string name="brief_skip_leave">Leave it out</string>
+    <string name="brief_skip_keep">Keep it</string>
+    <string name="brief_skip_left_out">Left out of the brief. Tap to put it back.</string>
+    <string name="brief_item_files">Files</string>
+    <string name="brief_item_link">Robot to Robot</string>
 </resources>

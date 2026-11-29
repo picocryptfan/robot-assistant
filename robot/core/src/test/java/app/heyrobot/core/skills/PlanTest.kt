@@ -257,6 +257,16 @@ class PlanTest {
         assertTrue(run.finished)
     }
 
+    /**
+     * review-fix-files-voice-send-b (later): Do the rest never answers a file card. ask_robot is no plan step (PLANNABLE), so
+     * a plan never carries one, even with it on; PlanRun's fileCard keeps it so if that changes.
+     */
+    @Test fun doTheRestNeverReachesAFileCard() {
+        val ask = step("ask_robot", "person" to "Sam", "request" to "question", "details" to "the lasagna recipe")
+        assertEquals(PlanRead.Refused(PlanRefusal.NOT_ON), read(weather, ask, tools = on + ToolName.ASK_ROBOT))
+        assertFalse(ToolName.ASK_ROBOT in SkillPlans.PLANNABLE)
+    }
+
     @Test fun theCallsPastTheLimitBecomeAPlan() {
         val p = ok(SkillPlans.check(listOf(RawToolCall("set_timer", mapOf("minutes" to 5)), RawToolCall("weather", emptyMap())), on, 5, Lang.EN, 0L, false))
         assertEquals(0, p.readsFirst)

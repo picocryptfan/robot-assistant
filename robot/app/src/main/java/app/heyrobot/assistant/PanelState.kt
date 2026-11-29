@@ -92,6 +92,8 @@ data class UiAction(
     val personal: Boolean = false,
     /** Only a tap answers it, for this reason (core Card.tapFor: a learned name, not sure who, online the first time); "no" still declines. */
     val tapFor: AskWhy? = null,
+    /** fix-143-tim-l: the contact a text card is for ([app.heyrobot.core.Card.name]); empty: no contact. */
+    val name: String = "",
     /** 0.9: a Termux command or script's card (TermuxPanel); its line ([detail]) says why only a tap runs it. */
     val termux: app.heyrobot.ui.common.TermuxCardView? = null,
     /** 1.1: a skill's save card's chips (core Card.chips). */

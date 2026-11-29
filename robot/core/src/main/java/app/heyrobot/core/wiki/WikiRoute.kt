@@ -2,10 +2,11 @@
 package app.heyrobot.core.wiki
 
 import app.heyrobot.core.ContactName
+import app.heyrobot.core.Fold
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.ToolGroup
 import app.heyrobot.core.ToolRouter
 import app.heyrobot.core.web.WebRouter
-import java.text.Normalizer
 
 // Pure. When a question goes to the copy of Wikipedia on this phone (docs/plans/wikipedia-offline-plan.md §6, job P2):
 // only a question of fact, in English or French ("Who was Louis Riel?", "Tell me about the Halifax Explosion", « Qui
@@ -150,6 +151,37 @@ object WikiRoute {
         RegexOption.IGNORE_CASE)
 
     /**
+     * m29-1 (code-review-14): your days, which a dated copy can't know: a weekday after a word that dates it ("What's on
+     * Friday?", « Qu'est-ce qu'il y a vendredi ? », not "Good Friday" or « le Vendredi saint »), the weekend, a month and a
+     * day without a year ("December 5", « 5 décembre », not "December 6, 1917"), and "coming up".
+     */
+    private val DAYS = Regex(
+        "(?<![\\p{L}])(?:(?:on|this|next|for|by|until|till|before|after|from|y a|de|du|pour|ce|jusqu'[àa]|avant|apr[eè]s|d'ici)\\s+(?:(?:the|le)\\s+)?" +
+            "(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)(?![\\p{L}])(?!\\s+saint)|" +
+            "(?:on|this|next|for|over|during|by|until|ce|du|de|pour|cette|durant|pendant|d'ici)\\s+(?:the\\s+|le\\s+|la\\s+)?(?:weekend|week-end|fin de semaine)(?![\\p{L}])|" +
+            "(?:january|february|march|april|may|june|july|august|september|october|november|december)\\s+\\d{1,2}(?:st|nd|rd|th)?(?![\\p{L}\\d])(?!\\s*,?\\s*\\d)|" +
+            "\\d{1,2}(?:st|nd|rd|th|er)?\\s+(?:of\\s+)?(?:january|february|march|april|may|june|july|august|september|october|november|december|" +
+            "janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre|d[ée]cembre)(?![\\p{L}])(?!\\s*,?\\s*\\d)|" +
+            "coming up(?![\\p{L}]))",
+        RegexOption.IGNORE_CASE)
+
+    /**
+     * m29-2 (code-review-14): a place search ("Where is the hospital?", "Where's a gas station?", « Où est l'hôpital ? »)
+     * is the maps search's, not a title: "a" or "an", or "the" and words all in lower case (a name keeps its capitals:
+     * "Where is the Eiffel Tower?", « Où est la tour Eiffel ? »), or Groups' near-me words.
+     */
+    private val PLACE = Regex("^(?:where(?:'s| is| are|'re)|wheres|o[uù] (?:est|sont|se trouve(?:nt)?))\\s+(?:(?:a|an|un|une|des)\\s+(.+)|(?:the|le|la|les)\\s+(.+)|l'\\s*(.+))$",
+        RegexOption.IGNORE_CASE)
+    private val NEAR = Regex("^(?:where|o[uù])(?![\\p{L}]).*(?<![\\p{L}])(?:nearest|closest|near me|nearby|plus proches?|pr[eè]s d'ici)(?![\\p{L}])",
+        RegexOption.IGNORE_CASE)
+
+    private fun place(q: String): Boolean {
+        if (NEAR.containsMatchIn(q)) return true
+        val m = PLACE.find(q) ?: return false
+        return m.groupValues[1].isNotEmpty() || listOf(m.groupValues[2], m.groupValues[3]).any { it.isNotEmpty() && it == it.lowercase() }
+    }
+
+    /**
      * M1 (review-wikipedia): a subject that is a pronoun or "that" ("What is it?", "When was he born?", « C'est quoi ça? »)
      * is a follow-up on something said before, never a title: it isn't the copy's, as "It (novel)" would be.
      */
@@ -161,11 +193,14 @@ object WikiRoute {
         "tell me about", "tell me who (?:was|is)", "who (?:wrote|painted|invented|founded|discovered|composed|built|designed)",
         // wiki-fix-stale-card: "Which planet ...", "Which river ..." as "What ..." (« Quel(le)(s) ... » already were).
         "(?:who|what|which|where|when)(?:'s| is| was| are| were| did| does)?",
+        // fix-wiki-followups-143 (wk-06): "How old was …", "How tall is …", « Combien mesure … », « À quel âge … ».
+        "how (?:old|tall|big|far|high|deep|large)(?: is| was| are| were| did| does| do| would)?",
     ).map(::leadRegex)
     private val LEAD_FR = listOf(
         "parle[- ]moi(?: de| du| des| d')?", "dis[- ]moi qui (?:était|est)", "c'est quoi", "c'est qui", "c'est quand", "qu'est[- ]ce que", "qu'est[- ]ce qu'",
         "qui (?:était|est|sont|étaient|a fondé|a écrit|a inventé|a peint|a découvert|a construit)", "où (?:se trouve|se trouvent|est|était|sont)",
         "quand (?:a eu lieu|était|est|a été)", "quel(?:le)?s? (?:est|était|sont|étaient)", "quel(?:le)?s?",
+        "combien (?:mesure|mesurait|pèse|pesait|mesuraient)", "à quel âge", // l10n: not text (question words matched, never said)
     ).map(::leadRegex)
 
     /** A lead at the start of the question, whole words only (an elided one, "qu'est-ce qu'", runs into its next word). */
@@ -173,9 +208,20 @@ object WikiRoute {
 
     private val STOP_EN = setOf("a", "an", "the", "of", "in", "on", "at", "is", "was", "are", "were", "did", "does", "do", "to", "for", "about")
     private val STOP_FR = setOf("le", "la", "les", "l'", "un", "une", "des", "de", "du", "d'", "est", "était", "au", "aux", "en", "ce", "c'", "se") // l10n: not text (words matched in your question, never said)
+    /** The leads and stop words in the order [lead] and [subject] try them: English first, or French first for French. */
+    private val LEADS = LEAD_EN + LEAD_FR
+    private val LEADS_FR_FIRST = LEAD_FR + LEAD_EN
+    private val STOP_EN_FIRST = STOP_EN + STOP_FR
+    private val STOP_FR_FIRST = STOP_FR + STOP_EN
+    /** What [covers] splits a subject and an item into words on. */
+    private val COVER_SPLIT = Regex("[^\\p{L}\\p{N}]+")
 
     private fun clean(question: String): String =
-        POLITE.replace(question.trim().replace('’', '\'').replace(Regex("\\s+"), " "), "").trim().trimEnd('?', '!', '.', ' ', '…')
+        unquote(POLITE.replace(unquote(question.replace('’', '\'').replace(Spaces.RUN, " ")), "").trim().trimEnd('?', '!', '.', ' ', '…'))
+
+    /** fix-phone-143-rc3-c (FU-7): a question typed in its quotes, « Qui a écrit … ? » or "…", without them and their spaces. */
+    internal fun unquote(s: String): String = s.trim { it.isWhitespace() || it in QUOTES }
+    private const val QUOTES = "«»\"“”„‹›" // l10n: not text (quotation marks)
 
     /** What [question] is for the copy, checked in this order: command, personal, fresh, a question of fact, other. */
     fun check(question: String): Verdict {
@@ -188,10 +234,10 @@ object WikiRoute {
         // H1 (review-wikipedia-p4): your things one at a time, and what memory and Robot links answer.
         if (YOURS.containsMatchIn(rest) && !INVENTED.containsMatchIn(q) || CONTACT_FOR.containsMatchIn(rest) || CONTACT_EN.containsMatchIn(rest) || CONTACT_FR.containsMatchIn(rest) ||
             ToolRouter.route(q).any { it == ToolGroup.MEMORY || it == ToolGroup.LINK }) return Verdict.PERSONAL
-        if (FRESH.containsMatchIn(q)) return Verdict.FRESH
+        if (FRESH.containsMatchIn(q) || DAYS.containsMatchIn(q)) return Verdict.FRESH
         if (WHAT_DOES.containsMatchIn(q)) return Verdict.OTHER
         val subject = subject(question) ?: return Verdict.OTHER
-        if (PRONOUN.containsMatchIn(subject)) return Verdict.OTHER
+        if (PRONOUN.containsMatchIn(subject) || place(q)) return Verdict.OTHER
         return if (lead(q) != null) Verdict.FACT else Verdict.OTHER
     }
 
@@ -207,6 +253,8 @@ object WikiRoute {
         // review-wikipedia-p4-d (Medium): a first name too, still only beside a contact word ("What's Alex's number?").
         val q = fold(clean(question))
         return names.any { n -> (listOf(n.name, n.name.trim().substringBefore(' ')) + n.nicknames + n.aliases).distinct().map(::fold).filter { it.length > 1 }.any { k ->
+            // Both patterns hold the name literally, so a question without it can't match: skip building them.
+            if (!q.contains(k)) return@any false
             val name = Regex.escape(k)
             Regex("(?<![\\p{L}])$name(?:'s|')\\s+(?:\\p{L}+\\s+){0,2}$DATA(?![\\p{L}])").containsMatchIn(q) ||
                 Regex("(?<![\\p{L}])$DATA\\s+(?:(?:for|of|de|a)\\s+|d')$name(?![\\p{L}'])(?!\\s+\\p{L})").containsMatchIn(q)
@@ -217,14 +265,13 @@ object WikiRoute {
     private const val DATA = "(?:number|phone|cell|mobile|address|birthday|email|e-mail|numero|telephone|cellulaire|adresse|anniversaire|courriel|fete)"
 
     private fun fold(s: String): String =
-        Normalizer.normalize(s.replace('’', '\'').lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").trim()
+        Fold.marks(s.replace('’', '\'').lowercase()).trim()
 
     /**
      * Medium (review-wikipedia-p4-b): a memory [item] answers [question] only when it holds every word of its subject (a
      * word's stem for one over four letters), never one shared word: "I live in Halifax" isn't "What was the Halifax Explosion?".
      */
     fun covers(question: String, item: String): Boolean {
-        val split = Regex("[^\\p{L}\\p{N}]+")
         val subject = subject(question)
         // review-wikipedia-p4-c (Low): what a kind of thing is ("What is a beagle?", "What are peanuts?", « C'est quoi une
         // batterie? »: lower case, after a, an, un, une, des or nothing) is the copy's, not "Our dog Max is a beagle".
@@ -233,9 +280,9 @@ object WikiRoute {
             val rest = stripLead(q).trim()
             if (rest.substringBefore(' ').lowercase() in INDEFINITE || rest == subject) return false
         }
-        val words = fold(subject ?: q).split(split).filter { it.length > 1 && it !in STOP_FOLDED }
+        val words = fold(subject ?: q).split(COVER_SPLIT).filter { it.length > 1 && it !in STOP_FOLDED }
         if (words.isEmpty()) return true
-        val have = fold(item).split(split).filter { it.isNotEmpty() }
+        val have = fold(item).split(COVER_SPLIT).filter { it.isNotEmpty() }
         return words.all { w -> val stem = w.take(maxOf(4, w.length - 3)); have.any { it == w || w.length > 4 && it.startsWith(stem) } }
     }
 
@@ -249,7 +296,7 @@ object WikiRoute {
     /** "fr" or "en": the question's language, as web search reads it. */
     fun lang(question: String): String = WebRouter.lang(question)
 
-    private fun lead(q: String): Regex? = (LEAD_EN + LEAD_FR).firstOrNull { it.containsMatchIn(q) }
+    private fun lead(q: String): Regex? = LEADS.firstOrNull { it.containsMatchIn(q) }
 
     /** The question without its question words ("Tell me about" keeps its "me" out of the personal check). */
     private fun stripLead(q: String): String = lead(q)?.replaceFirst(q, "") ?: q
@@ -260,9 +307,9 @@ object WikiRoute {
      */
     fun subject(question: String, lang: String = lang(question)): String? {
         val q = clean(question)
-        val leads = if (lang == "fr") LEAD_FR + LEAD_EN else LEAD_EN + LEAD_FR
+        val leads = if (lang == "fr") LEADS_FR_FIRST else LEADS
         val rest = leads.firstOrNull { it.containsMatchIn(q) }?.replaceFirst(q, "") ?: return null
-        val stop = if (lang == "fr") STOP_FR + STOP_EN else STOP_EN + STOP_FR
+        val stop = if (lang == "fr") STOP_FR_FIRST else STOP_EN_FIRST
         val words = rest.split(' ').filter { it.isNotEmpty() }.toMutableList()
         while (words.isNotEmpty()) {
             val w = words[0].lowercase()

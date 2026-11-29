@@ -74,6 +74,21 @@ data class FileFieldValues(
 }
 
 object FileFields {
+    // Constant patterns of the helpers below, compiled once.
+    private val WHOLE_DOLLARS = Regex("^\\d{1,9}$") // l10n: not text (a parser's pattern)
+    private val ONE_DECIMAL = Regex("^\\d{1,9}\\.\\d$") // l10n: not text (a parser's pattern)
+    private val WS = Regex("\\s") // l10n: not text (a parser's pattern)
+    private val USD_MARK = Regex("US\\$|\\bUSD\\b") // l10n: not text (a parser's pattern)
+    private val CAD_MARK = Regex("CAN?\\$|\\bC\\$|\\bCAD\\b") // l10n: not text (a parser's pattern)
+    private val EUR_MARK = Regex("\\bEUR\\b") // l10n: not text (a parser's pattern)
+    private val GBP_MARK = Regex("\\bGBP\\b") // l10n: not text (a parser's pattern)
+    private val BARE_DOLLAR = Regex("(?<![A-Z])\\$") // l10n: not text (a parser's pattern)
+    private val MARK_RUN = Regex("\\p{M}+") // l10n: not text (a parser's pattern)
+    private val SPACE_RUN = Regex(" +") // l10n: not text (a parser's pattern)
+    private val ACCOUNT_DIGITS = Regex("\\d[\\d -]{4,}\\d") // l10n: not text (a parser's pattern)
+    private val YEAR_DIGITS = Regex("(?<!\\d)(19|20)\\d{2}(?!\\d)") // l10n: not text (a parser's pattern)
+    private val RL_NAME = Regex("^(?:rl-?|releve)(\\d{1,2})$") // l10n: not text (a parser's pattern)
+
     /** Merchants and titles: §4.2's 40 characters. */
     const val MAX_NAME = 40
     /** The largest amount Robot keeps (a million dollars, in cents): a "total" past it is no receipt's. */
@@ -139,8 +154,8 @@ object FileFields {
      */
     fun amountOf(s: String): Long? {
         val t = s.trim()
-        if (Regex("^\\d{1,9}$").matches(t)) return t.toLong() * 100 // l10n: not text (a parser's pattern)
-        if (Regex("^\\d{1,9}\\.\\d$").matches(t)) return t.substringBefore('.').toLong() * 100 + t.substringAfter('.').toLong() * 10 // l10n: not text (a parser's pattern)
+        if (WHOLE_DOLLARS.matches(t)) return t.toLong() * 100 // l10n: not text (a parser's pattern)
+        if (ONE_DECIMAL.matches(t)) return t.substringBefore('.').toLong() * 100 + t.substringAfter('.').toLong() * 10 // l10n: not text (a parser's pattern)
         val all = amounts(t)
         val one = all.singleOrNull() ?: return null
         return one.cents.takeIf { !one.rate }
@@ -155,7 +170,7 @@ object FileFields {
 
     /** A currency marker as a code ("$" stays "$": which dollar is the caller's to say). */
     private fun currencyOf(m: String): String? {
-        val t = m.replace(Regex("\\s"), "").uppercase(Locale.ROOT) // l10n: not text (a parser's pattern)
+        val t = m.replace(WS, "").uppercase(Locale.ROOT) // l10n: not text (a parser's pattern)
         return when {
             t.startsWith("US") -> "USD" // l10n: not text (a currency code)
             t.startsWith("CA") || t.startsWith("C$") || t == "CAN$" -> "CAD" // l10n: not text (a currency code)
@@ -171,12 +186,12 @@ object FileFields {
     private fun markers(text: String): Set<String> {
         val out = LinkedHashSet<String>()
         val up = text.uppercase(Locale.ROOT)
-        if (Regex("US\\$|\\bUSD\\b").containsMatchIn(up)) out += "USD" // l10n: not text (a parser's pattern)
-        if (Regex("CAN?\\$|\\bC\\$|\\bCAD\\b").containsMatchIn(up)) out += "CAD" // l10n: not text (a parser's pattern)
-        if ('€' in text || Regex("\\bEUR\\b").containsMatchIn(up)) out += "EUR" // l10n: not text (a parser's pattern)
-        if ('£' in text || Regex("\\bGBP\\b").containsMatchIn(up)) out += "GBP" // l10n: not text (a parser's pattern)
+        if (USD_MARK.containsMatchIn(up)) out += "USD" // l10n: not text (a parser's pattern)
+        if (CAD_MARK.containsMatchIn(up)) out += "CAD" // l10n: not text (a parser's pattern)
+        if ('€' in text || EUR_MARK.containsMatchIn(up)) out += "EUR" // l10n: not text (a parser's pattern)
+        if ('£' in text || GBP_MARK.containsMatchIn(up)) out += "GBP" // l10n: not text (a parser's pattern)
         // A dollar sign that isn't part of US$, CA$, C$ or CAN$.
-        if (Regex("(?<![A-Z])\\$").containsMatchIn(up)) out += "$" // l10n: not text (a parser's pattern)
+        if (BARE_DOLLAR.containsMatchIn(up)) out += "$" // l10n: not text (a parser's pattern)
         return out
     }
 
@@ -195,10 +210,10 @@ object FileFields {
     // ------------------------------------------------------------------ lines and their words
 
     /** [s] folded for matching: lower case, no accents, no-break spaces as spaces, ’ as '. */
-    fun fold(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "") // l10n: not text (a parser's pattern)
+    fun fold(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(MARK_RUN, "") // l10n: not text (a parser's pattern)
         .replace(' ', ' ').replace(' ', ' ').replace('’', '\'').lowercase(Locale.ROOT)
 
-    private fun words(vararg w: String) = Regex("(?<![\\p{L}\\d])(" + w.joinToString("|") + ")(?![\\p{L}\\d])") // l10n: not text (a parser's pattern)
+    internal fun words(vararg w: String) = Regex("(?<![\\p{L}\\d])(" + w.joinToString("|") + ")(?![\\p{L}\\d])") // l10n: not text (a parser's pattern)
 
     private val SUBTOTAL = words("sub ?-?total", "sous ?-?total", "total partiel", "montant partiel") // l10n: not text (words Robot reads)
     private val TOTAL = words("total", "grand total", "montant total", "total a payer", "a payer", "amount due", "total due", "balance due", // l10n: not text (words Robot reads)
@@ -211,31 +226,34 @@ object FileFields {
     private val NOT_TOTAL = words("savings", "saved", "economies", "economise", "rabais", "remise", "discount", "points", "items", "articles", // l10n: not text (words Robot reads)
         "nombre", "qty", "qte", "previous", "precedent", "last payment", "dernier paiement") // l10n: not text (words Robot reads)
     private val CARD = words("visa", "mastercard", "master card", "mc", "amex", "american express", "interac", "debit", "discover") // l10n: not text (words Robot reads)
-    private val DUE = words("due date", "date due", "due by", "payable by", "pay by", "date d'echeance", "echeance", "a payer avant", // l10n: not text (words Robot reads)
+    private val DUE_WORDS = arrayOf("due date", "date due", "due by", "payable by", "pay by", "date d'echeance", "echeance", "a payer avant", // l10n: not text (words Robot reads)
         "payable avant", "date limite", "due on", "payer au plus tard") // l10n: not text (words Robot reads)
-    private val EXPIRY = words("expiry", "expires", "expiry date", "exp", "date d'expiration", "expiration", "expire le", "expire", "valid until", // l10n: not text (words Robot reads)
+    private val DUE = words(*DUE_WORDS)
+    private val EXPIRY_WORDS = arrayOf("expiry", "expires", "expiry date", "exp", "date d'expiration", "expiration", "expire le", "expire", "valid until", // l10n: not text (words Robot reads)
         "valide jusqu'au", "valid thru", "valable jusqu'au") // l10n: not text (words Robot reads)
+    private val EXPIRY = words(*EXPIRY_WORDS)
     private val DATE_LABEL = words("date", "transaction date", "date de transaction", "invoice date", "date de la facture", "billing date", // l10n: not text (words Robot reads)
         "date de facturation", "statement date", "date du releve", "issued", "emis le", "date d'emission") // l10n: not text (words Robot reads)
-    private val PERIOD = words("billing period", "periode de facturation", "service period", "periode de consommation", "period", "periode") // l10n: not text (words Robot reads)
+    private val PERIOD_WORDS = arrayOf("billing period", "periode de facturation", "service period", "periode de consommation", "period", "periode") // l10n: not text (words Robot reads)
+    private val PERIOD = words(*PERIOD_WORDS)
     private val ACCOUNT = words("account number", "account no", "account #", "acct", "numero de compte", "no de compte", "n° de compte", // l10n: not text (words Robot reads)
         "customer number", "numero de client", "no de client", "account", "compte") // l10n: not text (words Robot reads)
     /** F10: the last day to return what a receipt bought. Not "return date": a ticket's return flight has one. */
-    private val RETURN = words("return by", "returns by", "return before", "return until", "returns until", "returnable until", "returns accepted until", // l10n: not text (words Robot reads)
+    private val RETURN_WORDS = arrayOf("return by", "returns by", "return before", "return until", "returns until", "returnable until", "returns accepted until", // l10n: not text (words Robot reads)
         "return deadline", "last day to return", "last day for returns", "retour avant", "retours avant", "retour jusqu'au", "retours jusqu'au", // l10n: not text (words Robot reads)
         "retours acceptes jusqu'au", "date limite de retour", "date limite pour les retours", "retourner avant", "echange ou remboursement avant", // l10n: not text (words Robot reads)
         "remboursement avant") // l10n: not text (words Robot reads)
+    private val RETURN = words(*RETURN_WORDS)
     /** F10: when a warranty ends. */
     private val WARRANTY = words("warranty until", "warranty ends", "warranty end", "warranty expires", "warranty expiry", "warranty expiration", // l10n: not text (words Robot reads)
         "warranty valid until", "under warranty until", "covered until", "garantie jusqu'au", "garantie valide jusqu'au", "garantie valable jusqu'au", // l10n: not text (words Robot reads)
         "fin de garantie", "fin de la garantie", "garantie expire", "expiration de la garantie") // l10n: not text (words Robot reads)
-    private val OTHER_DATE = words("due date", "date due", "due by", "payable by", "pay by", "date d'echeance", "echeance", "a payer avant", // l10n: not text (words Robot reads)
-        "payable avant", "date limite", "due on", "expiry", "expires", "expiration", "date d'expiration", "valid until", "valide jusqu'au", // l10n: not text (words Robot reads)
-        "billing period", "periode de facturation", "service period", "periode", "period", // l10n: not text (words Robot reads)
-        // F10: a return's last day and a warranty's end are never the document's own date.
-        "return by", "returns by", "return before", "return until", "returns until", "returnable until", "returns accepted until", "return deadline", // l10n: not text (words Robot reads)
-        "last day to return", "last day for returns", "retour avant", "retours avant", "retour jusqu'au", "retours jusqu'au", "retourner avant", // l10n: not text (words Robot reads)
-        "remboursement avant", "warranty", "garantie", "covered until") // l10n: not text (words Robot reads)
+    /**
+     * A date no document is dated by: a due date, an expiry (a card's "exp" too), a period, a return's last day or a
+     * warranty's end (F10), built from those lists so it can't drift from them (simplify-14 m22-2); the broad warranty
+     * words cover WARRANTY's.
+     */
+    private val OTHER_DATE = words(*DUE_WORDS, *EXPIRY_WORDS, *PERIOD_WORDS, *RETURN_WORDS, "warranty", "garantie", "covered until") // l10n: not text (words Robot reads)
     private val YEAR = words("year", "annee", "tax year", "annee d'imposition") // l10n: not text (words Robot reads)
 
     private val WARRANTY_OR_RETURN = Regex(WARRANTY.pattern + "|" + RETURN.pattern) // l10n: not text (a parser's pattern)
@@ -261,7 +279,7 @@ object FileFields {
             PAYMENT.containsMatchIn(words) || CARD.containsMatchIn(words) -> LineKind.PAYMENT
             else -> LineKind.OTHER
         }
-        val refundLabel: Boolean get() = words.replace(NOT_LABEL, " ").trim().replace(Regex(" +"), " ") in REFUND_LABELS // l10n: not text (a separator)
+        val refundLabel: Boolean get() = words.replace(NOT_LABEL, " ").trim().replace(SPACE_RUN, " ") in REFUND_LABELS // l10n: not text (a separator)
     }
 
     /**
@@ -363,12 +381,12 @@ object FileFields {
     // ------------------------------------------------------------------ names
 
     /** Letters and digits only, folded: how a merchant or a title is looked for in the text. */
-    private fun key(s: String): String = fold(s).filter(Char::isLetterOrDigit)
+    internal fun key(s: String): String = fold(s).filter(Char::isLetterOrDigit)
 
     /** [s] as a name part: letters, digits, spaces and &'.- (§4.2), at most [MAX_NAME], or null. */
     fun cleanName(s: String): String? {
         val kept = s.map { c -> if (c.isLetterOrDigit() || c in "&'.-") c else ' ' }.joinToString("")
-        return kept.replace(Regex(" +"), " ").trim().take(MAX_NAME).trim().takeIf { it.length >= 2 && it.any(Char::isLetter) } // l10n: not text (a parser's pattern)
+        return kept.replace(SPACE_RUN, " ").trim().take(MAX_NAME).trim().takeIf { it.length >= 2 && it.any(Char::isLetter) } // l10n: not text (a parser's pattern)
     }
 
     /** A merchant's name is at a receipt's or a bill's top: the first lines Robot looks for it in. EST. */
@@ -481,7 +499,7 @@ object FileFields {
         // Dates. The document's own date is the one a date label marks ("Date", « Date de la facture »), else the first date
         // that no due, expiry or period label marks; the model's is kept only when it is that one. F0a's model gave a bill's
         // due date or a period's date as its date 13 times in 20: Robot checks rather than guesses.
-        val found = ls.flatMap { dates(it.raw, ls.indexOf(it)) }
+        val found = ls.flatMapIndexed { i, l -> dates(l.raw, i) }
         // A line with two dates is a period's ("du 2026-08-01 au 2026-09-30").
         fun other(d: DateFound): Boolean = OTHER_DATE.containsMatchIn(ls[d.line].words) || found.count { it.line == d.line } >= 2 ||
             (d.line > 0 && OTHER_DATE.containsMatchIn(ls[d.line - 1].words) && ls[d.line - 1].amounts.isEmpty() && found.none { it.line == d.line - 1 })
@@ -524,7 +542,7 @@ object FileFields {
         }
         val account = ls.indices.firstNotNullOfOrNull { i ->
             if (!ACCOUNT.containsMatchIn(ls[i].words)) return@firstNotNullOfOrNull null
-            val digits = Regex("\\d[\\d -]{4,}\\d").find(ls[i].raw)?.value?.filter(Char::isDigit) ?: return@firstNotNullOfOrNull null // l10n: not text (a parser's pattern)
+            val digits = ACCOUNT_DIGITS.find(ls[i].raw)?.value?.filter(Char::isDigit) ?: return@firstNotNullOfOrNull null // l10n: not text (a parser's pattern)
             digits.takeLast(4).takeIf { digits.length >= 6 }
         }
 
@@ -534,7 +552,7 @@ object FileFields {
         val slip = slipInText ?: modelSlip?.takeIf { s -> SLIP.findAll(fold(t)).any { slipName(it.value) == s } }
         val year = ls.firstNotNullOfOrNull { l ->
             if (!YEAR.containsMatchIn(l.words)) return@firstNotNullOfOrNull null
-            Regex("(?<!\\d)(19|20)\\d{2}(?!\\d)").find(l.raw)?.value?.toInt() // l10n: not text (a parser's pattern)
+            YEAR_DIGITS.find(l.raw)?.value?.toInt() // l10n: not text (a parser's pattern)
         }?.takeIf { it <= today.year }
 
         val category = known?.category
@@ -585,7 +603,7 @@ object FileFields {
     /** "rl1", "releve 1" → "RL-1"; "t4a" → "T4A". */
     private fun slipName(s: String): String {
         val f = s.replace(" ", "")
-        val rl = Regex("^(?:rl-?|releve)(\\d{1,2})$").find(f) // l10n: not text (a parser's pattern)
+        val rl = RL_NAME.find(f) // l10n: not text (a parser's pattern)
         return if (rl != null) "RL-${rl.groupValues[1]}" else f.uppercase(Locale.ROOT) // l10n: not text (a slip's name)
     }
 }

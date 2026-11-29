@@ -6,6 +6,7 @@ import app.heyrobot.assistant.VoiceHub
 import app.heyrobot.assistant.car.CarModeController
 import app.heyrobot.assistant.handsfree.PanelHandsFree
 import app.heyrobot.assistant.routines.PanelRoutines
+import app.heyrobot.core.Quoted
 import app.heyrobot.core.Action
 import app.heyrobot.core.ActionStatus
 import app.heyrobot.core.Card
@@ -85,6 +86,8 @@ object PanelMusic {
         /** For the car screen: the same, with the song's picture. */
         suspend fun carNow(app: MusicApp): Pair<MusicPlayCode, MusicDoor.Now?> = now(app)
         suspend fun reported(app: MusicApp): Boolean
+        /** Play in [pkg] through its own media service (car mode's kept app); false when it didn't answer. */
+        suspend fun playIn(pkg: String): Boolean = false
         suspend fun wait(ms: Long)
         fun clock(): Long
     }
@@ -120,6 +123,7 @@ object PanelMusic {
         override suspend fun now(app: MusicApp) = MusicDoor.now(ctx, app)
         override suspend fun carNow(app: MusicApp) = MusicDoor.now(ctx, app, withArt = true)
         override suspend fun reported(app: MusicApp) = MusicDoor.reported(ctx, app)
+        override suspend fun playIn(pkg: String) = MusicDoor.resume(ctx, pkg)
         override suspend fun wait(ms: Long) = delay(ms)
         override fun clock() = System.currentTimeMillis()
     }
@@ -211,7 +215,9 @@ object PanelMusic {
      * and "next", which Android gives the app that played last; Robot holds no session. Play with nothing to resume plays
      * your music app, as "play music" does. False when Android took no key.
      */
-    suspend fun carKey(a: MusicAction): Boolean {
+    suspend fun carKey(a: MusicAction, app: String? = null): Boolean {
+        // fix-car-resume-143-b: Play aimed at [app] (car mode's kept music app) plays there or nowhere.
+        if (a == MusicAction.PLAY && app != null) return carPlayIn(app)
         val playing = port.playingAsAsked()
         if (a != MusicAction.PAUSE) port.yieldFocus()
         val sent = port.key(a)
@@ -220,6 +226,16 @@ object PanelMusic {
         if (a == MusicAction.PAUSE) pausedAt = port.clock() else if (a == MusicAction.PLAY) pausedAt = Long.MIN_VALUE / 2
         if (a == MusicAction.PLAY && !playing) playPinned()
         return true
+    }
+
+    /** [pkg] plays, through its own media service, when the phone lock leaves it open. */
+    private suspend fun carPlayIn(pkg: String): Boolean {
+        if (port.phoneLockOn && !port.lockAllows(pkg)) return false
+        port.yieldFocus()
+        val sent = port.playIn(pkg)
+        VoiceLog.add(VoiceEvent.CAR_MUSIC, MusicAction.PLAY.ordinal + 1)
+        if (sent) pausedAt = Long.MIN_VALUE / 2
+        return sent
     }
 
     /**
@@ -392,7 +408,7 @@ object PanelMusic {
             return problem(replyId, host, l, EverydayStrings.cantSee())
         }
         // The song's tags are content: the reply is quoted, and History keeps a placeholder (§3.7).
-        host.quoted(replyId)
+        host.quoted(replyId, Quoted.Source.MUSIC)
         synchronized(nowReplies) { nowReplies += replyId }
         val p = if (now.artist != null) EverydayStrings.nowPlaying("title" to now.title, "artist" to now.artist) else EverydayStrings.nowTitle("title" to now.title)
         host.text(replyId, p.render(l))

@@ -92,7 +92,8 @@ class LockAccessibilityService : AccessibilityService() {
                     LockEngine.refresh(applicationContext, alive = true)
                 }, "robot-lock").start()
                 Intent.ACTION_USER_PRESENT -> Thread({
-                    // Phase B: also where a missed alarm's lock starts (the first unlock within 3 hours).
+                    // Phase B: also where a missed alarm's lock starts (the first unlock within 3 hours), and a snoozed one's.
+                    try { LockClock.unlocked(applicationContext) } catch (t: Throwable) { RLog.w("lock_clock_unlock", t) }
                     val s = LockEngine.refresh(applicationContext, unlocked = true)
                     if (s.active) main.post { unlocked() }
                 }, "robot-lock").start()

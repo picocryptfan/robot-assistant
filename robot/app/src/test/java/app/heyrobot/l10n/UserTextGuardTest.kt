@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.l10n
 
+import app.heyrobot.Repo
 import app.heyrobot.Source
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -21,7 +22,7 @@ import java.io.File
  * lists an area's literals.
  */
 class UserTextGuardTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val rules = TextScan.Rules(File(root, "l10n/scan_rules.json"))
     private val baselineDir = File(root, "app/src/test/resources/l10n")
     private val rows by lazy { TextScan.inventory(root, rules) }

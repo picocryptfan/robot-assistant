@@ -6,7 +6,6 @@ import app.heyrobot.core.i18n.InfoStrings
 import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.i18n.UiLabel
 import app.heyrobot.core.i18n.UiStrings
-import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -24,7 +23,7 @@ enum class PhonePart {
     companion object {
         /** "storage", "space", "battery", "RAM", "mémoire"…; anything else (or nothing) is all of it. */
         fun of(text: String?): PhonePart {
-            val t = Normalizer.normalize(text.orEmpty(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+            val t = Fold.plain(text.orEmpty())
             fun any(vararg w: String) = w.any { Regex("\\b$it").containsMatchIn(t) }
             // App pause: "how many times did I pick up my phone", "combien de fois j'ai déverrouillé mon téléphone".
             if (any("pick", "unlock", "deverrouill", "prise", "pris en main", "pris mon")) return PICKUPS
@@ -44,7 +43,7 @@ data class StorageFacts(val total: Long, val free: Long) {
 }
 
 /** [minutesToFull]: Android's estimate while charging (null: none). [tempC]: the battery's temperature. */
-data class BatteryFacts(val percent: Int, val charging: Boolean, val full: Boolean, val tempC: Double?, val minutesToFull: Int?)
+data class BatteryFacts(val percent: Int, val charging: Boolean, val full: Boolean, val tempC: Double?, val minutesToFull: Int?, val plugged: Boolean = charging)
 
 /** ActivityManager.MemoryInfo: [available] and [total] bytes; [low]: Android considers memory low right now. */
 data class MemoryFacts(val total: Long, val available: Long, val low: Boolean)
@@ -54,7 +53,7 @@ data class AppSize(val label: String, val bytes: Long, val cacheBytes: Long, val
     /** 1.1: [label] as words without a language yet, for Robot's own row ([InfoStrings.robotModels]); null: [label] is the app's own name. */
     val labelText: Phrase? = null) {
     /** The name in a line or on a button: Robot's own row in the reply language, another app's label as it is (cut at 30). */
-    val nameText: Phrase get() = labelText ?: Phrase.plain(NoteSearch.cut(label.replace(Regex("\\s+"), " ").trim(), 30))
+    val nameText: Phrase get() = labelText ?: Phrase.plain(NoteSearch.cut(Spaces.oneLine(label), 30))
 }
 
 /** Photos, videos and audio in shared storage (StorageStatsManager, with Usage access). */
@@ -87,6 +86,8 @@ object SettingsPage {
     const val FREE_UP = "settings:free_up"
     /** 0.7: Robot's own Settings › Memory (a memory card's "Open Memory"). */
     const val MEMORY = "settings:memory"
+    /** polish-rem-3 R-3.1: Android's page for Robot's notifications (a moment reminder that can't reach you). */
+    const val NOTIFICATIONS = "settings:notifications"
 
     /** The button for [key]; null for an app's package (the card names that app). */
     fun label(key: String?): String? = labelText(key)?.en()
@@ -97,6 +98,7 @@ object SettingsPage {
         USAGE_ACCESS -> InfoStrings.turnOnUsageAccess()
         FREE_UP -> InfoStrings.openFreeUpSpace()
         MEMORY -> InfoStrings.openPage("page" to UiLabel(UiStrings.memory))
+        NOTIFICATIONS -> app.heyrobot.core.i18n.RoutineStrings.openNotificationSettings()
         else -> null
     }
 

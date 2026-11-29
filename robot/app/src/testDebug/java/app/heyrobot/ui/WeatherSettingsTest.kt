@@ -19,7 +19,7 @@ import app.heyrobot.ui.testing.SettingsHost
 import app.heyrobot.ui.testing.facts
 import app.heyrobot.ui.testing.show
 import app.heyrobot.ui.testing.showSettings
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -45,7 +45,7 @@ class WeatherSettingsTest {
 
     @Test fun theHomeAndLocationRows() {
         open(RobotSettings())
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Home for weather").assert(hasText("Not set"))
         rule.onNodeWithText("Allow").performClick()
         assertEquals(listOf("askLocation"), log)
@@ -72,7 +72,7 @@ class WeatherSettingsTest {
 
     @Test fun theSetupRowsAskForWhatIsMissing() {
         rule.show { PreferenceGroup("Weather and phone status") { Column { ToolsSetupRows(facts().copy(mediaPartial = true, mediaGranted = true), log.actions) } } }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Open").performClick()
         rule.onNodeWithText("Photos and videos (optional)").assert(hasText("Only the ones you picked"))
         assertEquals(listOf("openUsageAccess"), log)

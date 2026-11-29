@@ -71,6 +71,7 @@ import app.heyrobot.sys.IntakeStep
 import app.heyrobot.sys.ScanFiles
 import app.heyrobot.ui.BackBar
 import app.heyrobot.ui.common.SecureWindow
+import app.heyrobot.ui.common.activity
 import app.heyrobot.ui.theme.str
 import java.io.File
 import java.time.ZoneId
@@ -320,11 +321,6 @@ private object ScanSession {
     var model: ScanModel? = null
 }
 
-private tailrec fun activityOf(c: Context?): android.app.Activity? = when (c) {
-    is android.app.Activity -> c
-    is android.content.ContextWrapper -> activityOf(c.baseContext)
-    else -> null
-}
 
 /** Settings › Files › Scan a document, on the phone. */
 @Composable
@@ -341,7 +337,7 @@ fun ScanRoute(snackbar: SnackbarHostState, onBack: () -> Unit) {
     DisposableEffect(model) {
         onDispose {
             // Made again (the camera's result comes to the new one): the scan, and the photo the camera is writing, stay.
-            if (activityOf(ctx)?.isChangingConfigurations != true) {
+            if (ctx.activity()?.isChangingConfigurations != true) {
                 model.close()
                 ScanSession.model = null
                 ScanFiles.clear(app)

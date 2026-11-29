@@ -2,6 +2,7 @@
 package app.heyrobot.core.read
 
 import app.heyrobot.core.SentenceSplitter
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.SpeechText
 
 // Pure. Read it to me (docs/plans/read-it-to-me-plan.md §2): a long text cut into the pieces Robot speaks one by one.
@@ -13,8 +14,8 @@ import app.heyrobot.core.SpeechText
 /** One spoken piece: [text] for the voice, [start] and [end] (exclusive) where it sits in its [ReadText.text]. */
 data class ReadPiece(val text: String, val start: Int, val end: Int)
 
-/** A source's text made ready to read. The pieces' offsets point into [text]. */
-class ReadText(val text: String, val pieces: List<ReadPiece>) {
+/** A source's text made ready to read. The pieces' offsets point into [text]. [cut]: the source goes on past it (m26u-1). */
+class ReadText(val text: String, val pieces: List<ReadPiece>, val cut: Boolean = false) {
     /** The piece holding [offset]: the last one starting at or before it (0 before the first, the last after the end). */
     fun pieceAt(offset: Int): Int {
         var lo = 0
@@ -29,6 +30,8 @@ class ReadText(val text: String, val pieces: List<ReadPiece>) {
 }
 
 object ReadChunker {
+    private val DIGITS = Regex("""\d+""")
+
     /** The longest piece, in characters: a longer sentence is cut at a clause break or a space (SentenceSplitter). */
     const val MAX_PIECE = 300
 
@@ -78,7 +81,8 @@ object ReadChunker {
         val repeated = repeatedEdges(lines)
         val out = StringBuilder()
         for (page in lines) {
-            val body = page.indices.filter { k -> !edge(page, k) || (!PAGE_NUMBER.matches(page[k]) && key(page[k]) !in repeated) }.map { page[it] }
+            val edges = edges(page)
+            val body = page.indices.filter { k -> k !in edges || (!PAGE_NUMBER.matches(page[k]) && key(page[k]) !in repeated) }.map { page[it] }
             for (line in body) {
                 if (line.isEmpty()) {
                     if (out.isNotEmpty() && !out.endsWith("\n")) out.append('\n')
@@ -96,20 +100,20 @@ object ReadChunker {
     /** [out] ends with a letter and a hyphen (or a soft hyphen): a word broken at the line's end. */
     private fun broken(out: StringBuilder): Boolean = out.length >= 2 && out[out.length - 2].isLetter() && (out.last() == '-' || out.last() == '\u00AD')
 
-    /** Whether line [k] is among the first or last [EDGE] lines of [page] that have text. */
-    private fun edge(page: List<String>, k: Int): Boolean {
+    /** The lines among the first or last [EDGE] lines of [page] that have text, by index. */
+    private fun edges(page: List<String>): Set<Int> {
         val full = page.indices.filter { page[it].isNotEmpty() }
-        return k in full.take(EDGE) || k in full.takeLast(EDGE)
+        return (full.take(EDGE) + full.takeLast(EDGE)).toSet()
     }
 
     /** A line's words without its digits ("Lease 2026, page 3" and "Lease 2026, page 4" are one header). */
-    private fun key(line: String): String = line.lowercase().replace(Regex("""\d+"""), "#").replace(Regex("""\s+"""), " ").trim()
+    private fun key(line: String): String = line.lowercase().replace(DIGITS, "#").replace(Spaces.RUN, " ").trim()
 
     /** The edge lines that come back on at least half the pages (and on two at least): running headers and footers. */
     private fun repeatedEdges(pages: List<List<String>>): Set<String> {
         if (pages.size < 2) return emptySet()
         val seen = HashMap<String, Int>()
-        for (page in pages) page.indices.filter { edge(page, it) }.map { key(page[it]) }.filter { it.isNotEmpty() }.toSet().forEach { seen[it] = (seen[it] ?: 0) + 1 }
+        for (page in pages) edges(page).let { e -> page.indices.filter { it in e } }.map { key(page[it]) }.filter { it.isNotEmpty() }.toSet().forEach { seen[it] = (seen[it] ?: 0) + 1 }
         val need = maxOf(2, (pages.size + 1) / 2)
         return seen.filterValues { it >= need }.keys
     }

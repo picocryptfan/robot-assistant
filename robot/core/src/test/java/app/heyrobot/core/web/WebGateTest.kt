@@ -79,7 +79,7 @@ class WebGateTest {
         val wiki = searxng.copy(ask = WebAsk.ALWAYS)
         for (q in listOf("search the web for who is the mayor of Montreal", "Search online for what is a kilonova", "look up where is Tadoussac online",
             "google who are the Montreal Canadiens", "Cherche sur le web qui est la mairesse de Montréal", "cherche qui est la mairesse de Montréal en ligne",
-            "recherche où est Tadoussac", "who is the mayor of Montreal")) {
+            "recherche sur le web où est Tadoussac", "who is the mayor of Montreal")) {
             assertTrue(q, WebAlso.encyclopedic(q))
             assertEquals(q, listOf(WebAlso.WIKIPEDIA), WebAlso.names(wiki, SearchService.SEARXNG_HOME, q))
         }

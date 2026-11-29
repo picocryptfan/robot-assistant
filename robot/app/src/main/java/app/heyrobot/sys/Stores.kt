@@ -12,6 +12,7 @@ import app.heyrobot.core.RLog
 import app.heyrobot.core.RobotSettings
 import app.heyrobot.core.StoredConversation
 import app.heyrobot.core.VoiceFiles
+import app.heyrobot.core.VoiceLog
 import app.heyrobot.core.readOrNull
 import app.heyrobot.core.SaveWatch
 import app.heyrobot.core.writeAtomic
@@ -35,6 +36,8 @@ object Paths {
     fun voiceLog(ctx: Context) = File(dir(ctx), VoiceFiles.LOG)
     /** The main process's own few voice-log events (the recognizer repair): one writer per file. */
     fun voiceLogMain(ctx: Context) = File(dir(ctx), VoiceFiles.LOG_MAIN)
+    /** In the main process only, the voice log writes to [voiceLogMain] (its other processes keep their own). */
+    fun initMainLog(ctx: Context) { if (!android.app.Application.getProcessName().contains(':')) VoiceLog.init(voiceLogMain(ctx)) }
     fun bargeTest(ctx: Context) = File(dir(ctx), VoiceFiles.BARGE)
     /** The last Test translation speed (core MtSpeedReport): the main app writes it. */
     fun mtSpeed(ctx: Context) = File(dir(ctx), "mt_speed.json")

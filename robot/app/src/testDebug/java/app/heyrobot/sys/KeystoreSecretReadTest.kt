@@ -47,26 +47,7 @@ import org.robolectric.annotation.Config
 class KeystoreSecretReadTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
 
-    private class FakeKeystore : SecretKeys {
-        val held = HashMap<String, SecretKey>()
-        val deleted = mutableListOf<String>()
-        /** Thrown by every lookup while set: the Keystore failing. */
-        var failure: Throwable? = null
-
-        override fun get(alias: String): SecretKey? {
-            failure?.let { throw it }
-            return held[alias]
-        }
-
-        override fun create(alias: String): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { held[alias] = it }
-
-        override fun delete(alias: String) {
-            deleted += alias
-            held.remove(alias)
-        }
-    }
-
-    private val keystore = FakeKeystore()
+    private val keystore = SoftSecretKeys()
     private val before = KeystoreSecret.keys
 
     private val claudeKey = "sk-ant-api03-" + "Ab1_-".repeat(18) + "xyzAA"
@@ -184,7 +165,7 @@ class KeystoreSecretReadTest {
         for (h in listOf(claude, groq)) {
             val alias = HelperKeyFiles.alias(h.id)
             val key = helpers.getValue(h)
-            val gone = listOf<(FakeKeystore) -> Unit>(
+            val gone = listOf<(SoftSecretKeys) -> Unit>(
                 // Its Keystore key is gone, or was replaced by another.
                 { it.held.remove(alias) },
                 { it.held[alias] = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey() },

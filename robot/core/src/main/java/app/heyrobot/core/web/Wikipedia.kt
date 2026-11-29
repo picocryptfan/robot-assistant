@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.web
 
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.UriText
 import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.i18n.WebStrings
@@ -23,7 +24,7 @@ data class WikiArticle(
     val redirectedFrom: String? = null,
 ) {
     /** As a result the answer can cite. */
-    fun asResult(): SearchResult = SearchResult(title, url, SearchWire.cut(text.replace(Regex("\\s+"), " "), SearchWire.SNIPPET_CHARS), SearchProvider.WIKIPEDIA,
+    fun asResult(): SearchResult = SearchResult(title, url, SearchWire.cut(text.replace(Spaces.RUN, " "), SearchWire.SNIPPET_CHARS), SearchProvider.WIKIPEDIA,
         extra = listOf(text))
 }
 

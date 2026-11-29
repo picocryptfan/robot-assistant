@@ -32,7 +32,7 @@ import app.heyrobot.ui.testing.inDialog
 import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -90,7 +90,7 @@ class ConnectionsSettingsTest {
         rule.show { ConnectionsScreen(ConnData(problem = app.heyrobot.core.connect.ConnFile.Damaged), actions(), SnackbarHostState(), onBack = {}, now = now) }
         rule.onNodeWithText("Robot couldn't read your connections, so none is used. Skills that need one wait.").assertExists()
         rule.onNodeWithText("Add a connection").assertDoesNotExist()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Start over").performClick()
         rule.onNodeWithText("Robot keeps the file it couldn't read aside as connections.json.bad, deletes your connections' keys, and you start with no connections.")
             .assertExists()
@@ -107,7 +107,7 @@ class ConnectionsSettingsTest {
 
     @Test fun theListShowsEachStateAndTheKindsToAdd() {
         rule.show { ConnectionsScreen(data(), actions(), SnackbarHostState(), onBack = {}, now = now) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Home Assistant · Needs its key").assertExists()
         rule.onNodeWithText("ntfy · Tested today").assertExists()
         rule.onRow("family ntfy").performClick()
@@ -203,7 +203,7 @@ class ConnectionsSettingsTest {
     @Test @Config(qualifiers = "w320dp-h640dp-mdpi")
     fun aConnectionsPageOpensTheWindowForKeysTestAndOperations() {
         rule.show { ConnectionPageScreen(ha, data(), actions(), SnackbarHostState(), onBack = { calls += "back" }, now = now) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("Paste the key").performClick()
         assertEquals("window ${ConnWindow.MODE_KEY} c-ha0001", calls.last())
         rule.onRow("Test").performClick()

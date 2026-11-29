@@ -247,62 +247,70 @@ Robot, transcris notre conversation s'il te plaît	-	Start(mode=TRANSCRIBE)	Star
 arrête de transcrire	-	-	Stop	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 mets en pause	-	-	Pause	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 resume transcribing	-	-	Resume	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-report a bug	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-Report a bug.	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-hey robot, report a bug	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-Please report a bug	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-I want to report a bug	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-I'd like to report a bug!	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-file a bug report	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-send a bug report	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-bug report	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-report a problem	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-can you report a bug?	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-Report a bug please	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-report a bug, thanks	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-I have an idea	-	-	-	FeedbackCommand(kind=IDEA, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-I've got an idea	-	-	-	FeedbackCommand(kind=IDEA, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-here's an idea	-	-	-	FeedbackCommand(kind=IDEA, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-feature request	-	-	-	FeedbackCommand(kind=IDEA, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-I have a feature request	-	-	-	FeedbackCommand(kind=IDEA, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-request a feature	-	-	-	FeedbackCommand(kind=IDEA, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-make a feature request	-	-	-	FeedbackCommand(kind=IDEA, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-ok robot I have an idea.	-	-	-	FeedbackCommand(kind=IDEA, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-send feedback	-	-	-	FeedbackCommand(kind=OTHER, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-Send some feedback	-	-	-	FeedbackCommand(kind=OTHER, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-give feedback	-	-	-	FeedbackCommand(kind=OTHER, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-leave feedback	-	-	-	FeedbackCommand(kind=OTHER, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-I want to send feedback	-	-	-	FeedbackCommand(kind=OTHER, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-signaler un bogue	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-Signaler un bug	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-je veux signaler un bogue	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-Robot, signale un bogue s'il te plaît	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-signaler un problème	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-rapport de bogue	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-faire un rapport de bug	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-j'ai une idée	-	-	-	FeedbackCommand(kind=IDEA, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-J’ai une idée	-	-	-	FeedbackCommand(kind=IDEA, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-dis robot, j'ai une idée	-	-	-	FeedbackCommand(kind=IDEA, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-j'aurais une suggestion	-	-	-	FeedbackCommand(kind=IDEA, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-demande de fonctionnalité	-	-	-	FeedbackCommand(kind=IDEA, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-envoyer un commentaire	-	-	-	FeedbackCommand(kind=OTHER, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-Envoie un commentaire	-	-	-	FeedbackCommand(kind=OTHER, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-laisser un commentaire	-	-	-	FeedbackCommand(kind=OTHER, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-je voudrais donner mon avis	-	-	-	FeedbackCommand(kind=OTHER, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+report a bug	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+Report a bug.	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+hey robot, report a bug	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+Please report a bug	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+I want to report a bug	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+I'd like to report a bug!	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+file a bug report	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+send a bug report	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+bug report	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+report a problem	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+can you report a bug?	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+Report a bug please	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+report a bug, thanks	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+I have an idea	-	-	-	FeedbackCommand(kind=IDEA, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+I've got an idea	-	-	-	FeedbackCommand(kind=IDEA, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+here's an idea	-	-	-	FeedbackCommand(kind=IDEA, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+feature request	-	-	-	FeedbackCommand(kind=IDEA, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+I have a feature request	-	-	-	FeedbackCommand(kind=IDEA, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+request a feature	-	-	-	FeedbackCommand(kind=IDEA, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+make a feature request	-	-	-	FeedbackCommand(kind=IDEA, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+ok robot I have an idea.	-	-	-	FeedbackCommand(kind=IDEA, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+send feedback	-	-	-	FeedbackCommand(kind=OTHER, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+Send some feedback	-	-	-	FeedbackCommand(kind=OTHER, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+give feedback	-	-	-	FeedbackCommand(kind=OTHER, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+leave feedback	-	-	-	FeedbackCommand(kind=OTHER, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+I want to send feedback	-	-	-	FeedbackCommand(kind=OTHER, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+signaler un bogue	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+Signaler un bug	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+je veux signaler un bogue	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+Robot, signale un bogue s'il te plaît	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+signaler un problème	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+rapport de bogue	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+faire un rapport de bug	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+j'ai une idée	-	-	-	FeedbackCommand(kind=IDEA, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+J’ai une idée	-	-	-	FeedbackCommand(kind=IDEA, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+dis robot, j'ai une idée	-	-	-	FeedbackCommand(kind=IDEA, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+j'aurais une suggestion	-	-	-	FeedbackCommand(kind=IDEA, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+demande de fonctionnalité	-	-	-	FeedbackCommand(kind=IDEA, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+envoyer un commentaire	-	-	-	FeedbackCommand(kind=OTHER, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+Envoie un commentaire	-	-	-	FeedbackCommand(kind=OTHER, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+laisser un commentaire	-	-	-	FeedbackCommand(kind=OTHER, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+je voudrais donner mon avis	-	-	-	FeedbackCommand(kind=OTHER, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+that didn't work	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=true)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+That didn't work again.	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=true)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+it didn't work?	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+that didn't work, try 5 minutes	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+ça n'a pas marché	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=true)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+ça n'a pas marché encore	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=true)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+ça n'a pas marché?	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+ça n'a pas marché, essaie cinq minutes	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 Read my calendar in the brief	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
-I have an idea: read my calendar in the brief	-	-	-	FeedbackCommand(kind=IDEA, text=Read my calendar in the brief)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
-I have an idea that read my calendar in the brief	-	-	-	FeedbackCommand(kind=IDEA, text=Read my calendar in the brief)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
+I have an idea: read my calendar in the brief	-	-	-	FeedbackCommand(kind=IDEA, text=Read my calendar in the brief, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
+I have an idea that read my calendar in the brief	-	-	-	FeedbackCommand(kind=IDEA, text=Read my calendar in the brief, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
 The timer didn't ring this morning.	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
-report a bug: the timer didn't ring this morning.	-	-	-	FeedbackCommand(kind=BUG, text=The timer didn't ring this morning.)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
+report a bug: the timer didn't ring this morning.	-	-	-	FeedbackCommand(kind=BUG, text=The timer didn't ring this morning., mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
 Le minuteur n'a pas sonné	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-Signaler un bogue : le minuteur n'a pas sonné	-	-	-	FeedbackCommand(kind=BUG, text=Le minuteur n'a pas sonné)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+Signaler un bogue : le minuteur n'a pas sonné	-	-	-	FeedbackCommand(kind=BUG, text=Le minuteur n'a pas sonné, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 Lire mon calendrier dans le résumé	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
-J'ai une idée, lire mon calendrier dans le résumé	-	-	-	FeedbackCommand(kind=IDEA, text=Lire mon calendrier dans le résumé)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
+J'ai une idée, lire mon calendrier dans le résumé	-	-	-	FeedbackCommand(kind=IDEA, text=Lire mon calendrier dans le résumé, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
 The new voice is great	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-send feedback - the new voice is great	-	-	-	FeedbackCommand(kind=OTHER, text=The new voice is great)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+send feedback - the new voice is great	-	-	-	FeedbackCommand(kind=OTHER, text=The new voice is great, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 La nouvelle voix est super	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-envoyer un commentaire: la nouvelle voix est super	-	-	-	FeedbackCommand(kind=OTHER, text=La nouvelle voix est super)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-report a bug 	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+envoyer un commentaire: la nouvelle voix est super	-	-	-	FeedbackCommand(kind=OTHER, text=La nouvelle voix est super, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+report a bug 	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 how do I report a bug in Excel?	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 can you report a bug in Excel?	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 What is a feature request?	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
@@ -922,7 +930,7 @@ quand j'éteins mon cadran, lis-moi mon résumé	-	-	-	-	-	Create(draft=RoutineD
 quand j'arrête mon réveil, dis-moi la météo pis mes rappels	-	-	-	-	-	Create(draft=RoutineDraft(routine=Routine(id=r, name=Après mon cadran, trigger=AlarmDismissed(window=TimeWindow(from=04:00, to=12:00)), steps=[Tool(action=Weather(place=null, day=null, where=null, range=null)), Reminders], enabled=true, created=1792677600000, edited=1792677600000, conditions=RoutineConditions(between=null, days=null, oncePerDay=true), output=HEADSET_OR_SPEAKER, lock=FOLLOW, online=[], skill=null), lang=FR, unparsed=[], refused=[], notes=[], fromContent=false, noteTexts=[]))	-	-	-	-	-	-	-	-	-	-	-	[CORE, WEATHER]	-
 when my alarm goes off, tell me the weather	-	-	-	-	-	Create(draft=RoutineDraft(routine=Routine(id=r, name=After my alarm, trigger=AlarmDismissed(window=TimeWindow(from=04:00, to=12:00)), steps=[Tool(action=Weather(place=null, day=null, where=null, range=null))], enabled=true, created=1792677600000, edited=1792677600000, conditions=RoutineConditions(between=null, days=null, oncePerDay=true), output=HEADSET_OR_SPEAKER, lock=FOLLOW, online=[], skill=null), lang=EN, unparsed=[], refused=[], notes=[], fromContent=false, noteTexts=[]))	-	-	-	-	-	-	-	-	-	-	-	[CORE, WEATHER]	-
 when I disconnect my earbuds, turn off the flashlight	-	-	-	-	-	Create(draft=RoutineDraft(routine=Routine(id=r, name=Headphones off, trigger=Device(type=HEADSET, deviceId=null, connect=false), steps=[Tool(action=Flashlight(on=false))], enabled=true, created=1792677600000, edited=1792677600000, conditions=RoutineConditions(between=null, days=null, oncePerDay=true), output=HEADSET_OR_SPEAKER, lock=FOLLOW, online=[], skill=null), lang=EN, unparsed=[], refused=[], notes=[], fromContent=false, noteTexts=[]))	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-when I get in the car, give me directions to work	-	-	-	-	-	Create(draft=RoutineDraft(routine=Routine(id=r, name=In the car, trigger=Device(type=CAR, deviceId=null, connect=true), steps=[Tool(action=MapsNavigate(destination=work, nearest=false, consent=null))], enabled=true, created=1792677600000, edited=1792677600000, conditions=RoutineConditions(between=null, days=null, oncePerDay=true), output=HEADSET_OR_SPEAKER, lock=FOLLOW, online=[], skill=null), lang=EN, unparsed=[], refused=[], notes=[], fromContent=false, noteTexts=[]))	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+when I get in the car, give me directions to work	-	-	-	-	-	Create(draft=RoutineDraft(routine=Routine(id=r, name=In the car, trigger=Device(type=CAR, deviceId=null, connect=true), steps=[Tool(action=MapsNavigate(destination=work, nearest=false, consent=null, drive=false))], enabled=true, created=1792677600000, edited=1792677600000, conditions=RoutineConditions(between=null, days=null, oncePerDay=true), output=HEADSET_OR_SPEAKER, lock=FOLLOW, online=[], skill=null), lang=EN, unparsed=[], refused=[], notes=[], fromContent=false, noteTexts=[]))	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 quand j'embarque dans le char, dis-moi mon prochain rendez-vous	-	-	-	-	-	Create(draft=RoutineDraft(routine=Routine(id=r, name=Dans l'auto, trigger=Device(type=CAR, deviceId=null, connect=true), steps=[Tool(action=ReadCalendar(day=today, range=null))], enabled=true, created=1792677600000, edited=1792677600000, conditions=RoutineConditions(between=null, days=null, oncePerDay=true), output=HEADSET_OR_SPEAKER, lock=FOLLOW, online=[], skill=null), lang=FR, unparsed=[], refused=[], notes=[], fromContent=false, noteTexts=[]))	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
 when I unplug my phone, tell me the weather	-	-	-	-	-	Create(draft=RoutineDraft(routine=Routine(id=r, name=Unplugged, trigger=Charging(start=false), steps=[Tool(action=Weather(place=null, day=null, where=null, range=null))], enabled=true, created=1792677600000, edited=1792677600000, conditions=RoutineConditions(between=null, days=null, oncePerDay=true), output=HEADSET_OR_SPEAKER, lock=FOLLOW, online=[], skill=null), lang=EN, unparsed=[], refused=[], notes=[], fromContent=false, noteTexts=[]))	-	-	-	-	-	-	-	-	-	-	-	[CORE, PEOPLE, WEATHER]	-
 when I start charging, set a timer for 20 minutes	-	-	-	-	-	Create(draft=RoutineDraft(routine=Routine(id=r, name=Charging, trigger=Charging(start=true), steps=[Tool(action=SetTimer(seconds=1200))], enabled=true, created=1792677600000, edited=1792677600000, conditions=RoutineConditions(between=null, days=null, oncePerDay=true), output=HEADSET_OR_SPEAKER, lock=FOLLOW, online=[], skill=null), lang=EN, unparsed=[], refused=[], notes=[], fromContent=false, noteTexts=[]))	-	-	-	-	-	-	-	-	-	-	-	[CORE, PHONE]	-
@@ -958,9 +966,9 @@ every day at 7, open set_timer(minutes=5)	-	-	-	-	-	Create(draft=RoutineDraft(ro
 every time I call Bob he hangs up	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 when I was at work, Bob called	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 chaque fois que je l'appelle, il raccroche	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-remind me to call Bob at 5	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, NOTES, CALENDAR]	-
+remind me to call Bob at 5	-	-	-	-	-	RemindOn(title=Call Bob, whenText=today at 17:00)	-	-	-	-	-	-	-	-	-	-	-	[CORE, NOTES, CALENDAR]	-
 remind me tomorrow at 8 to bring the passport	-	-	-	-	-	RemindOn(title=Bring the passport, whenText=tomorrow at 8)	-	-	-	-	-	-	-	-	-	-	-	[CORE, NOTES, CALENDAR]	-
-remind me in the morning at 7 to call Bob	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, NOTES, CALENDAR]	-
+remind me in the morning at 7 to call Bob	-	-	-	-	-	RemindOn(title=Call Bob, whenText=tomorrow at 07:00)	-	-	-	-	-	-	-	-	-	-	-	[CORE, NOTES, CALENDAR]	-
 remind me to call Bob at 8 tomorrow morning	-	-	-	-	-	RemindOn(title=Call Bob, whenText=at 8 tomorrow morning)	-	-	-	-	-	-	-	-	-	-	-	[CORE, NOTES, CALENDAR]	-
 rappelle-moi demain à 8 h d'appeler Bob	-	-	-	-	-	RemindOn(title=Appeler Bob, whenText=demain à 8 h)	-	-	-	-	-	-	-	-	-	-	-	[CORE, NOTES, CALENDAR]	-
 start Signal	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
@@ -1193,7 +1201,7 @@ dentist March 3	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
 lunch with Bob May 5	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
 the 3rd of March	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
 what's coming up	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
-remind me to call the bank at 3	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, NOTES, CALENDAR]	-
+remind me to call the bank at 3	-	-	-	-	-	RemindOn(title=Call the bank, whenText=today at 15:00)	-	-	-	-	-	-	-	-	-	-	-	[CORE, NOTES, CALENDAR]	-
 anything this morning	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
 remind me	-	-	-	-	-	RemindWhat	-	-	-	-	-	-	-	-	-	-	-	[CORE, NOTES, CALENDAR]	-
 remind me to buy milk	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, NOTES, CALENDAR]	-
@@ -1357,7 +1365,7 @@ search for descaling steps on the internet	-	-	-	-	-	-	-	-	-	-	-	-	Search(query=
 can you search the internet for tide times Tadoussac	-	-	-	-	-	-	-	-	-	-	-	-	Search(query=tide times Tadoussac, google=false)	-	-	-	-	[CORE, WEB]	-
 Cherche les horaires du traversier sur internet	-	-	-	-	-	-	-	-	-	-	-	-	Search(query=les horaires du traversier, google=false)	-	-	-	-	[CORE, WEB]	-
 horaires du métro de Montréal	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-recherche horaires du métro de Montréal	-	-	-	-	-	-	-	-	-	-	-	-	Search(query=horaires du métro de Montréal, google=false)	-	-	-	-	[CORE, WEB]	-
+recherche horaires du métro de Montréal	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, WEB]	-
 la recette de pouding chômeur	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 fais une recherche sur la recette de pouding chômeur	-	-	-	-	-	-	-	-	-	-	-	-	Search(query=la recette de pouding chômeur, google=false)	-	-	-	-	[CORE, WEB]	-
 cherche en ligne Gabrielle Roy s'il te plait	-	-	-	-	-	-	-	-	-	-	-	-	Search(query=Gabrielle Roy, google=false)	-	-	-	-	[CORE, WEB]	-
@@ -1513,7 +1521,7 @@ find a pharmacy	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 file this under Car	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 Esso receipts go under Car	-	-	-	-	-	-	-	Rule	-	-	-	-	-	-	-	-	-	[CORE, FILES]	-
 move the Costco receipt to Taxes	-	-	-	-	-	-	-	Move	-	-	-	-	-	-	-	-	-	[CORE, FILES]	-
-file a bug	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+file a bug	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 what's on this screen	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 classe mes reçus	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, FILES]	-
 range ta chambre	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
@@ -1690,7 +1698,7 @@ tous les soirs à 23 h, demande à un assistant les nouvelles	-	-	-	-	-	Create(d
 what's in my inbox	-	-	-	-	-	-	-	Inbox	-	-	-	-	-	-	-	-	-	[CORE]	-
 what's in my email inbox	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, PEOPLE]	-
 check my inbox	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-file a bug	-	-	-	FeedbackCommand(kind=BUG, text=null)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
+file a bug	-	-	-	FeedbackCommand(kind=BUG, text=null, mark=false)	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 file a complaint	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 file my taxes	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 file my taxes by April	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-

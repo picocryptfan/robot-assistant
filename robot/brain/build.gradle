@@ -17,7 +17,7 @@ dependencies {
     // LiteRT-LM versions from Google Maven, as in my earlier GPU test app's lm0180 flavor.
     implementation 'com.google.ai.edge.litertlm:litertlm-android:0.18.0'
     implementation('com.google.ai.edge.litert:litert-npu-runtime-google-tensor:2.3.0') { transitive = false }
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:${rootProject.ext.robotCoroutines}"
 }
 
 apply from: rootProject.file('gradle/robolectric-tests.gradle')

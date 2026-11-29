@@ -30,7 +30,7 @@ import androidx.compose.ui.unit.dp
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.theme.ClassicTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -90,7 +90,7 @@ class CardsTest {
 
     @Test fun light() {
         rule.show { Cards() }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("cards_light")
     }
 
@@ -102,7 +102,7 @@ class CardsTest {
     @Test @Config(fontScale = 2f)
     fun atTwiceTheTextSize() {
         rule.show { Cards() }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("cards_font200")
     }
 

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant.routines
 
+import app.heyrobot.core.Quoted
+import app.heyrobot.core.SettingsPage
 import app.heyrobot.core.MomentReminder
 import app.heyrobot.core.MomentReminders
+import app.heyrobot.core.ReminderAdd
 import app.heyrobot.core.output.DeviceFile
 import app.heyrobot.core.output.DeviceMemory
 import app.heyrobot.core.readOrNull
@@ -52,6 +55,7 @@ import app.heyrobot.core.Today
 import app.heyrobot.core.BriefReminders
 import app.heyrobot.core.BriefRoutine
 import app.heyrobot.core.Card
+import app.heyrobot.core.TimerCommand
 import app.heyrobot.core.ClockNeed
 import app.heyrobot.core.Executed
 import app.heyrobot.core.Outcome
@@ -86,6 +90,9 @@ import app.heyrobot.voice.ConversationEngine
 import app.heyrobot.sys.AppLanguage
 import app.heyrobot.sys.RoutineFacts
 import app.heyrobot.sys.RobotTimers
+import app.heyrobot.core.ActionRecord
+import app.heyrobot.core.FollowUps
+import app.heyrobot.sys.OwnTimerStore
 import app.heyrobot.sys.RoutineFiles
 import app.heyrobot.sys.RoutineIntents
 import app.heyrobot.assistant.skills.PanelSkills
@@ -116,6 +123,8 @@ object PanelRoutines {
         fun text(replyId: String, text: String)
         /** A paragraph added to the reply. */
         fun append(replyId: String, text: String)
+        /** fix-143-rc1: a record kept with the reply's turn (one of Robot's own timers set: its "it", core FollowUps). */
+        fun record(replyId: String, record: ActionRecord) {}
         /**
          * One sentence in Robot's voice, when replies are spoken. [personal]: it says something of yours (a routine's own
          * sentence, your brief reminders), so in a headset or car session OutputGuard treats it as personal.
@@ -131,10 +140,18 @@ object PanelRoutines {
         suspend fun tool(replyId: String, step: RoutineStep.Tool): Executed?
         fun finish(replyId: String)
         /**
+         * c14c-C1: the reply holds words a model or a helper wrote (a page's summary, a plan or draft it made, a helper's
+         * answer), so "that didn't work" after it is for the model (core SessionAnswers); without it [finish] counts the
+         * reply as Robot's own words, and the phrase gives the mark reply.
+         */
+        fun modelWords(replyId: String) {}
+        /**
          * 1.0 (injection-brief-calendar-untainted): the reply reads out your calendar or reminders as they are (core Quoted):
          * the conversation is content and personal from then on.
          */
         fun quoted(replyId: String)
+        /** fix-quoted-label-143: words from elsewhere (a song's tags, a web answer), whose record says so; still quoted. */
+        fun quoted(replyId: String, source: Quoted.Source) = quoted(replyId)
         /** An app opened: the panel steps aside. */
         suspend fun leave()
         /** 1.1: opens [intent] from the panel (the clock app for "cancel my alarm"); false when nothing opened. */
@@ -221,12 +238,37 @@ object PanelRoutines {
             is RoutineCommand.RemindWhen -> remindWhen(replyId, cmd, host, langs)
             is RoutineCommand.RemindOn -> remindOn(replyId, cmd, host, langs)
             RoutineCommand.RemindWhat -> reply(replyId, host, RoutineStrings.remindWhat(), langs)
+            is RoutineCommand.RemindWhere -> reply(replyId, host, MomentReminders.where(withContext(Dispatchers.IO) {
+                (DeviceMemory.decode(readOrNull(File(Paths.dir(app), "devices.json"))) as? DeviceFile.Ok)?.memory // l10n: not text (a file name)
+            }), langs)
+            is RoutineCommand.RemindDropped -> reply(replyId, host, RoutineStrings.remindOnNotAdded(), langs) // polish-rem-4-c
             is RoutineCommand.CantCancel -> cantCancel(replyId, cmd, host, langs)
             is RoutineCommand.DeleteNote -> deleteNote(replyId, cmd, host, langs)
             is RoutineCommand.NextAlarm -> nextAlarm(replyId, host, langs)
-            is RoutineCommand.Timer -> reply(replyId, host, OwnTimerPanel.answer(app, cmd.ask) { host.launch(RoutineFacts.toChosenClock(app, it)) }, langs)
-            is RoutineCommand.TimerLeft ->
-                reply(replyId, host, TimerAsk.answer(RobotTimers.load(app), System.currentTimeMillis(), java.time.ZoneId.systemDefault()), langs)
+            is RoutineCommand.Timer -> {
+                val before = System.currentTimeMillis()
+                val first = (cmd.ask as? TimerCommand.Set)?.takeIf { OwnTimerPanel.mustAsk(app) }
+                val said = if (first != null) OwnTimerPanel.firstTimer(app, replyId, first, host, langs)
+                    else OwnTimerPanel.answer(app, cmd.ask) { host.launch(RoutineFacts.toChosenClock(app, it)) }
+                val now = System.currentTimeMillis()
+                val set = OwnTimerStore.load(app, now).any { it.set >= before } || TimerAsk.kept(RobotTimers.load(app), now).isNotEmpty()
+                FollowUps.ownTimerSet(cmd.ask, set)?.let { host.record(replyId, it) }
+                reply(replyId, host, said, langs)
+            }
+            is RoutineCommand.TimerLeft -> {
+                // fix-143-tim: Robot's own timers (OwnTimerStore) are named first; the list asks ("What timers do I have?") never
+                // reach OwnTimerPanel.route, so they read only the clock app's record and said none was set (phone-143-rc8).
+                val now = System.currentTimeMillis()
+                val clock = RobotTimers.load(app)
+                val zone = java.time.ZoneId.systemDefault()
+                val own = OwnTimerPanel.listed(app, now)
+                val said = when {
+                    own == null -> TimerAsk.answer(clock, now, zone, onlyMine = cmd.list)
+                    TimerAsk.running(clock, now).isEmpty() -> Phrase.Join(listOfNotNull(own, ToolStrings.timerOnlyMine().takeIf { cmd.list }))
+                    else -> Phrase.Join(listOf(own, TimerAsk.answer(clock, now, zone, onlyMine = cmd.list)))
+                }
+                reply(replyId, host, said, langs)
+            }
         }
         VoiceLog.add(VoiceEvent.ROUTINE_COMMAND, RoutineCommandCode.of(cmd), if (done) 1 else 0)
         host.finish(replyId)
@@ -606,27 +648,39 @@ object PanelRoutines {
     private suspend fun remindWhen(replyId: String, cmd: RoutineCommand.RemindWhen, host: Host, l: Langs): Boolean {
         if (host.locked) return !reply(replyId, host, RoutineStrings.unlockMoment(), l)
         val r = MomentReminder(id(), cmd.text, cmd.moment, System.currentTimeMillis(), cmd.between)
+        var full = false
         val (ok, memory) = withContext(Dispatchers.IO) {
-            (store().editMoments { MomentReminders.add(it, r) } != null) to
+            (store().editMoments { when (val a = MomentReminders.tryAdd(it, r)) { is ReminderAdd.Added -> a.list; ReminderAdd.Full -> { full = true; it } } } != null) to
                 (DeviceMemory.decode(readOrNull(File(Paths.dir(app), "devices.json"))) as? DeviceFile.Ok)?.memory // l10n: not text (a file name)
         }
+        if (ok && full) return !reply(replyId, host, remindersFull(MomentReminders.MAX), l)
         if (!ok) {
             val newer = withContext(Dispatchers.IO) { store().momentsNewer() }
             return !reply(replyId, host, if (newer) RoutineStrings.momentsNewer() else RoutineStrings.couldntKeepReminder(), l)
         }
         RoutineHub.reload()
         val said = RoutineStrings.momentSet("moment" to MomentReminders.phrase(r), "text" to r.text)
-        val cant = MomentReminders.cantFire(r.moment, memory)
-        host.show(replyId, Card(id(), null, said.shown(l), ActionStatus.DONE, cant?.shown(l)))
+        // R-3.1: with its notice blocked it would go off into nothing; the card says so, with a button to the setting.
+        val unreached = if (RoutineNotices.momentsAllowed(app)) null else RoutineStrings.momentCantReach()
+        val cant = listOfNotNull(MomentReminders.cantFire(r.moment, memory), unreached).takeIf { it.isNotEmpty() }?.let { Phrase.join(*it.toTypedArray()) }
+        host.show(replyId, Card(id(), null, said.shown(l), ActionStatus.DONE, cant?.shown(l),
+            handOff = unreached?.let { SettingsPage.NOTIFICATIONS }))
         host.say((if (cant == null) said else Phrase.join(said, cant)).said(l))
         return true
     }
+
+    /** R-3.2: the list is full; it names Settings › Routines › Morning brief, where both lists have their Remove buttons. */
+    private fun remindersFull(max: Int) = RoutineStrings.remindersFullReply(max)
 
     private suspend fun remind(replyId: String, cmd: RoutineCommand.Remind, host: Host, l: Langs): Boolean {
         val now = ZonedDateTime.now()
         val day = BriefReminders.dayFor(now, cmd.tomorrow)
         if (host.locked) return !reply(replyId, host, RoutineStrings.unlockRemind(), l)
-        val ok = withContext(Dispatchers.IO) { store().editReminders { BriefReminders.add(it, cmd.text, day) } } != null
+        var full = false
+        val ok = withContext(Dispatchers.IO) {
+            store().editReminders { when (val a = BriefReminders.tryAdd(it, cmd.text, day)) { is ReminderAdd.Added -> a.list; ReminderAdd.Full -> { full = true; it } } }
+        } != null
+        if (ok && full) return !reply(replyId, host, remindersFull(BriefReminders.MAX), l)
         if (!ok) return !reply(replyId, host, RoutineStrings.couldntKeepReminder(), l)
         val brief = store().settings().briefEnabled
         val text = (if (day == now.toLocalDate()) RoutineStrings.remindThisMorning else RoutineStrings.remindTomorrow)("text" to cmd.text)
@@ -638,7 +692,7 @@ object PanelRoutines {
      * People, notes and calendar). Robot's reply is the card's own words once it is added; nothing else is said for it.
      */
     private suspend fun remindOn(replyId: String, cmd: RoutineCommand.RemindOn, host: Host, l: Langs): Boolean {
-        val r = host.tool(replyId, RoutineStep.Tool(Action.AddEvent(cmd.title, cmd.whenText, alert = true)))
+        val r = host.tool(replyId, RoutineStep.Tool(Action.AddEvent(cmd.title, cmd.whenText, alert = true, reminder = true)))
             ?: return !reply(replyId, host, RoutineStrings.remindOnNotAdded(), l)
         if (r.launchedApp && r.status.succeeded) {
             host.leave()
@@ -798,18 +852,25 @@ object PanelRoutines {
             (known + line).forEach { host.say(it.said(l)) }
             return dismissed
         }
-        val opened = !host.locked && host.launch(RoutineFacts.toChosenClock(app, android.content.Intent(android.provider.AlarmClock.ACTION_SHOW_TIMERS)))
+        // fix-timers-143-b: Robot says plainly it can't cancel the clock's timer and offers one tap to open its timers; it never
+        // opens the clock app unasked (phone-142-everyday-b). Robot's own timers never come here (OwnTimerPanel.route cancels them).
         val lines = known + listOfNotNull(
             ToolStrings.timerDismissAsked().takeIf { dismissed },
             when {
-                opened -> ToolStrings.timerRunningOpened()
-                host.locked -> if (dismissed || known.isNotEmpty()) ToolStrings.timerRunningUnlock() else ToolStrings.cantCancelTimers()
-                dismissed -> ToolStrings.timerRunningClock()
-                else -> ToolStrings.noClockTimers()
+                !host.locked -> ToolStrings.timerClockTap("open" to UiLabel(UiStrings.open))
+                dismissed || known.isNotEmpty() -> ToolStrings.timerRunningUnlock()
+                else -> ToolStrings.cantCancelTimers()
             },
         )
         host.text(replyId, lines.joinToString(" ") { it.shown(l) })
         lines.forEach { host.say(it.said(l)) }
+        if (host.locked) return dismissed
+        val id = id()
+        val title = ToolStrings.clockTimersTitle().shown(l)
+        val tapped = host.ask(replyId, Card(id, null, title, ActionStatus.PENDING, null, confirm = UiStrings.open().button(l), cancel = UiStrings.cancel().button(l)))
+        val opened = tapped && host.launch(RoutineFacts.toChosenClock(app, android.content.Intent(android.provider.AlarmClock.ACTION_SHOW_TIMERS)))
+        host.show(replyId, Card(id, null, title, if (opened) ActionStatus.DONE else if (tapped) ActionStatus.FAILED else ActionStatus.DECLINED,
+            ToolStrings.noClockTimers().shown(l).takeIf { tapped && !opened }))
         if (opened) host.leave()
         return dismissed || opened
     }

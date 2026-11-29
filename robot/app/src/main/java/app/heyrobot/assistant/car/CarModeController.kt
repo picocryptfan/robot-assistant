@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant.car
 
+import app.heyrobot.core.ListenWhy
+import app.heyrobot.core.car.CarWakeLine
+import android.media.AudioAttributes
+import android.media.AudioManager
+import app.heyrobot.sys.FeedbackFiles
 import app.heyrobot.core.car.CarBottomSaid
 import app.heyrobot.core.car.CarHalvesPhrase
 import app.heyrobot.assistant.Phase
@@ -8,6 +13,10 @@ import app.heyrobot.assistant.PanelController
 import app.heyrobot.core.car.CarGate
 import app.heyrobot.core.car.CarTurnEnd
 import app.heyrobot.core.car.CarBeside
+import app.heyrobot.core.car.CarResume
+import app.heyrobot.core.car.CarSession
+import app.heyrobot.assistant.music.PanelMusic
+import app.heyrobot.core.output.MusicAction
 import app.heyrobot.core.car.CarTurn
 import app.heyrobot.core.car.CarWhy
 import app.heyrobot.lock.LockSignals
@@ -60,6 +69,7 @@ import app.heyrobot.sys.Assistant
 import app.heyrobot.sys.AudioDevices
 import app.heyrobot.sys.HandsFreeFiles
 import app.heyrobot.voice.SessionRoute
+import kotlinx.coroutines.launch
 
 /** How long after a show a session must exist, and how long Android may take to open one. EST. */
 private const val QUIET_CHECK_MS = 2_000L
@@ -83,6 +93,12 @@ object CarModeController {
     var state = CarState(); private set
     private var presence = Presence()
     private var running = false
+    // polish-car-6 (C-6.2): the call watch while car mode is on, session or not; a call that began with the car screen in
+    // front (or that Robot placed) brings it back once when it ends.
+    private var modeListener: AudioManager.OnModeChangedListener? = null
+    private var modeAm: AudioManager? = null
+    private var inCall = false
+    private var callFromCar = false
     private var unlock: BroadcastReceiver? = null
     private var leftoversCleared = false
     /** Screens showing car mode (CarModeActivity), told when it changes. */
@@ -90,14 +106,15 @@ object CarModeController {
 
     val on: Boolean get() = state.on
 
-    /** Robot opened a route since car mode came on: the car screen shows "Back to directions" (handoff-car-media-maps). */
+    /** Robot opened a route since car mode came on: the car screen shows "Back to map" (handoff-car-media-maps). */
     @Volatile var routeThisDrive = false; private set
 
     /** A route opened in your maps app (the car screen, "navigate home", a tool's route): remembered for this drive only. */
     fun routeOpened() {
-        if (on) lastBeside = CarBeside.Last.Map
+        if (on) { lastBeside = CarBeside.Last.Map; changed() }
         if (!on || routeThisDrive) return
         routeThisDrive = true
+        changed()
         main.post { watchers.toList().forEach { it() } }
     }
 
@@ -119,13 +136,16 @@ object CarModeController {
             for (e in CarModeMachine.leftovers(state)) try { apply(e) } catch (t: Throwable) { RLog.w("car_effect", t) }
         }
         if (!HandsFreeHub.car.on && state.phase != CarPhase.OFF) input(CarInput.End(now()))
+        if (!settings.resume) clearKept(null) else dropForgotten()
         devicesChanged()
         reconcile()
         if (on) VoiceHub.listenTuning()
     }
 
     fun stop() {
-        if (state.phase != CarPhase.OFF) input(CarInput.End(now()))
+        // Robot's voice stopping isn't you ending the drive: what it had is kept (feat-car-resume-143).
+        shutdown = true
+        try { if (state.phase != CarPhase.OFF) input(CarInput.End(now())) } finally { shutdown = false }
         running = false
         presence = Presence()
         reconcile()
@@ -151,6 +171,7 @@ object CarModeController {
 
     /** The device list changed: remembered cars connecting or gone (car mode counts its own grace). */
     fun devicesChanged() {
+        playIfCarMedia()
         if (!running || !HandsFreeHub.car.on) return
         tickIfDue()
         CarModeMachine.forgotten(state, HandsFreeHub.memory, now()).forEach { input(it) }
@@ -189,11 +210,13 @@ object CarModeController {
         if (!on) return
         lastBeside = last
         if (last is CarBeside.Last.App) { besideThisDrive.remove(last.pkg); besideThisDrive.add(last.pkg) }
+        changed()
         main.post { watchers.toList().forEach { it() } }
     }
 
     /** The car screen is in front or split: Talk, the car's button and "hey robot" open no panel (handoff item 3). */
     @Volatile var screenUp = false
+        set(v) { field = v; if (v) screenOwed = false }
     /** This show has no panel, so the car screen shows its lines. */
     @Volatile var quietTurn = false; private set
     /** Android didn't take a show without a window this drive: the panel opens, and closes when the reply has been spoken. */
@@ -293,13 +316,182 @@ object CarModeController {
 
     private fun notifyWatchers() { main.post { watchers.toList().forEach { it() } } }
 
+    // ------------------------------------------------------------------ the drive's session (feat-car-resume-143)
+
+    private const val RESUME_PREF = "resume_"
+    /** After car mode starts again, play waits this long: "Car mode on." is said first. EST. */
+    private const val PLAY_AFTER_MS = 3_000L
+    /** polish-car-6 (C-6.4): a kept Play that found no media link to this car by then is dropped; Play stays on the tile. EST. */
+    private const val PLAY_DEADLINE_MS = 30_000L
+    /** The kept Play waiting for Android to play media through this car: its app, its drive (state.since), and whether the 3 s floor has passed. */
+    private class KeptPlay(val pkg: String, val since: Long) { @Volatile var floorPassed = false; @Volatile var late = false }
+    @Volatile private var keptPlay: KeptPlay? = null
+    @Volatile private var shutdown = false
+    /** The music app on the tile (one this drive saw playing, or your pinned one) and whether it played. */
+    @Volatile private var music: String? = null
+    @Volatile private var musicPlaying = false
+    /** car-directions-2: the bottom swap shows its other side; kept for car mode resume. */
+    @Volatile var bottomSwapped = false; private set
+
+    fun swapBottom(on: Boolean) {
+        bottomSwapped = on
+        changed()
+    }
+    /** What goes back beside the car screen once it's up and the locks allow it: the only app Robot opens by itself. */
+    @Volatile private var reopen: CarBeside.Last? = null
+    /** fix-car-resume-143-b: what waits for your unlock (the phone was locked), and your unlock since (CarResume.afterUnlock). */
+    @Volatile private var reopenLocked: CarBeside.Last? = null
+    @Volatile private var unlockedAt: Long? = null
+    /** polish-car-1 (C-1.1): ShowCarScreen met a dark screen: the car screen opens at your unlock, once, in this drive. */
+    @Volatile private var screenOwed = false
+    private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+    private val saveRun = Runnable { val car = state.car; if (state.phase == CarPhase.ACTIVE && car != null) write(car) }
+
+    private fun prefs() = app.getSharedPreferences("car", Context.MODE_PRIVATE)
+
+    /** Something kept changed: written a moment after the last change, while car mode runs in a car. */
+    private fun changed() {
+        if (!on) return
+        main.removeCallbacks(saveRun)
+        main.postDelayed(saveRun, CarResume.SAVE_AFTER_MS)
+    }
+
+    private fun saveNow() {
+        main.removeCallbacks(saveRun)
+        state.car?.let { write(it) }
+    }
+
+    private fun write(car: Int) {
+        if (!settings.resume) return
+        val s = CarSession(car, lastBeside?.takeIf { it != CarBeside.Last.Unknown }, besideThisDrive.toList(), playedThisDrive.toSet(), routeThisDrive, music, musicPlaying, now(), bottomSwapped)
+        prefs().edit().putString(RESUME_PREF + car, CarResume.encode(s)).apply()
+    }
+
+    /** [car]'s kept drive, or every car's (null): ended by you, or the switch is off. */
+    private fun clearKept(car: Int?) {
+        val p = prefs()
+        val keys = if (car != null) listOf(RESUME_PREF + car) else p.all.keys.filter { it.startsWith(RESUME_PREF) }
+        if (keys.isNotEmpty()) p.edit().apply { keys.forEach { remove(it) } }.apply()
+    }
+
+    /** fix-car-resume-143-b: a car you forgot keeps nothing (CarResume.forgotten). */
+    private fun dropForgotten() {
+        val kept = prefs().all.keys.mapNotNull { k -> k.takeIf { it.startsWith(RESUME_PREF) }?.removePrefix(RESUME_PREF)?.toIntOrNull() }
+        CarResume.forgotten(kept, HandsFreeHub.memory).forEach { clearKept(it) }
+    }
+
+    /** Car mode ended for [why]: the car going (or Robot's voice stopping) keeps the drive, you ending it clears it. */
+    private fun ended(why: CarWhy?, was: CarState) {
+        main.removeCallbacks(saveRun)
+        val car = was.car ?: return
+        if (!CarResume.keeps(why, shutdown)) clearKept(car)
+        else if (was.phase == CarPhase.ACTIVE) write(car)
+    }
+
+    /** Car mode is on again: in the same car, what it had comes back (CarResume.back). */
+    private fun resume() {
+        val car = state.car ?: return
+        val back = CarResume.back(CarResume.decode(prefs().getString(RESUME_PREF + car, null)), car, now(), settings.resume) ?: return
+        lastBeside = back.last
+        back.beside.forEach { besideThisDrive.remove(it); besideThisDrive.add(it) }
+        playedThisDrive.addAll(back.played)
+        routeThisDrive = back.route
+        bottomSwapped = back.swapped
+        music = back.music
+        musicPlaying = back.play
+        reopen = back.last
+        // fix-car-resume-143-b: in the kept app, not whichever played last, and only in the same drive.
+        val since = state.since
+        val play = back.music?.takeIf { back.play }
+        // polish-car-6 (C-6.4): never from your pocket. Play waits for this car's media link, re-checked as devices change.
+        val kept = play?.let { KeptPlay(it, since) }
+        keptPlay = kept
+        if (kept != null) {
+            main.postDelayed({ kept.floorPassed = true; playIfCarMedia() }, PLAY_AFTER_MS)
+            main.postDelayed({ dropKeptPlay(kept) }, PLAY_DEADLINE_MS)
+        }
+    }
+
+    /** The kept Play goes out once, after the 3 s floor, in its own drive, when Android plays media through this car. */
+    private fun playIfCarMedia() {
+        val k = synchronized(this) {
+            val k = keptPlay ?: return
+            // Still this drive and not yet through the car: kept for the next device change. Otherwise taken, once.
+            if (on && state.since == k.since && (!k.floorPassed || !mediaLink() || HandsFreeHub.callActive(unknownIsCall = true))) return
+            keptPlay = null
+            k
+        }
+        val play = k.pkg
+        val since = k.since
+        if (on && state.since == since) scope.launch { try { PanelMusic.carKey(MusicAction.PLAY, play) } catch (t: Throwable) { RLog.w("car_resume", t) } }
+    }
+
+    /** Past the deadline without the car's media link (a car paired for calls, earbuds holding media): no Play. */
+    private fun dropKeptPlay(k: KeptPlay) {
+        val dropped = synchronized(this) {
+            // polish-car-6-b (F2): a call holds the kept Play past the deadline; callChanged looks again as it ends.
+            if (keptPlay === k && HandsFreeHub.callActive(unknownIsCall = true)) { k.late = true; return }
+            (keptPlay === k).also { if (it) keptPlay = null }
+        }
+        if (dropped) RLog.i("car_resume_no_media", "after_ms" to PLAY_DEADLINE_MS)
+    }
+
+    /** Whether this car links media now: [mediaInCar], or a test's own (Robolectric's devices carry no address). */
+    internal var mediaLink: () -> Boolean = { mediaInCar() }
+
+    /** Media plays through this car now: its A2DP or LE audio entry among media's devices, not only listed (RoutePlan.carPlan). */
+    private fun mediaInCar(): Boolean = try {
+        val car = carSeen()
+        val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
+        car != null && app.getSystemService(AudioManager::class.java).getAudioDevicesForAttributes(attrs).map { AudioDevices.seen(app, it) }
+            .any { it.samePhysical(car) && (it.type == RouteType.BT_A2DP || it.type == RouteType.BLE_HEADSET || it.type == RouteType.BLE_SPEAKER) }
+    } catch (_: Throwable) { false }
+
+    /** The car screen, once up: what goes back beside it, once. */
+    fun takeReopen(): CarBeside.Last? {
+        reopen?.let { reopen = null; return it }
+        val kept = reopenLocked ?: return null
+        return when (CarResume.afterUnlock(unlockedAt, now())) {
+            CarResume.Reopen.WAIT -> null
+            CarResume.Reopen.OPEN -> kept.also { reopenLocked = null }
+            CarResume.Reopen.DROP -> { reopenLocked = null; null }
+        }
+    }
+
+    /** The phone is locked: it waits for your unlock and goes back just after it, never at a later change in the drive. */
+    fun keepReopen(last: CarBeside.Last) { if (on) { reopenLocked = last; unlockedAt = null } }
+
+    /** The car screen's tile shows [pkg] ([playing]); only an app this drive saw playing or your pinned one ([pinned]) is kept. */
+    fun tileNow(pkg: String?, playing: Boolean, pinned: String?) {
+        if (!on) return
+        val kept = pkg?.takeIf { it in playedThisDrive || it == pinned }
+        val m = kept ?: music
+        val p = playing && kept != null
+        if (m == music && p == musicPlaying) return
+        music = m
+        musicPlaying = p
+        changed()
+    }
+
     // ------------------------------------------------------------------ the machine
 
     fun input(i: CarInput) {
+        val was = state
         val (next, fx) = CarModeMachine.on(state, i, settings)
+        // fix-feedback-voice-log: a mark said while driving lasts until 10 minutes after Car mode ends.
+        if (state.on && !next.on) Thread { FeedbackFiles.carEnded(app) }.start()
         state = next
-        if (!next.on) { routeThisDrive = false; lastBeside = null; playedThisDrive.clear(); besideThisDrive.clear(); windowNeeded = false }
+        // feat-car-resume-143: what you had as the car went is what comes back; nothing after it is written.
+        if (was.phase == CarPhase.ACTIVE && next.phase == CarPhase.ENDING) saveNow()
+        // fix-car-resume-143-b: car mode on for another car ends the first car's drive (kept) and starts the other's.
+        val step = CarResume.step(was, next, fx.filterIsInstance<CarEffect.Logged>().firstOrNull { !it.on }?.why)
+        if (step.ends) ended(step.why, was)
+        if (!next.on || step.ends) { reopenLocked = null; callFromCar = false; wakeSaid.clear(); unlockedAt = null; screenOwed = false; routeThisDrive = false; bottomSwapped = false; lastBeside = null; playedThisDrive.clear(); besideThisDrive.clear(); windowNeeded = false; music = null; musicPlaying = false; reopen = null }
+        if (i is CarInput.Unlocked) unlockedAt = i.at
+        if (step.starts) resume()
         for (e in fx) try { apply(e) } catch (t: Throwable) { RLog.w("car_effect", t, "effect" to RLog.Code(e.javaClass.simpleName.lowercase())) }
+        // polish-car-6 (C-6.3): a new drive says a wake-word pause once, after "Car mode on.".
+        if (was.phase == CarPhase.CONNECTED && next.phase == CarPhase.ACTIVE) { wakeSaid.clear(); callFromCar = false; wakeChanged(VoiceHub.wakePause(), start = true) }
         reconcile()
         HandsFreeHub.reconcile()
         watchers.toList().forEach { it() }
@@ -313,8 +505,9 @@ object CarModeController {
                 CarNotices.ended(app)
             }
             is CarEffect.Notify -> CarNotices.startNotice(app)
-            is CarEffect.Say -> CarVoice.say(e.line.get(HandsFreeHub.lang))
-            CarEffect.ShowCarScreen -> if (screenOn()) openScreen()
+            // polish-car-6 (C-6.2): car mode's own lines are never said over a call (OutputGuard rule 1).
+            is CarEffect.Say -> if (!HandsFreeHub.callActive(unknownIsCall = true)) CarVoice.say(e.line.get(HandsFreeHub.lang))
+            CarEffect.ShowCarScreen -> { val lit = screenOn(); if (lit) openScreen(); screenOwed = !lit }
             is CarEffect.CarModeFlag -> {
                 if (!e.on) HandsFreeHub.session?.takeIf { it.kind == SessionKind.CAR }?.cancel()
                 if (!e.on) CarVoice.letGo()
@@ -336,15 +529,17 @@ object CarModeController {
                 VoiceLog.add(VoiceEvent.CAR_MODE, if (e.on) 1 else 0, e.why.id)
                 // 1.1, Phone lock (§9.3): only car mode your remembered car started counts, never one you asked for.
                 LockSignals.car(app, e.on, e.on && state.startedBy == CarWhy.CAR_CONNECTED && state.car != null)
+                // polish-car-5 (C-5.1): the turn-instruction watch runs while car mode is on (from car mode's side: :lock names no assistant code).
+                CarGuidanceWatch.car(app, e.on)
             }
-            CarEffect.ClearLockCar -> LockSignals.car(app, false, false)
+            CarEffect.ClearLockCar -> LockSignals.car(app, false, false).also { CarGuidanceWatch.car(app, false) }
             is CarEffect.WakeAt -> main.postDelayed({ input(CarInput.Tick(now())) }, (e.at - now()).coerceAtLeast(0) + 50)
         }
     }
 
     /** RoutineSpeakingService is in the foreground with car mode's notification. */
     fun serviceStarted() {
-        if (state.phase == CarPhase.CONNECTED) input(CarInput.Started(now()))
+        if (state.phase == CarPhase.CONNECTED) input(CarInput.Started(now(), HandsFreeHub.callActive(unknownIsCall = true)))
     }
 
     /** Android refused the service from the background: "Car connected · Start car mode" waits for your tap. */
@@ -371,12 +566,76 @@ object CarModeController {
                 override fun onReceive(c: Context, i: Intent) {
                     tickIfDue()
                     if (i.action == Intent.ACTION_USER_PRESENT) input(CarInput.Unlocked(now()))
+                    // polish-car-1 (C-1.1): the car screen owed since a dark screen opens now (over the lock in the trusted session).
+                    // Not in the end grace (polish-car-1-f, F1): it stays owed, for the car coming back in the grace.
+                    if (screenOwed && state.phase == CarPhase.ACTIVE && !screenUp && !HandsFreeHub.callActive(unknownIsCall = true) && (i.action == Intent.ACTION_USER_PRESENT || trusted)) { screenOwed = false; openScreen() }
                 }
             }.also { ProtectedBroadcasts.register(app, it, ProtectedBroadcasts.filter(Intent.ACTION_USER_PRESENT, Intent.ACTION_SCREEN_ON), main) }
         } else if (!want && unlock != null) {
             try { app.unregisterReceiver(unlock) } catch (_: Throwable) {}
             unlock = null
         }
+        val am = if (state.on) try { app.getSystemService(AudioManager::class.java) } catch (_: Throwable) { null } else null
+        if (am !== modeAm) {
+            modeListener?.let { l -> try { modeAm?.removeOnModeChangedListener(l) } catch (_: Throwable) {} }
+            modeListener = null
+            modeAm = null
+            if (am != null) try {
+                val l = AudioManager.OnModeChangedListener { callChanged() }
+                inCall = HandsFreeHub.callActive(unknownIsCall = true)
+                am.addOnModeChangedListener(app.mainExecutor, l)
+                modeListener = l
+                modeAm = am
+            } catch (t: Throwable) { RLog.w("car_mode_listener", t) }
+        }
+    }
+
+    /** polish-car-6 (C-6.2): the phone's audio mode changed while car mode is on. */
+    private fun callChanged() {
+        if (HandsFreeHub.callActive(unknownIsCall = true)) {
+            inCall = true
+            // polish-car-6-b (F3): a call Robot placed is one that starts soon after it opened the dialer.
+            if (screenUp || android.os.SystemClock.elapsedRealtime() - placedAt < PLACED_MS) { callFromCar = true; placedAt = Long.MIN_VALUE / 2 }
+            return
+        }
+        // polish-car-6-b (F2): the kept Play the call held goes out now if this car links media; past its deadline, dropped.
+        playIfCarMedia()
+        keptPlay?.takeIf { it.late }?.let { dropKeptPlay(it) }
+        if (!inCall && !state.screenHeld) return
+        inCall = false
+        val up = callFromCar
+        callFromCar = false
+        if (state.on && (up || state.screenHeld)) input(CarInput.CallEnded(now(), up))
+    }
+
+    /** polish-car-6 (C-6.2): Robot opens the dialer or places a call while car mode is on: the car screen comes back after it. */
+    fun callPlaced() { if (on) placedAt = android.os.SystemClock.elapsedRealtime() }
+    private var placedAt = Long.MIN_VALUE / 2
+    private const val PLACED_MS = 60_000L
+
+    // polish-car-6 (C-6.3): "hey robot" paused mid-drive is said once per drive and cause (core CarWakeLine).
+    private var wakeBefore: ListenWhy? = null
+    private val wakeSaid = mutableSetOf<ListenWhy>()
+
+    /** VoiceHub.applyListening, on the main thread: the wake word's pause now (null: it listens). [start]: car mode just came on. */
+    fun wakeChanged(now: ListenWhy?, start: Boolean = false) {
+        val line = CarWakeLine.next(state.on, if (start) null else wakeBefore, now, wakeSaid)
+        wakeBefore = now
+        if (line != null && now != null) { wakeSaid += now; sayWhenQuiet(line, now, 0) }
+    }
+
+    /** Never over a call, a turn or Robot speaking: the next quiet moment, looked for every 2 s for up to 3 minutes. */
+    private fun sayWhenQuiet(line: Line, cause: ListenWhy, tries: Int) {
+        main.postDelayed({
+            // polish-car-6-b (F1, F5): to the car only (its grace after it leaves counts as gone), while [cause] holds.
+            if (state.on && (state.phase != CarPhase.ACTIVE || VoiceHub.wakePause() != cause)) RLog.i("car_wake_line", "gone" to true)
+            else if (state.on) {
+                val busy = HandsFreeHub.callActive(unknownIsCall = true) || HandsFreeHub.session != null || VoiceHub.tts.isSpeaking
+                if (!busy) CarVoice.say(line.get(HandsFreeHub.lang))
+                else if (tries < 90) sayWhenQuiet(line, cause, tries + 1)
+                else RLog.i("car_wake_line", "dropped" to true)
+            }
+        }, 2_000)
     }
 
     // ------------------------------------------------------------------ the car screen's buttons
@@ -394,7 +653,6 @@ object CarModeController {
         RobotVoiceService.instance?.show(RobotVoiceService.SRC_HEADSET, Bundle().apply { putString(HandsFreeHub.ARG_ENTRY, EntryKind.BVRA.name) })
     }
 
-    /** Navigate home: Organic Maps' route preview to your saved home, from the screen (no question needed). */
     /**
      * The car screen's Navigate home, from [here] (the position the screen found first, or null) in your maps app, beside
      * the car screen when Android allows it. Phone lock first, as the spoken one: only when every active lock has Maps on.
@@ -406,7 +664,7 @@ object CarModeController {
     fun bottom(p: CarHalvesPhrase): CarBottomSaid =
         bottomScreen?.invoke(p) ?: CarBottomSaid.NOT_SHOWN
 
-    fun navigateHome(ctx: Context, here: Pair<Double, Double>?): String {
+    fun navigateHome(ctx: Context, to: NavDestination = NavDestination.Home): String {
         val lang = HandsFreeHub.lang
         val s = settings
         val locked = Assistant.keyguard(ctx)
@@ -416,11 +674,11 @@ object CarModeController {
             CarVoice.say(no)
             return no
         }
-        val plan = CarNavigate.plan(NavDestination.Home, s, here, locked, trusted, lang)
+        val plan = CarNavigate.plan(to, s, locked, trusted, lang)
         VoiceLog.add(VoiceEvent.CAR_NAV, plan.kind)
-        val home = s.home
+        val home = if (to == NavDestination.Work) s.work else s.home
         if (plan is NavPlan.Route && home != null) {
-            val said = when (val o = MapsApps.open(ctx, MapsApps.route(ctx, here, CarNavigate.HERE.get(lang), home.lat to home.lon, home.label), launch = { CarSplitOpen.start(ctx, it) })) {
+            val said = when (val o = MapsApps.open(ctx, MapsApps.route(ctx, home.lat to home.lon, home.label), launch = { CarSplitOpen.start(ctx, it) })) {
                 MapsApps.Opened.Done -> { routeOpened(); plan.say }
                 is MapsApps.Opened.Repick -> spoken(MapsApps.replacedText(), lang)
                 MapsApps.Opened.None -> spoken(HandsFreeStrings.noOrganicMaps(), lang)

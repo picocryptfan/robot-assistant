@@ -164,7 +164,11 @@ class SignalLaterOnlineTest {
             LaterJobService.runner = { c, _, _, _ -> assertTrue(SignalLater.scheduleKept(c)); false }
             val done = ArrayBlockingQueue<Boolean>(1)
             Robolectric.setupService(LaterJobService::class.java).start(null) { done.put(it) }
-            assertEquals(true, done.poll(10, TimeUnit.SECONDS))
+            // fix-143-lows: it ends its own job and a fresh one (no backoff) runs the kept question.
+            assertEquals(false, done.poll(10, TimeUnit.SECONDS))
+            synchronized(LaterJobService.ends) {}
+            val job = js.getPendingJob(SignalLater.JOB_ID)!!
+            assertEquals(0L, job.minLatencyMillis)
         } finally {
             LaterJobService.runner = saved
             LaterJobService.kept = false

@@ -19,7 +19,7 @@ import app.heyrobot.core.ask.SharedKind
 import app.heyrobot.core.i18n.Langs
 import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.ui.testing.PHONE
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -67,7 +67,7 @@ class AskChipTest {
         }
         rule.onNodeWithContentDescription("Remove what you shared").performClick()
         assertEquals("removeDraft", a.rec.calls.last())
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun aVoiceMessageShowsItsLengthAndWhatWasLeftOut() {
@@ -91,7 +91,7 @@ class AskChipTest {
         rule.onNodeWithText("Read aloud").performClick()
         assertEquals(1, a.read)
         assertEquals(emptyList<String>(), a.asked)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun textHasNoReadAloud() {

@@ -43,7 +43,9 @@ import app.heyrobot.core.link.requests.RequestCaps
 import app.heyrobot.r2r.ListsShareHandler
 import app.heyrobot.r2r.LinkNode
 import app.heyrobot.r2r.PushEvent
+import app.heyrobot.r2r.PushJobs
 import app.heyrobot.r2r.within
+import app.heyrobot.sys.Assistant
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -78,11 +80,24 @@ class LinkService : Service() {
                 reply?.writeString(LinkIpcProtocol.DESCRIPTOR)
                 return true
             }
-            if (code !in LinkIpcProtocol.STATUS..LinkIpcProtocol.LAST) return false
+            // Robot's own uid before anything of the call is read, the thaw gate's ping too: another app's call in the
+            // range gets REFUSED, anything else (the ping among them) is not ours to answer.
             if (getCallingUid() != Process.myUid()) {
+                if (code !in LinkIpcProtocol.STATUS..LinkIpcProtocol.LAST) return false
                 reply?.writeInt(LinkIpcProtocol.REPLY_REFUSED)
                 return true
             }
+            // r2r-pair-walkthrough F1: running at all is the answer; oneway both ways, so nothing waits on a frozen process.
+            if (code == LinkIpcProtocol.PING) {
+                try {
+                    data.enforceInterface(LinkIpcProtocol.DESCRIPTOR)
+                    val back = data.readStrongBinder() ?: return true
+                    val p = Parcel.obtain()
+                    try { back.transact(LinkIpcProtocol.PONG, p, null, IBinder.FLAG_ONEWAY) } finally { p.recycle() }
+                } catch (_: Exception) {}
+                return true
+            }
+            if (code !in LinkIpcProtocol.STATUS..LinkIpcProtocol.LAST) return false
             try {
                 data.enforceInterface(LinkIpcProtocol.DESCRIPTOR)
                 answer(code, IpcFrame(data), reply)
@@ -331,6 +346,36 @@ class LinkService : Service() {
                 open()?.answerMoved(pairing, accept)
             }
             LinkIpcProtocol.CANCEL_CODE -> done(out) { val id = f.id(); f.end(); open()?.cancelCode(id) }
+            LinkIpcProtocol.CODE_END -> {
+                val id = f.id()
+                f.end()
+                val n = open() ?: return refused(out)
+                val end = n.codeEnd(id).get(WAIT_S, TimeUnit.SECONDS)
+                out.writeInt(LinkIpcProtocol.REPLY_OK); out.writeInt(app.heyrobot.core.link.PairWalk.ENDS.indexOf(end))
+            }
+            LinkIpcProtocol.WALKS -> {
+                f.end()
+                val n = open() ?: return refused(out)
+                val walks = n.walks().get(WAIT_S, TimeUnit.SECONDS)
+                out.writeInt(LinkIpcProtocol.REPLY_OK); out.writeInt(walks.size)
+                for ((id, w) in walks) {
+                    out.writeByteArray(LinkBytes.unhex(id, LinkIpcProtocol.ID_BYTES))
+                    out.writeInt(app.heyrobot.core.link.PairWalk.ROLES.indexOf(w.role)); out.writeInt(app.heyrobot.core.link.PairWalk.stepCode(w.step))
+                    out.writeInt(app.heyrobot.core.link.PairWalk.answerCode(w.mine)); out.writeInt(app.heyrobot.core.link.PairWalk.stepCode(w.theirStep))
+                    out.writeInt(app.heyrobot.core.link.PairWalk.answerCode(w.theirAnswer)); out.writeLong(w.started)
+                }
+            }
+            LinkIpcProtocol.SET_WALK -> done(out) {
+                val id = f.id(); val step = app.heyrobot.core.link.PairWalk.step(f.int()); val answer = f.int(); f.end()
+                if (step == null || answer < -1) null else open()?.setWalk(id, step, app.heyrobot.core.link.PairWalk.answer(answer))
+            }
+            LinkIpcProtocol.SWITCHED -> {
+                f.end()
+                val n = open() ?: return refused(out)
+                val all = n.switched().get(WAIT_S, TimeUnit.SECONDS)
+                out.writeInt(LinkIpcProtocol.REPLY_OK); out.writeInt(all.size)
+                for ((id, at) in all) { out.writeByteArray(LinkBytes.unhex(id, LinkIpcProtocol.ID_BYTES)); out.writeLong(at) }
+            }
             // L6, the desk (core LinkDesk). Its view opens the waiting inbox and reads it through :linkparse, so :link is
             // held awake for it (as for a client using it); the notices only count.
             LinkIpcProtocol.DESK -> {
@@ -339,12 +384,14 @@ class LinkService : Service() {
                 val bytes = n.onLinkThread { n.desk?.viewBytes() }.get(DESK_WAIT_S, TimeUnit.SECONDS) ?: return refused(out)
                 out.writeInt(LinkIpcProtocol.REPLY_OK); out.writeByteArray(bytes)
             }
-            LinkIpcProtocol.DESK_ANSWER -> done(out) {
+            LinkIpcProtocol.DESK_ANSWER -> {
                 val id = f.id()
                 val choice = DeskChoice.of(f.int()) ?: throw IllegalArgumentException()
                 f.end()
-                val n = node() ?: return@done null
-                n.onLinkThread { n.desk?.answer(id, choice) == true }
+                val n = node() ?: return refused(out)
+                // polish-r2r-4 P-4.1: core DeskAnswer, so a yes that's not on your calendar says so.
+                val how = n.onLinkThread { n.desk?.answerHow(id, choice) ?: app.heyrobot.core.link.DeskAnswer.NOT }.within(WAIT_S)
+                out.writeInt(LinkIpcProtocol.REPLY_OK); out.writeInt(how)
             }
             LinkIpcProtocol.DESK_REPLY -> done(out) {
                 val id = f.id()
@@ -554,6 +601,12 @@ class LinkService : Service() {
                 val node = node() ?: return@done null
                 node.onLinkThread { node.desk?.cancelPlan(pairing, id) == true }
             }
+            // polish-r2r-4-e: calendar access just given; it adds to your calendar, so only unlocked (LOCKED_REFUSED, f).
+            LinkIpcProtocol.BACKFILL -> done(out) {
+                f.end()
+                val node = open() ?: return@done null
+                node.onLinkThread { node.desk?.let { it.backfill(); true } == true }
+            }
             LinkIpcProtocol.DESK_SEEN -> done(out) {
                 val id = f.id()
                 f.end()
@@ -568,7 +621,7 @@ class LinkService : Service() {
     private fun phoneLocked(): Boolean = try { PhoneLockNow.on(this) } catch (_: Exception) { true }
 
     /** L5-fix: the phone is locked now (KeyguardManager; unknown counts as locked). */
-    private fun locked(): Boolean = try { getSystemService(KeyguardManager::class.java)?.isDeviceLocked ?: true } catch (_: Exception) { true }
+    private fun locked(): Boolean = Assistant.deviceLocked(this)
 
     /** L5-fix: whether [to] lets [pairing] do more than its levels do now (a level above the current one for any capability). */
     private fun loosens(n: LinkNode, pairing: String, to: Map<LinkCapability, LinkLevel>): Boolean {
@@ -627,6 +680,8 @@ class LinkService : Service() {
             // L11: shared folders and group plans are never read or changed while locked.
             LinkIpcProtocol.FOLDER_INVITE, LinkIpcProtocol.FOLDER_ADD, LinkIpcProtocol.FOLDER_REMOVE, LinkIpcProtocol.FOLDER_LEAVE, LinkIpcProtocol.FOLDERS,
             LinkIpcProtocol.GROUP_START, LinkIpcProtocol.GROUP_PROPOSE, LinkIpcProtocol.GROUP_CANCEL, LinkIpcProtocol.GROUPS,
+            // polish-r2r-4-f: the back-fill adds an accepted plan to your calendar.
+            LinkIpcProtocol.BACKFILL,
             // 1.5: shared lists are never read or changed while locked.
             LinkIpcProtocol.LIST_SEND, LinkIpcProtocol.LIST_LEAVE, LinkIpcProtocol.LIST_PENDING, LinkIpcProtocol.LIST_APPLIED, LinkIpcProtocol.LIST_SHARES, LinkIpcProtocol.LIST_LOST_SEEN)
         const val WAIT_S = 30L
@@ -695,21 +750,28 @@ class LinkJobService : JobService() {
         val app = applicationContext
         Thread({
             var held = false
+            var ran: LinkNode? = null // r2r-msg-2-b F1: the node whose outbox job this is
             try {
                 // L5-fix: Robot to Robot off: the event is dropped unread (LinkRuntime.hold opens nothing then either).
                 if (!LinkRuntime.on(app)) return@Thread
-                val e = PushEvent.of(params.extras) ?: return@Thread
+                // r2r-msg-2 M2-2: the outbox job carries no event; it sends what's due.
+                val e = PushEvent.of(params.extras)
+                if (e == null && params.jobId != PushJobs.OUTBOX_ID) return@Thread
                 val n = LinkRuntime.hold(app, job = true) ?: return@Thread
                 held = true
-                n.onPush(e).get(30, TimeUnit.SECONDS)
+                if (params.jobId == PushJobs.OUTBOX_ID) { ran = n; n.outboxJobRun(true).get(30, TimeUnit.SECONDS) }
+                e?.let { n.onPush(it).get(30, TimeUnit.SECONDS) }
                 n.pump().get(30, TimeUnit.SECONDS)
                 // Its answers go out while the job runs (the job's network window).
                 val until = System.nanoTime() + TimeUnit.SECONDS.toNanos(60)
-                while (System.nanoTime() < until && (n.status().get(10, TimeUnit.SECONDS).due > 0)) Thread.sleep(1_000)
+                // r2r-msg-2-e B1: not with Robot's Network off, as nothing can be tried then.
+                while (System.nanoTime() < until && AndroidLinkEnv(app).networkAllowed() && (n.status().get(10, TimeUnit.SECONDS).due > 0)) Thread.sleep(1_000)
             } catch (_: Throwable) {
             } finally {
-                if (held) LinkRuntime.release()
                 try { jobFinished(params, false) } catch (_: Throwable) {}
+                // r2r-msg-2-b F1: the next outbox job only once this one has ended (asked from inside, JobScheduler would stop it).
+                ran?.let { try { it.outboxJobRun(false).get(10, TimeUnit.SECONDS) } catch (_: Throwable) {} }
+                if (held) LinkRuntime.release()
             }
         }, "robot-link-job").start() // l10n: not text (a thread's name)
         return true

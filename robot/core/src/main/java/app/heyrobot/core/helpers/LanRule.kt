@@ -16,6 +16,9 @@ import java.util.Locale
 // http and https is refused.
 
 object LanRule {
+    private val SCHEME = Regex("^([A-Za-z][A-Za-z0-9+.-]*)://")
+    private val HOSTNAME = Regex("[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*")
+
     /**
      * Where an address is. Only [PUBLIC] and [BLOCKED] are refused for cleartext. [warningText]: what Settings says about
      * such an address ("This is a link-local address, …"), as words without a language yet (1.1); [warning] its English.
@@ -128,7 +131,7 @@ object LanRule {
     fun normalize(typed: String): Typed? {
         var t = typed.trim()
         if (t.isEmpty() || t.any { it.isWhitespace() || it.code < 0x21 }) return null
-        val scheme = Regex("^([A-Za-z][A-Za-z0-9+.-]*)://").find(t)?.groupValues?.get(1)?.lowercase(Locale.ROOT)
+        val scheme = SCHEME.find(t)?.groupValues?.get(1)?.lowercase(Locale.ROOT)
         if (scheme != null && scheme != "http" && scheme != "https") return null
         if (scheme != null) t = t.substring(scheme.length + 3)
         if ('?' in t || '#' in t || '@' in t) return null
@@ -149,7 +152,7 @@ object LanRule {
             if (colon >= 0 && authority.indexOf(':') != colon) return null
             host = (if (colon >= 0) authority.substring(0, colon) else authority).lowercase(Locale.ROOT).trimEnd('.')
             port = if (colon >= 0) authority.substring(colon + 1).toIntOrNull() ?: return null else null
-            if (!Regex("[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*").matches(host)) return null
+            if (!HOSTNAME.matches(host)) return null
             // Digits and dots only, but not a plain dotted quad ("3232235777", "10.1", "010.0.0.1"): the HTTP client takes
             // it for an address in a form this rule doesn't read, and connects without asking the DNS filter.
             if (numericNotQuad(host)) return null

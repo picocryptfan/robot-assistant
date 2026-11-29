@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant.skills
 
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -14,7 +13,7 @@ import app.heyrobot.core.i18n.Langs
 import app.heyrobot.core.i18n.SkillStrings
 import app.heyrobot.core.skills.Skill
 import app.heyrobot.core.skills.SkillCards
-import app.heyrobot.sys.Assistant
+import app.heyrobot.sys.Notices
 import app.heyrobot.sys.SkillIntents
 import java.security.SecureRandom
 
@@ -47,15 +46,7 @@ object SkillContinue {
     private val random = SecureRandom()
 
     /** Robot's notifications are on (the permission, the app and this channel): steps can wait for a tap. */
-    fun canWait(ctx: Context): Boolean = try {
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        channel(ctx)
-        Assistant.granted(ctx, Manifest.permission.POST_NOTIFICATIONS) && nm.areNotificationsEnabled() &&
-            nm.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
-    } catch (t: Throwable) {
-        RLog.w("skill_can_wait", t)
-        false
-    }
+    fun canWait(ctx: Context): Boolean = Notices.allowed(ctx, CHANNEL, "skill_can_wait", ::channel) // l10n: not text (a log tag)
 
     private fun channel(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)

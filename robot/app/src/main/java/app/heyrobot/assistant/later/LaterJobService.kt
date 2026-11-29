@@ -39,9 +39,12 @@ class LaterJobService : JobService() {
                 // review-fix-later-ready-offline-c: a question kept during the run ([SignalLater.scheduleKept]) runs again.
                 synchronized(ends) {
                     running.decrementAndGet()
-                    val more = !stopped.get() && (again || kept.also { kept = false })
+                    // fix-143-lows: [kept] clears on every path; a kept question gets a fresh job ([fresh]), not the backoff.
+                    val rerun = kept.also { kept = false } && !again && !stopped.get()
+                    val more = !stopped.get() && again
                     if (!more) endedAt = SystemClock.elapsedRealtime()
                     try { finish(more) } catch (_: Throwable) {}
+                    if (rerun) try { if (!fresh(app)) RLog.w("later_job_fresh") } catch (t: Throwable) { RLog.w("later_job_run", t) }
                 }
             }
         }, "robot-later-job").start() // l10n: not text (a thread name)
@@ -62,6 +65,9 @@ class LaterJobService : JobService() {
     companion object {
         /** The run ([SignalLater.run]); a seam for the tests. */
         @Volatile internal var runner: (Context, Network?, Long, () -> Boolean) -> Boolean = { ctx, network, until, stopped -> SignalLater.run(ctx, network, until, stopped) }
+
+        /** A fresh job for a question kept during a run ([SignalLater.fresh]); a seam for the tests. */
+        @Volatile internal var fresh: (Context) -> Boolean = { SignalLater.fresh(it) }
 
         /** Runs on now in this process: an unlock ([SignalLater.unlocked]) never replaces a running job. */
         internal val running = AtomicInteger()

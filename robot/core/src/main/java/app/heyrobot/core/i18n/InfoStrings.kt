@@ -74,7 +74,9 @@ object InfoStrings : Strings("info", area = "cards") {
     // When.kt and Calendar.kt: what the model is told when a date can't be read (the card shows it too).
     val sayDate = s("say_date", "Say the date like \"tomorrow 3pm\" or \"October 14 at 9\"", "Dis la date comme « demain 15 h » ou « 14 octobre à 9 h »")
     val sayMonth = s("say_month", "say the month's name, like \"October 11\"", "dis le nom du mois, comme « 11 octobre »")
-    val timePassed = s("time_passed", "that time has passed", "cette heure est passée")
+    val timePassed = s("time_passed", "That time has passed.", "Ce moment est déjà passé.")
+    /** fix-calendar-143-rc2 (review-143-rc1 item 6): a one-off whose time has gone: the card offers the next such day. */
+    val timePassedOffer = s("time_passed_offer", "That time has passed. Add it for {when}?", "Ce moment est déjà passé. L'ajouter pour {when} ?")
 
     // PhoneStatus.kt: sizes as Android's storage settings write them ("1.2 GB", « 1,2 Go »).
     val sizeBytes = plural("size_bytes", "n", Plural(one = "{n} bytes", other = "{n} bytes"), Plural(one = "{n} octet", other = "{n} octets"))
@@ -169,8 +171,8 @@ object InfoStrings : Strings("info", area = "cards") {
     val nearbyInstead = s("nearby_instead", "{why}, so Robot opened your maps app's search instead.", "{why}, alors Robot a plutôt ouvert la recherche de ton appli de cartes.")
     val nearbyInsteadRoute = s("nearby_instead_route", "{why}, so Robot opened your maps app's search instead: pick the place, then tap Route.",
         "{why}, alors Robot a plutôt ouvert la recherche de ton appli de cartes : choisis l'endroit, puis touche Itinéraire.")
-    val nearbyDescribe = s("nearby_describe", "Find the nearest “{what}” online (OpenStreetMap) and open the route in your maps app",
-        "Trouver en ligne le lieu « {what} » le plus proche (OpenStreetMap) et ouvrir l'itinéraire dans ton appli de cartes")
+    val nearbyDescribe = s("nearby_describe", "Find the nearest “{what}” online (OpenStreetMap) and open it in your maps app",
+        "Trouver en ligne le lieu « {what} » le plus proche (OpenStreetMap) et l'ouvrir dans ton appli de cartes")
     val aboutFeet = s("about_feet", "about {n} ft", "environ {n} pi")
     val aboutMiles = s("about_miles", "about {n} mi", "environ {n} mi")
     val aboutMetres = s("about_metres", "about {n} m", "environ {n} m")
@@ -358,5 +360,26 @@ object InfoStrings : Strings("info", area = "cards") {
     val whatShouldTextSay = s("what_should_text_say", "What should the text to {name} say?", "Qu'est-ce que je mets dans le texto pour {name}?")
     val noContactCheogram = s("no_contact_cheogram", "No contact matches “{name}” on the phone. They may be in Cheogram's own list.",
         "Aucun contact ne correspond à « {name} » sur le téléphone. La personne est peut-être dans la liste de Cheogram.")
+    // Idea 28: "How long will my battery last?" (core BatteryHours).
+    val batteryHours = plural("battery_hours", "n", Plural(one = "about {n} hour", other = "about {n} hours"),
+        Plural(one = "environ {n} heure", other = "environ {n} heures"))
+    val batteryMinutes = plural("battery_minutes", "n", Plural(one = "about {n} minute", other = "about {n} minutes"),
+        Plural(one = "environ {n} minute", other = "environ {n} minutes"))
+    val batteryHoursLeft = s("battery_hours_left", "It's at {percent}. At the rate it's been going down, it has {time} left.",
+        "Elle est à {percent}. Au rythme où elle baisse, il lui reste {time}.")
+    val batteryHoursTooLittle = s("battery_hours_too_little", "It's at {percent}. I haven't watched it long enough off the charger to say how long it will last. Ask me again in an hour.",
+        "Elle est à {percent}. Je ne l'ai pas suivie assez longtemps hors du chargeur pour dire combien de temps elle va durer. Redemande-moi dans une heure.")
+    val batteryHoursToFull = s("battery_hours_to_full", "It's charging, at {percent}. Full in {time}.",
+        "Elle est en charge, à {percent}. Pleine dans {time}.")
+    val batteryHoursChargingNoTime = s("battery_hours_charging_no_time", "It's charging, at {percent}. Android doesn't give a time to full on this phone.",
+        "Elle est en charge, à {percent}. Android ne donne pas le temps de charge restant sur ce téléphone.")
+    val batteryHoursFull = s("battery_hours_full", "It's full and on the charger.", "Elle est pleine et sur le chargeur.")
+    val batteryHoursOnCharger = s("battery_hours_on_charger", "It's plugged in at {percent} but not charging right now.",
+        "Elle est branchée à {percent}, mais ne se charge pas en ce moment.")
+    val batteryHoursOnChargerFalling = s("battery_hours_on_charger_falling", "It's plugged in at {percent}, but it isn't charging and the level is still going down.",
+        "Elle est branchée à {percent}, mais elle ne se charge pas et le niveau continue de baisser.")
+    val batteryHoursOffer = s("battery_hours_offer", "To stretch it, the wake word can pause until you next charge the phone, then it comes back on its own. There's a card for it on Robot's Home.",
+        "Pour l'étirer, le mot d'éveil peut se mettre en pause jusqu'à ta prochaine recharge, puis il revient tout seul. Il y a une carte pour ça dans l'accueil de Robot.")
+    val wakePausedLow = s("wake_paused_low", "Wake word paused until the phone charges.", "Mot d'éveil en pause jusqu'à la recharge du téléphone.")
     val noContact = s("no_contact", "No contact matches “{name}”.", "Aucun contact ne correspond à « {name} ».")
 }

@@ -132,4 +132,11 @@
     <string name="voice_keep_listening">Continuer d’écouter après une réponse</string>
     <string name="voice_keep_listening_on">Après une question dite à voix haute, un bip et 5 secondes pour commencer la suivante, 3 de plus au maximum d’affilée. Arrêter une réponse, un appel, «&#160;c’est tout&#160;» ou ne rien dire y met fin.</string>
     <string name="voice_keep_listening_off">Désactivé. Robot ne distingue pas ta voix des autres&#160;: il pourrait répondre à la télé ou à quelqu’un près de toi.</string>
+    <string name="voice_battery_card_title">Pile faible</string>
+    <string name="voice_battery_card_detail">Ta pile est à %1$d %%. Pour l’étirer, Robot peut mettre le mot d’éveil en pause jusqu’à ta prochaine recharge. Il revient tout seul quand tu recharges, ou plus tôt dans Réglages › Mot d’éveil.</string>
+    <string name="voice_battery_card_later">Pas maintenant</string>
+    <string name="voice_battery_pause">Pause jusqu’à la recharge</string>
+    <string name="voice_paused_low">En pause jusqu’à la recharge</string>
+    <string name="voice_paused_low_detail">La pile était faible. Le mot d’éveil revient quand tu recharges le téléphone.</string>
+    <string name="voice_resume">Reprendre</string>
 </resources>

@@ -12,6 +12,7 @@ import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars as Cal
 import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
+import android.provider.CalendarContract.Reminders as Rem
 import app.heyrobot.core.calendar.EventValues
 import app.heyrobot.core.calendar.OccurrenceEdit
 import app.heyrobot.core.calendar.PrivateRefusal
@@ -60,23 +61,47 @@ object Calendars {
     }
 
     /**
+     * polish-r2r-4-f: Robot to Robot's plans, for main-process code (MainActivity, RequestsScreen), which never names the
+     * link package (ProcessIsolationTest); LinkCalendar's access and allowed call these.
+     */
+    object Plan {
+        /** polish-r2r-4-e: calendar access given (read and write); the card's line offers Allow without it. */
+        fun access(ctx: Context): Boolean = Manifest.permission.READ_CALENDAR.let { ctx.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED } &&
+            ctx.checkSelfPermission(Manifest.permission.WRITE_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+        /** polish-r2r-4-e: a calendar Robot may write a plan to (your choice, or the one CalendarPick takes); call with [access]. */
+        fun target(ctx: Context): Boolean = try {
+            app.heyrobot.core.CalendarPick.choose(writable(ctx), SettingsStore.load(ctx).eventCalendar) != null
+        } catch (_: RuntimeException) { false }
+
+        /** polish-r2r-4-e: MainActivity's permission result: calendar access just given runs [backfill] (an accepted plan lands now). */
+        fun allowed(result: Map<String, Boolean>, backfill: () -> Unit) { if (HeadsUpAlarms.calendarGranted(result)) backfill() }
+    }
+
+    /**
      * 1.5 L7: every calendar shown in your calendar apps (read-only ones too), for Settings › Robot to Robot's "Calendars other
-     * Robots see as busy": ids and names only. Empty without READ_CALENDAR.
+     * Robots see as busy": ids, names and access levels (polish-r2r-4 P-4.2: core BusyCalendars ticks the ones you own when none
+     * is chosen). Empty without READ_CALENDAR.
      */
     fun visible(ctx: Context): List<CalendarInfo> {
         if (!readGranted(ctx)) return emptyList()
         val out = mutableListOf<CalendarInfo>()
         try {
-            ctx.contentResolver.query(Cal.CONTENT_URI, arrayOf(Cal._ID, Cal.CALENDAR_DISPLAY_NAME, Cal.ACCOUNT_NAME), "${Cal.VISIBLE} = 1", null, Cal._ID)?.use { c ->
+            ctx.contentResolver.query(Cal.CONTENT_URI, arrayOf(Cal._ID, Cal.CALENDAR_DISPLAY_NAME, Cal.ACCOUNT_NAME, Cal.CALENDAR_ACCESS_LEVEL), "${Cal.VISIBLE} = 1", null, Cal._ID)?.use { c ->
                 while (c.moveToNext()) out += CalendarInfo(c.getLong(0), c.getString(1)?.takeIf { it.isNotBlank() } ?: c.getString(2) ?: ctx.getString(R.string.settings_calendar_unnamed),
-                    c.getString(2).orEmpty(), null, false)
+                    c.getString(2).orEmpty(), null, false, access = if (c.isNull(3)) 0 else c.getInt(3))
             }
         } catch (_: SecurityException) {}
         return out
     }
 
-    /** fix-calendar-repeat-f: visible calendars, never a cancelled occurrence (an exception with eventStatus 2), on screen or read aloud. */
-    internal val DAY_SELECTION = "${Instances.VISIBLE} = 1 AND (${Instances.STATUS} IS NULL OR ${Instances.STATUS} != ${Events.STATUS_CANCELED})"
+    /**
+     * fix-calendar-repeat-f: visible calendars, never a cancelled occurrence (an exception with eventStatus 2), on screen or
+     * read aloud. polish-rem-5 R-5.1: nor an invitation you declined (your own events have no status), as
+     * LinkCalendar.BUSY_SELECTION, whose copy stays in its own file (ProcessIsolationTest); CalendarsColumnTest pins both.
+     */
+    internal val DAY_SELECTION = "${Instances.VISIBLE} = 1 AND (${Instances.STATUS} IS NULL OR ${Instances.STATUS} != ${Events.STATUS_CANCELED})" +
+        " AND (${Instances.SELF_ATTENDEE_STATUS} IS NULL OR ${Instances.SELF_ATTENDEE_STATUS} != ${CalendarContract.Attendees.ATTENDEE_STATUS_DECLINED})"
 
     /**
      * The event instances of visible calendars around [range]. The query reaches a day further on each side: all-day
@@ -86,14 +111,43 @@ object Calendars {
         val from = range.from.minusDays(1).toInstant().toEpochMilli()
         val to = range.to.plusDays(1).toInstant().toEpochMilli()
         val uri = Instances.CONTENT_URI.buildUpon().also { ContentUris.appendId(it, from); ContentUris.appendId(it, to) }.build()
-        val projection = arrayOf(Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.TITLE, Instances.EVENT_LOCATION, Instances.EVENT_ID, Instances.CALENDAR_DISPLAY_NAME)
+        val projection = arrayOf(Instances.BEGIN, Instances.END, Instances.ALL_DAY, Instances.TITLE, Instances.EVENT_LOCATION, Instances.EVENT_ID, Instances.CALENDAR_DISPLAY_NAME, Instances.ACCESS_LEVEL)
         val out = mutableListOf<CalendarEvent>()
         ctx.contentResolver.query(uri, projection, DAY_SELECTION, null, "${Instances.BEGIN} ASC")?.use { c ->
             while (c.moveToNext()) {
-                out += CalendarEvent(c.getLong(0), c.getLong(1), !c.isNull(2) && c.getInt(2) == 1, c.getString(3).orEmpty(), c.getString(4), c.getLong(5), c.getString(6))
+                out += CalendarEvent(c.getLong(0), c.getLong(1), !c.isNull(2) && c.getInt(2) == 1, c.getString(3).orEmpty(), c.getString(4), c.getLong(5), c.getString(6),
+                    private = !c.isNull(7) && c.getInt(7).let { it == Events.ACCESS_PRIVATE || it == Events.ACCESS_CONFIDENTIAL })
             }
         }
-        return out
+        return withAlerts(ctx, out, range.from.zone)
+    }
+
+    /**
+     * polish-rem-6 (R-6.3): each event's first alert, from its Reminders rows (begin minus the most minutes; an all-day
+     * event's from its local midnight), never from HAS_ALARM alone, which most calendar apps set on every event. Email and
+     * text alerts don't ring on the phone and are left out. A failed read leaves the events without one.
+     */
+    private fun withAlerts(ctx: Context, events: List<CalendarEvent>, zone: java.time.ZoneId): List<CalendarEvent> {
+        val ids = events.map { it.id }.filter { it > 0 }.distinct()
+        if (ids.isEmpty()) return events
+        val most = mutableMapOf<Long, Int>()
+        try {
+            for (part in ids.chunked(500)) ctx.contentResolver.query(Rem.CONTENT_URI, arrayOf(Rem.EVENT_ID, Rem.MINUTES, Rem.METHOD),
+                "${Rem.EVENT_ID} IN (${part.joinToString(",") { "?" }})", part.map { it.toString() }.toTypedArray(), null)?.use { c ->
+                while (c.moveToNext()) {
+                    // check-polish-rem-6 finding 1: only -1 (the provider's default) is skipped; an all-day alert at 9:00 is -540.
+                    if (c.isNull(0) || c.isNull(1) || c.getInt(1) == -1) continue
+                    if (!c.isNull(2) && c.getInt(2).let { it == Rem.METHOD_EMAIL || it == Rem.METHOD_SMS }) continue
+                    most.merge(c.getLong(0), c.getInt(1), ::maxOf)
+                }
+            }
+        } catch (t: Exception) { app.heyrobot.core.RLog.w("calendar_alerts", t); return events }
+        return events.map { e ->
+            val m = most[e.id] ?: return@map e
+            val base = if (e.allDay) java.time.Instant.ofEpochMilli(e.begin).atZone(java.time.ZoneOffset.UTC).toLocalDate().atStartOfDay(zone).toInstant().toEpochMilli()
+                else e.begin
+            e.copy(alert = base - m * 60_000L)
+        }
     }
 
     /**
@@ -111,15 +165,19 @@ object Calendars {
         // fix-calendar-repeat-f: a series with no _SYNC_ID: the occurrence becomes its own event, left out of the series.
         val write = OccurrenceEdit.save(shape(ctx, id), instance, synced(ctx, id))
         // fix-calendar-lows-b: refused, nothing written, when the series already has an exception (OccurrenceEdit.unlessChanged).
+        if (write == OccurrenceEdit.Write.REFUSE) return PrivateRefusal.SERIES_CHANGED_IN_APP // fix-calendar-lows-c
         if (write == OccurrenceEdit.Write.EXCLUDE_AND_ADD) return OccurrenceEdit.unlessChanged(write, { changed(ctx, id) }) {
             splitOff(ctx, id, instance!!, title, place, begin, end, allDay, zone) }
+        // polish-rem-6 (R-6.2): its alerts keep their moment when All day flips; the stored ALL_DAY is read first, else refused.
+        val was = try { storedAllDay(ctx, id) } catch (t: Exception) { app.heyrobot.core.RLog.w("calendar_all_day", t); return PrivateRefusal.REFUSED }
+            ?: return PrivateRefusal.NOT_FOUND
         if (write == OccurrenceEdit.Write.NEW_EXCEPTION) return OccurrenceEdit.exceptionSaved({
             exception(ctx, id, ContentValues().apply {
                 for ((c, x) in EventValues.exception(instance!!, title, place, begin, end, allDay, zone.id)) when (x) {
                     is Long -> put(column(c), x); is Int -> put(column(c), x); else -> put(column(c), x.toString())
                 }
             })
-        }) { PrivateEventsFiles.recordAdded(ctx, it) }
+        }) { PrivateEventsFiles.recordAdded(ctx, it); if (was != allDay) alertRows(ctx, it)?.let { r -> applied(ctx, alertOps(it, EventAlert.switched(r, allDay))) } }
         val v = ContentValues().apply {
             put(Events.TITLE, title)
             put(Events.EVENT_LOCATION, place)
@@ -130,9 +188,35 @@ object Calendars {
             put(Events.ALL_DAY, if (allDay) 1 else 0)
             put(Events.EVENT_TIMEZONE, if (allDay) "UTC" else zone.id) // l10n: not text (a zone id)
         }
+        if (was != allDay) {
+            val rows = alertRows(ctx, id) ?: return PrivateRefusal.REFUSED
+            val ops = listOf(ContentProviderOperation.newUpdate(ContentUris.withAppendedId(Events.CONTENT_URI, id)).withValues(v).build()) +
+                alertOps(id, EventAlert.switched(rows, allDay))
+            val r = applied(ctx, ops) ?: return PrivateRefusal.REFUSED
+            return if ((r.firstOrNull()?.count ?: 0) > 0) null else PrivateRefusal.NOT_FOUND
+        }
         return try { if (ctx.contentResolver.update(ContentUris.withAppendedId(Events.CONTENT_URI, id), v, null, null) > 0) null else PrivateRefusal.NOT_FOUND }
         catch (t: Exception) { app.heyrobot.core.RLog.w("calendar_update", t); PrivateRefusal.REFUSED }
     }
+
+    /** polish-rem-6 (R-6.2): event [id]'s stored ALL_DAY; null when there's no such event (a failed read throws). */
+    private fun storedAllDay(ctx: Context, id: Long): Boolean? =
+        ctx.contentResolver.query(ContentUris.withAppendedId(Events.CONTENT_URI, id), arrayOf(Events.ALL_DAY), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getInt(0) == 1 else null }
+
+    /** polish-rem-6 (R-6.2): event [id]'s alerts; null when they can't be read. */
+    private fun alertRows(ctx: Context, id: Long): List<EventAlert.Row>? = try {
+        ctx.contentResolver.query(CalendarContract.Reminders.CONTENT_URI, arrayOf(CalendarContract.Reminders.MINUTES, CalendarContract.Reminders.METHOD),
+            "${CalendarContract.Reminders.EVENT_ID} = ?", arrayOf(id.toString()), null)?.use { c ->
+            buildList<EventAlert.Row> { while (c.moveToNext()) add(EventAlert.Row(c.getInt(0), c.getInt(1))) } }
+    } catch (t: Exception) { app.heyrobot.core.RLog.w("calendar_alerts", t); null }
+
+    /** polish-rem-6 (R-6.2): writes that replace event [id]'s alerts with [rows]. */
+    private fun alertOps(id: Long, rows: List<EventAlert.Row>): List<ContentProviderOperation> =
+        listOf(ContentProviderOperation.newDelete(CalendarContract.Reminders.CONTENT_URI)
+            .withSelection("${CalendarContract.Reminders.EVENT_ID} = ?", arrayOf(id.toString())).build()) +
+            rows.map { ContentProviderOperation.newInsert(CalendarContract.Reminders.CONTENT_URI).withValue(CalendarContract.Reminders.EVENT_ID, id)
+                .withValue(CalendarContract.Reminders.MINUTES, it.minutes).withValue(CalendarContract.Reminders.METHOD, it.method).build() }
 
     internal fun column(c: EventValues.ExceptionColumn): String = when (c) {
         EventValues.ExceptionColumn.ORIGINAL_INSTANCE_TIME -> Events.ORIGINAL_INSTANCE_TIME
@@ -156,9 +240,10 @@ object Calendars {
     }
 
     /** fix-calendar-repeat-f: series [id] has a _SYNC_ID, so the provider keeps its other occurrences around an exception. */
-    private fun synced(ctx: Context, id: Long): Boolean = try {
-        ctx.contentResolver.query(ContentUris.withAppendedId(Events.CONTENT_URI, id), arrayOf(Events._SYNC_ID), null, null, null)?.use { c ->
-            c.moveToFirst() && !c.getString(0).isNullOrEmpty()
+    // fix-calendar-lows-c: an exception's own _SYNC_ID comes only once synced, so for one its series' is read ([row] false).
+    private fun synced(ctx: Context, id: Long, row: Boolean = false): Boolean = try {
+        ctx.contentResolver.query(ContentUris.withAppendedId(Events.CONTENT_URI, id), arrayOf(Events._SYNC_ID, Events.ORIGINAL_ID), null, null, null)?.use { c ->
+            c.moveToFirst() && if (!row && !c.isNull(1)) synced(ctx, c.getLong(1), row = true) else !c.getString(0).isNullOrEmpty()
         } == true
     } catch (t: Exception) { app.heyrobot.core.RLog.w("calendar_sync_id", t); false }
 
@@ -200,6 +285,10 @@ object Calendars {
         ctx.contentResolver.query(Events.CONTENT_URI, arrayOf(Events._ID), "${Events.ORIGINAL_ID} = ? AND ${Events.DELETED} = 0", arrayOf(id.toString()), null)?.use { it.count > 0 }
     } catch (t: Exception) { app.heyrobot.core.RLog.w("calendar_changed", t); null }
 
+    /** fix-calendar-lows-c: the batch's first write: series [id] still has no exception, else the batch fails ([SplitBatch.Step.NoException]). */
+    private fun noException(id: Long): ContentProviderOperation = ContentProviderOperation.newAssertQuery(Events.CONTENT_URI)
+        .withSelection("${Events.ORIGINAL_ID} = ? AND ${Events.DELETED} = 0", arrayOf(id.toString())).withExpectedCount(0).build()
+
     /** fix-calendar-lows: [ops] in one batch (one transaction in the provider): all written, or none. */
     private fun applied(ctx: Context, ops: List<ContentProviderOperation>): Array<android.content.ContentProviderResult>? = try {
         ctx.contentResolver.applyBatch(CalendarContract.AUTHORITY, ArrayList(ops))
@@ -212,22 +301,26 @@ object Calendars {
     private fun splitOff(ctx: Context, id: Long, instance: Long, title: String, place: String, begin: Long, end: Long, allDay: Boolean,
         zone: java.time.ZoneId): PrivateRefusal? {
         val cr = ctx.contentResolver
-        val cal = try { cr.query(ContentUris.withAppendedId(Events.CONTENT_URI, id), arrayOf(Events.CALENDAR_ID), null, null, null)?.use { c ->
-            if (c.moveToFirst()) c.getLong(0) else null } } catch (t: Exception) { app.heyrobot.core.RLog.w("calendar_split", t); null } ?: return PrivateRefusal.NOT_FOUND
+        // polish-rem-6 (R-6.2): the series' ALL_DAY read with its calendar, so the copy's alerts keep their moment.
+        val (cal, was) = try { cr.query(ContentUris.withAppendedId(Events.CONTENT_URI, id), arrayOf(Events.CALENDAR_ID, Events.ALL_DAY), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getLong(0) to (c.getInt(1) == 1) else null } } catch (t: Exception) { app.heyrobot.core.RLog.w("calendar_split", t); null } ?: return PrivateRefusal.NOT_FOUND
         val v = ContentValues().apply {
             put(Events.CALENDAR_ID, cal); put(Events.TITLE, title); put(Events.EVENT_LOCATION, place)
             put(Events.DTSTART, begin); put(Events.DTEND, end); put(Events.ALL_DAY, if (allDay) 1 else 0)
             put(Events.EVENT_TIMEZONE, if (allDay) "UTC" else zone.id) // l10n: not text (a zone id)
         }
         // fix-calendar-lows: the series' alerts read first; unread, the edit is refused (you're told), never saved without them.
-        val alerts = try {
+        val alerts = (try {
             cr.query(CalendarContract.Reminders.CONTENT_URI, arrayOf(CalendarContract.Reminders.MINUTES, CalendarContract.Reminders.METHOD),
                 "${CalendarContract.Reminders.EVENT_ID} = ?", arrayOf(id.toString()), null)?.use { c -> buildList<Pair<Int, Int>> { while (c.moveToNext()) add(c.getInt(0) to c.getInt(1)) } }
-        } catch (t: Exception) { app.heyrobot.core.RLog.w("calendar_split_alert", t); null } ?: return PrivateRefusal.REFUSED
+        } catch (t: Exception) { app.heyrobot.core.RLog.w("calendar_split_alert", t); null })?.let { a ->
+            if (was == allDay) a else EventAlert.switched(a.map { EventAlert.Row(it.first, it.second) }, allDay).map { it.minutes to it.method } } ?: return PrivateRefusal.REFUSED
         val exclude = excludeOps(ctx, id, instance) ?: return PrivateRefusal.REFUSED
         if (alerts.isNotEmpty()) v.put(Events.HAS_ALARM, 1)
-        val ops = SplitBatch.split(alerts, exclude.size).map { s ->
+        val steps = SplitBatch.split(alerts, exclude.size)
+        val ops = steps.map { s ->
             when (s) {
+                SplitBatch.Step.NoException -> noException(id)
                 SplitBatch.Step.AddEvent -> ContentProviderOperation.newInsert(Events.CONTENT_URI).withValues(v).build()
                 is SplitBatch.Step.AddAlert -> ContentProviderOperation.newInsert(CalendarContract.Reminders.CONTENT_URI)
                     .withValue(CalendarContract.Reminders.MINUTES, s.minutes).withValue(CalendarContract.Reminders.METHOD, s.method)
@@ -236,7 +329,7 @@ object Calendars {
             }
         }
         // fix-calendar-lows: one batch, so a failed write leaves nothing behind (no copy Robot can't remove, none without its alerts).
-        val added = applied(ctx, ops)?.firstOrNull()?.uri?.let { ContentUris.parseId(it) }?.takeIf { it > 0 } ?: return PrivateRefusal.REFUSED
+        val added = applied(ctx, ops)?.getOrNull(steps.indexOf(SplitBatch.Step.AddEvent))?.uri?.let { ContentUris.parseId(it) }?.takeIf { it > 0 } ?: return PrivateRefusal.REFUSED
         PrivateEventsFiles.recordAdded(ctx, added)
         PrivateEventsFiles.recordSplit(ctx, added, id)
         return null
@@ -294,6 +387,28 @@ object Calendars {
         } catch (t: Exception) { app.heyrobot.core.RLog.w("calendar_row", t); null }
     }
 
+    /** feat-calendar-series-delete: a repeating event's rule and first start (DTSTART, all day or not). */
+    data class Series(val rrule: String, val start: Long, val allDay: Boolean, val changed: Int = 0)
+
+    /** feat-calendar-series-delete: event [id]'s [Series], or null when it doesn't repeat or can't be read. */
+    fun series(ctx: Context, id: Long): Series? {
+        if (id <= 0 || !readGranted(ctx)) return null
+        return try {
+            ctx.contentResolver.query(ContentUris.withAppendedId(Events.CONTENT_URI, id), arrayOf(Events.RRULE, Events.DTSTART, Events.ALL_DAY), null, null, null)?.use { c ->
+                if (!c.moveToFirst() || c.getString(0).isNullOrEmpty() || c.isNull(1)) null else Series(c.getString(0), c.getLong(1), c.getInt(2) != 0, changedDays(ctx, id))
+            }
+        } catch (t: Exception) { app.heyrobot.core.RLog.w("calendar_series", t); null }
+    }
+
+    /** feat-calendar-series-delete-b: how many days of series [id] were changed: its exception rows, less the cancelled ones (a day deleted); 0 when unread. */
+    private fun changedDays(ctx: Context, id: Long): Int = try {
+        ctx.contentResolver.query(Events.CONTENT_URI, arrayOf(Events.STATUS), "${Events.ORIGINAL_ID} = ? AND ${Events.DELETED} = 0", arrayOf(id.toString()), null)?.use { c ->
+            var n = 0
+            while (c.moveToNext()) if (c.isNull(0) || c.getInt(0) != Events.STATUS_CANCELED) n++
+            n
+        } ?: 0
+    } catch (t: Exception) { app.heyrobot.core.RLog.w("calendar_series", t); 0 }
+
     /** H3: an event Robot added, deleted from the Calendar tab's form; any other id is refused. Null when deleted, else why not. */
     fun delete(ctx: Context, id: Long, instance: Long? = null): PrivateRefusal? {
         if (id !in PrivateEventsFiles.added(ctx) || !writeGranted(ctx)) return PrivateRefusal.NOT_FOUND
@@ -303,7 +418,8 @@ object Calendars {
             // fix-calendar-lows-b: refused, nothing written, when the series already has an exception.
             OccurrenceEdit.Write.EXCLUDE -> return OccurrenceEdit.unlessChanged(write, { changed(ctx, id) }) {
                 val ex = excludeOps(ctx, id, instance!!) ?: return@unlessChanged PrivateRefusal.REFUSED
-                if (applied(ctx, SplitBatch.delete(ex.size).map { ex[(it as SplitBatch.Step.Exclude).index] }) != null) null else PrivateRefusal.REFUSED }
+                if (applied(ctx, SplitBatch.delete(ex.size).map { if (it is SplitBatch.Step.Exclude) ex[it.index] else noException(id) }) != null) null else PrivateRefusal.REFUSED }
+            OccurrenceEdit.Write.REFUSE -> return PrivateRefusal.SERIES_CHANGED_IN_APP // fix-calendar-lows-c
             OccurrenceEdit.Write.NEW_CANCEL -> return if (exception(ctx, id, ContentValues().apply {
                 put(Events.ORIGINAL_INSTANCE_TIME, instance!!); put(Events.STATUS, Events.STATUS_CANCELED) }) != null) null else PrivateRefusal.REFUSED
             OccurrenceEdit.Write.CANCEL -> return if (try {
@@ -338,6 +454,7 @@ object Calendars {
             ev.rrule?.let { put(Events.RRULE, it) }
             ev.duration?.let { put(Events.DURATION, it) }
             if (alert != null) put(Events.HAS_ALARM, 1)
+            if (EventAlert.free(plan)) put(Events.AVAILABILITY, Events.AVAILABILITY_FREE) // polish-rem-6 (R-6.1)
         }
         val id = ctx.contentResolver.insert(Events.CONTENT_URI, v)?.let { ContentUris.parseId(it) } ?: return null
         if (alert == null) return Inserted(id, alert = false)
@@ -351,18 +468,33 @@ object Calendars {
     }
 
     /**
-     * The calendar app's own editor, prefilled; you save it there. An all-day event's times are UTC midnights:
-     * AOSP-derived editors (Etar) read them in UTC, so local midnight would be the day before east of UTC.
+     * The calendar app's own editor, prefilled; you save it there. fix-calendar-start-143: an all-day event's begin and end
+     * are moments inside its first and last day both in UTC and in the phone's zone: AOSP-derived editors (Etar) read them in
+     * UTC, the Pixel's calendar app in local time (UTC midnight showed the day before west of UTC, 1.4.2), and a moment that
+     * isn't midnight keeps an editor from taking the end as the next day's start.
      */
     fun insertIntent(title: String, plan: EventPlan): Intent {
-        val begin = if (plan.allDay) plan.start.toLocalDate().atStartOfDay(ZoneOffset.UTC) else plan.start
-        val end = if (plan.allDay) plan.end.toLocalDate().atStartOfDay(ZoneOffset.UTC) else plan.end
+        val (begin, end) = intentTimes(plan)
         return Intent(Intent.ACTION_INSERT).setData(Events.CONTENT_URI)
             .putExtra(Events.TITLE, title)
-            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin.toInstant().toEpochMilli())
-            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end.toInstant().toEpochMilli())
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, begin)
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, end)
             .putExtra(CalendarContract.EXTRA_EVENT_ALL_DAY, plan.allDay)
             .apply { plan.repeat?.let { putExtra(Events.RRULE, it.rrule()) } }
+            .apply { if (EventAlert.free(plan)) putExtra(Events.AVAILABILITY, Events.AVAILABILITY_FREE) } // polish-rem-6 (R-6.1)
+    }
+
+    /** [insertIntent]'s begin and end in epoch milliseconds. */
+    fun intentTimes(plan: EventPlan): Pair<Long, Long> {
+        if (!plan.allDay) return plan.start.toInstant().toEpochMilli() to plan.end.toInstant().toEpochMilli()
+        val first = plan.start.toLocalDate()
+        val last = plan.end.toLocalDate().minusDays(1).let { if (it.isBefore(first)) first else it }
+        fun inside(d: java.time.LocalDate): Long {
+            val from = maxOf(d.atStartOfDay(ZoneOffset.UTC).toInstant(), d.atStartOfDay(plan.start.zone).toInstant()).toEpochMilli()
+            val to = minOf(d.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant(), d.plusDays(1).atStartOfDay(plan.start.zone).toInstant()).toEpochMilli()
+            return from + (to - from) / 2
+        }
+        return inside(first) to inside(last)
     }
 
     /** Any calendar app that takes ACTION_INSERT (the manifest's <queries> makes it visible). */

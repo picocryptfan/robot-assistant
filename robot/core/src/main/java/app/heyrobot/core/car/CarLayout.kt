@@ -36,6 +36,9 @@ data class CarWidget(val app: MusicApp, val provider: String, val id: Int) {
     }
 }
 
+/** What Directions shows when you're not navigating: your places (the default) or the media player. */
+enum class DirectionsIdle { PLACES, MEDIA }
+
 /** Robot's own actions for the fourth button. */
 enum class CarAction { MUSIC_APP, MAPS, NAVIGATE_HOME }
 
@@ -43,6 +46,8 @@ enum class CarAction { MUSIC_APP, MAPS, NAVIGATE_HOME }
 sealed class CarFourth {
     data class Action(val action: CarAction) : CarFourth()
     data class App(val app: MusicApp) : CarFourth()
+    /** feat-car-pair-143: switches between two apps you set, each pinned with its signer; [first] opens from full screen. */
+    data class Switch(val first: MusicApp, val second: MusicApp) : CarFourth()
 }
 
 data class CarLayout(
@@ -53,6 +58,8 @@ data class CarLayout(
     val apps: List<MusicApp> = emptyList(),
     /** The bottom screen's widget when [info] is [CarInfo.WIDGET]; [info] reads as the media player without one. */
     val widget: CarWidget? = null,
+    /** car-directions-1: what [CarInfo.DIRECTIONS] shows when your maps app isn't navigating. */
+    val directionsIdle: DirectionsIdle = DirectionsIdle.PLACES,
 ) {
     /**
      * What the information panel shows. A panel never shows twice. [beside]: the window is in split screen, the other app
@@ -72,17 +79,47 @@ data class CarLayout(
      * closes its app ([phoneLockCloses]): it would show that app's own data and take taps for it. [swapped]: the bottom
      * swap has put the media player in the widget's place. In each case the slot shows the media player, or directions
      * when the large panel already shows media.
+     *
+     * car-directions-1: Directions shows your next turn when [turnNow] says so; otherwise its idle choice
+     * ([directionsIdle]), where the media player reads as your places when the large panel already shows media. When
+     * Phone lock closes your maps app ([mapsCloses]) it shows the media player in the same way.
      */
-    fun slotNow(beside: Boolean, locked: Boolean, phoneLockCloses: Boolean, swapped: Boolean = false): CarInfo {
+    fun slotNow(beside: Boolean, locked: Boolean, phoneLockCloses: Boolean, swapped: Boolean = false,
+                navigating: Boolean = false, turnPublic: Boolean = false, mapsCloses: Boolean = false): CarInfo {
         val info = infoNow(beside)
+        val mediaFree = largeNow(beside) != CarLarge.MEDIA
+        if (info == CarInfo.DIRECTIONS) {
+            val shown = when {
+                mapsCloses -> if (mediaFree) CarInfo.MEDIA else CarInfo.DIRECTIONS
+                turnNow(navigating, locked, turnPublic, mapsCloses) -> CarInfo.DIRECTIONS
+                directionsIdle == DirectionsIdle.MEDIA && mediaFree -> CarInfo.MEDIA
+                else -> CarInfo.DIRECTIONS
+            }
+            // car-directions-2, the panel's swap: Directions and the media player trade places, navigating or not.
+            return if (!swapped || !swapsBottom(beside, locked, phoneLockCloses, mapsCloses)) shown
+            else if (shown == CarInfo.MEDIA) CarInfo.DIRECTIONS else CarInfo.MEDIA
+        }
         if (info != CarInfo.WIDGET) return info
         if (!locked && !phoneLockCloses && !swapped) return CarInfo.WIDGET
-        return if (largeNow(beside) == CarLarge.MEDIA) CarInfo.DIRECTIONS else CarInfo.MEDIA
+        return if (mediaFree) CarInfo.MEDIA else CarInfo.DIRECTIONS
     }
 
-    /** Whether the bottom screen has a swap: a widget is set and may show now. */
-    fun swapsBottom(beside: Boolean, locked: Boolean, phoneLockCloses: Boolean): Boolean =
-        infoNow(beside) == CarInfo.WIDGET && !locked && !phoneLockCloses
+    /**
+     * Whether Directions shows the turn now rather than your places: your maps app is navigating, and over the lock screen
+     * only when its notification is PUBLIC ([turnPublic]); never while Phone lock closes your maps app.
+     */
+    fun turnNow(navigating: Boolean, locked: Boolean, turnPublic: Boolean, mapsCloses: Boolean): Boolean =
+        navigating && !mapsCloses && (!locked || turnPublic)
+
+    /**
+     * Whether the bottom screen has a swap: a widget is set and may show now; or Directions is set (car-directions-2), the
+     * large panel isn't the media player and Phone lock doesn't close your maps app ([mapsCloses]).
+     */
+    fun swapsBottom(beside: Boolean, locked: Boolean, phoneLockCloses: Boolean, mapsCloses: Boolean = false): Boolean = when (infoNow(beside)) {
+        CarInfo.WIDGET -> !locked && !phoneLockCloses
+        CarInfo.DIRECTIONS -> largeNow(beside) != CarLarge.MEDIA && !mapsCloses
+        else -> false
+    }
 
     /** The large panel now: none in split screen, where the other app is the large half. */
     fun largeNow(beside: Boolean): CarLarge? = large.takeUnless { beside }
@@ -96,9 +133,11 @@ data class CarLayout(
         when (fourth) {
             is CarFourth.Action -> put("fourth", fourth.action.name)
             is CarFourth.App -> put("fourthApp", app(fourth.app))
+            is CarFourth.Switch -> put("fourthSwitch", JSONObject().put("first", app(fourth.first)).put("second", app(fourth.second)))
         }
         if (apps.isNotEmpty()) put("apps", JSONArray().apply { apps.forEach { put(app(it)) } })
         widget?.let { put("widget", app(it.app).put("provider", it.provider).put("id", it.id)) }
+        if (directionsIdle != DirectionsIdle.PLACES) put("directionsIdle", directionsIdle.name)
     }
 
     private fun app(a: MusicApp) = JSONObject().put("package", a.pkg).put("sha256", a.sha256).put("label", a.label)
@@ -120,17 +159,22 @@ data class CarLayout(
             return if (CarWidget.valid(app, provider, id)) CarWidget(app, provider, id) else null
         }
 
+        /** Two different apps, or none: a switch to the same app twice would do nothing. */
+        fun switchOf(first: MusicApp?, second: MusicApp?): CarFourth.Switch? =
+            if (first != null && second != null && first.pkg != second.pkg) CarFourth.Switch(first, second) else null
+
         fun fromJson(o: JSONObject?): CarLayout {
             val d = CarLayout()
             if (o == null) return d
             val app = appOf(o.optJSONObject("fourthApp"))
+            val switch = o.optJSONObject("fourthSwitch")?.let { s -> switchOf(appOf(s.optJSONObject("first")), appOf(s.optJSONObject("second"))) }
             val kept = o.optJSONArray("apps")?.let { list -> (0 until list.length()).mapNotNull { appOf(list.optJSONObject(it)) } }.orEmpty()
             val action = CarAction.entries.firstOrNull { it.name == o.optString("fourth") }
             val widget = widgetOf(o.optJSONObject("widget"))
             val info = o.enumOr("info", d.info).takeUnless { it == CarInfo.WIDGET && widget == null } ?: d.info
             return CarLayout(o.enumOr("large", d.large), info,
-                app?.let { CarFourth.App(it) } ?: action?.let { CarFourth.Action(it) } ?: d.fourth,
-                kept.distinctBy { it.pkg }.take(MAX_APPS), widget)
+                app?.let { CarFourth.App(it) } ?: switch ?: action?.let { CarFourth.Action(it) } ?: d.fourth,
+                kept.distinctBy { it.pkg }.take(MAX_APPS), widget, o.enumOr("directionsIdle", d.directionsIdle))
         }
     }
 }
@@ -171,9 +215,8 @@ data class CarMessagesNow(val state: State = State.NONE, val lines: List<CarMess
 }
 
 /**
- * The one line of directions a maps app's navigation notification may give the car screen. Nothing calls this yet: the
- * listener doesn't receive ongoing notifications (the user's decision of 30 Oct 2026, ProcessIsolationTest.messagesStayOnThePhone),
- * so the panel shows its fallback. Null also means the fallback: another app, another kind of notification, no text.
+ * The one line of directions a maps app's navigation notification may give the car screen. 1.4: CarDirectionsHold feeds it, in
+ * the main process, when "Real-time" is allowed in Robot's notification access (the user's answer of 12 Nov 2026). Null also means the fallback: another app, another kind of notification, no text.
  */
 object CarDirectionText {
     const val MAX = 120

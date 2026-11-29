@@ -27,7 +27,6 @@ PORT = 8094
 SHARED = os.environ.get("LLAMA_URL")
 URL = SHARED or f"http://127.0.0.1:{PORT}"
 FLAG = Path("/home/user/Robot/RELEASE-BUILD-WAITING")
-MAX_CHUNKS = 160
 
 
 def free_mb():
@@ -97,6 +96,14 @@ def system_prompt(kt):
     return "".join(re.findall(r'"((?:[^"\\]|\\.)*)"', src[start:end]))
 
 
+def max_chunks(kt):
+    """ListSplit.MAX_CHUNKS, the most tokens a reply may take (n_predict)."""
+    m = re.search(r'const val MAX_CHUNKS = (\d+)', Path(kt).read_text(encoding="utf-8"))
+    if not m:
+        sys.exit(f"no MAX_CHUNKS in {kt}")
+    return int(m.group(1))
+
+
 def runs(tsv):
     out = []
     for line in Path(tsv).read_text(encoding="utf-8").splitlines():
@@ -108,6 +115,7 @@ def runs(tsv):
 
 def ask(binary, model, kt, tsv, out_path):
     system = system_prompt(kt)
+    n_predict = max_chunks(kt)
     done = set()
     if Path(out_path).exists():
         done = {r["run"] for r in map(json.loads, Path(out_path).read_text(encoding="utf-8").splitlines()) if r}
@@ -124,7 +132,7 @@ def ask(binary, model, kt, tsv, out_path):
                         prompt = post("/apply-template", {"messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
                                                           "chat_template_kwargs": {"enable_thinking": False}})["prompt"]
                         t = time.perf_counter()
-                        res = post("/completion", {"prompt": prompt, "temperature": 0, "n_predict": MAX_CHUNKS, "cache_prompt": True})
+                        res = post("/completion", {"prompt": prompt, "temperature": 0, "n_predict": n_predict, "cache_prompt": True})
                         break
                     except Exception as e:
                         print("retry", r["run"], e, file=sys.stderr)

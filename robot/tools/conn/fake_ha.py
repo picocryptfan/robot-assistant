@@ -32,12 +32,15 @@ import argparse
 import copy
 import json
 import re
-import ssl
 import sys
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlsplit
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from fakeserve import QuietHandler, add_server_args, serve  # noqa: E402
 
 NOW = '2026-10-26T12:00:00+00:00'
 
@@ -183,12 +186,8 @@ class Fake:
 
 
 def handler(fake, quiet):
-    class H(BaseHTTPRequestHandler):
+    class H(QuietHandler):
         server_version = 'FakeHomeAssistant/1'
-        sys_version = ''
-
-        def log_message(self, fmt, *args):
-            pass
 
         def send(self, status, body):
             raw = json.dumps(body).encode('utf-8')
@@ -260,31 +259,14 @@ def handler(fake, quiet):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description='A fake Home Assistant for Robot (demo devices only).')
-    p.add_argument('--host', default='127.0.0.1')
-    p.add_argument('--port', type=int, default=8123, help='0 picks a free port, printed as "port <n>"')
+    add_server_args(p, 8123)
     p.add_argument('--token', default='robot-test-token')
-    p.add_argument('--cert', help='PEM certificate chain: serve https')
-    p.add_argument('--key', help='PEM private key for --cert')
     p.add_argument('--refuse', action='append', default=[])
     p.add_argument('--late', action='append', default=[])
     p.add_argument('--slow', action='append', default=[])
-    p.add_argument('--quiet', action='store_true', help='print no request lines')
     a = p.parse_args(argv)
     fake = Fake(a.token, a.refuse, a.late, a.slow)
-    httpd = ThreadingHTTPServer((a.host, a.port), handler(fake, a.quiet))
-    httpd.daemon_threads = True
-    if a.cert:
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        ctx.load_cert_chain(a.cert, a.key)
-        httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
-    print(f'port {httpd.server_address[1]}', flush=True)
-    try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        httpd.server_close()
+    serve(handler(fake, a.quiet), a)
 
 
 if __name__ == '__main__':

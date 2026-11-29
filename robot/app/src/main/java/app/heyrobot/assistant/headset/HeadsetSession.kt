@@ -54,6 +54,7 @@ class HeadsetSession(private val entry: EntryKind, private val locked: Boolean, 
     private val started = SystemClock.elapsedRealtime()
     private var routeAt = 0L
     private var ended = false
+    private var chimeOwed = false
     /** The device the session is for (its output), and its number in devices.json (0: not remembered). */
     var device: SeenDevice? = null; private set
     var number: Int = 0; private set
@@ -74,7 +75,7 @@ class HeadsetSession(private val entry: EntryKind, private val locked: Boolean, 
             number = device?.let { HandsFreeHub.memory.find(it) }?.number ?: 0
         }
         RLog.i("headset_session", "kind" to kind, "plan" to RLog.Code(decision.javaClass.simpleName.lowercase()))
-        on(SessionEvent.Begin(decision))
+        on(SessionEvent.Begin(decision, car = car != null))
     }
 
     /** [d] is (part of) the session's headset or car. */
@@ -87,6 +88,11 @@ class HeadsetSession(private val entry: EntryKind, private val locked: Boolean, 
     }
 
     fun callStarted() = on(SessionEvent.CallStarted)
+
+    /** polish-car-3 C-3.1: you stopped the answer on the panel: the session ends quietly, after the panel's own stop. */
+    fun stoppedByYou() {
+        main.post { if (!ended && state.phase == SessionPhase.BUSY) on(SessionEvent.Stopped) }
+    }
 
     /** The panel heard the question ([empty]: nothing came). */
     fun heard(empty: Boolean, cut: Boolean = false) {
@@ -109,24 +115,34 @@ class HeadsetSession(private val entry: EntryKind, private val locked: Boolean, 
     }
 
     private fun apply(effects: List<SessionEffect>) {
+        val stopWhy = if (SessionEffect.End(EndWhy.BY_YOU) in effects) TtsStop.BUTTON else TtsStop.OTHER
         for (fx in effects) try {
             when (fx) {
                 is SessionEffect.SetCommunication -> setCommunication(fx.device)
                 SessionEffect.ClearCommunication -> clearCommunication()
                 is SessionEffect.PinOutput -> pin(fx.device)
-                SessionEffect.Chime -> Cues.listening(call = commRoute)
+                // polish-car-3 round b: a car's second listen chimes in its listen, once the sorry line is over.
+                SessionEffect.Chime -> if (state.retried && state.phase == SessionPhase.LISTENING) chimeOwed = true else Cues.listening(call = commRoute)
                 is SessionEffect.Listen -> listen(fx.capture)
                 SessionEffect.StopListening -> PanelController.stopListeningQuietly()
-                SessionEffect.StopSpeech -> VoiceHub.stopVoice(TtsStop.OTHER)
-                SessionEffect.CancelTurn -> PanelController.stopGenerating(TtsStop.OTHER)
+                // polish-car-3 C-3.1: the button's stop counts as yours (no "Want more?", nothing of the answer left over).
+                SessionEffect.StopSpeech -> VoiceHub.stopVoice(stopWhy)
+                SessionEffect.CancelTurn -> PanelController.stopGenerating(stopWhy)
                 is SessionEffect.Say -> VoiceHub.tts.speak(fx.line.get(HandsFreeHub.lang))
                 SessionEffect.Repeat -> PanelHandsFree.repeat()
                 SessionEffect.Next -> RoutineVoice.control(BriefControl.NEXT)
-                is SessionEffect.StartTimer -> main.postDelayed(if (fx.kind == TimerKind.ROUTE) routeTimeout else followUpExpired, fx.ms)
+                is SessionEffect.StartTimer -> when (fx.kind) {
+                    TimerKind.ROUTE -> main.postDelayed(routeTimeout, fx.ms)
+                    TimerKind.FOLLOW_UP -> main.postDelayed(followUpExpired, fx.ms)
+                    // Armed once the listen has started (listen()), not while the voice finishes.
+                    TimerKind.LISTEN -> { listenMs = fx.ms }
+                }
                 SessionEffect.CancelTimers -> {
                     main.removeCallbacks(routeTimeout)
                     main.removeCallbacks(followUpExpired)
                     main.removeCallbacks(routeCheck)
+                    main.removeCallbacks(listenExpired)
+                    listenMs = 0
                 }
                 is SessionEffect.RouteLogged -> VoiceLog.add(VoiceEvent.HEADSET_ROUTE, fx.mic, fx.ms.toInt())
                 is SessionEffect.RouteFailed -> VoiceLog.add(VoiceEvent.HEADSET_ROUTE_FAILED, fx.why, if (fx.fellBack) 1 else 0)
@@ -181,6 +197,13 @@ class HeadsetSession(private val entry: EntryKind, private val locked: Boolean, 
     }
 
     private val routeTimeout = Runnable { on(SessionEvent.RouteTimeout) }
+    private var listenMs = 0L
+    /** polish-car-3 C-3.2: the listen's backstop; a question still being heard or written down is let finish. */
+    private val listenExpired: Runnable = object : Runnable {
+        override fun run() {
+            if (VoiceHub.stt.hearing || PanelController.state.value.phase == Phase.TRANSCRIBING) main.postDelayed(this, 250) else on(SessionEvent.ListenTimeout)
+        }
+    }
     /** A question under way when the window closes (speech heard, still being written down) is let finish. */
     private val followUpExpired: Runnable = object : Runnable {
         override fun run() {
@@ -215,7 +238,11 @@ class HeadsetSession(private val entry: EntryKind, private val locked: Boolean, 
             override fun run() {
                 if (ended || (state.phase != SessionPhase.LISTENING && state.phase != SessionPhase.FOLLOW_UP)) return
                 if (VoiceHub.tts.isSpeaking) return run { main.postDelayed(this, REPLY_CHECK_MS) }
-                PanelController.micPressed()
+                if (chimeOwed) { chimeOwed = false; Cues.listening(call = commRoute); return run { main.postDelayed(this, CHIME_MS) } }
+                // polish-car-3 C-3.2: a listen that didn't start ends the session at once (nothing heard), so the route goes.
+                // Round b: a refused listen (a card waits, voice cards off) isn't a silence, so the car doesn't try it again.
+                if (!PanelController.handsFreeListen()) return on(if (state.phase == SessionPhase.LISTENING) SessionEvent.ListenTimeout else SessionEvent.Heard(empty = true))
+                if (state.phase == SessionPhase.LISTENING && listenMs > 0) main.postDelayed(listenExpired, listenMs)
             }
         }, CHIME_MS)
     }
@@ -256,6 +283,7 @@ class HeadsetSession(private val entry: EntryKind, private val locked: Boolean, 
         main.removeCallbacks(routeCheck)
         main.removeCallbacks(routeTimeout)
         main.removeCallbacks(followUpExpired)
+        main.removeCallbacks(listenExpired)
         // Whatever the machine said, nothing of the session's route is left behind.
         SessionRoute.release(app, owner)
         CaptureRoute.clear()

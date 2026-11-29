@@ -37,16 +37,29 @@ fun SecureWindow() {
     val activity = LocalContext.current.activity()
     DisposableEffect(activity) {
         val w = activity?.window
-        if (w != null) {
-            if (secureCount++ == 0) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
-        onDispose {
-            if (w != null && --secureCount == 0) w.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        }
+        if (w != null) secureOn(w)
+        onDispose { if (w != null) secureOff(w) }
     }
 }
 
-private var secureCount = 0
+// fix-sec-14-k-b: counted per window, not per process: a second window (a second steps window over the first, which
+// never left the composition) gets its own FLAG_SECURE, and closing either leaves the other's. Main thread (composition).
+private val secureCounts = java.util.WeakHashMap<Window, Int>()
+
+/** One more secure screen in [w]: FLAG_SECURE from the first. */
+internal fun secureOn(w: Window) {
+    val n = secureCounts[w] ?: 0
+    secureCounts[w] = n + 1
+    if (n == 0) w.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+}
+
+/** One less in [w]: FLAG_SECURE cleared with its last (never by another window's). */
+internal fun secureOff(w: Window) {
+    val n = secureCounts[w] ?: return
+    if (n > 1) { secureCounts[w] = n - 1; return }
+    secureCounts.remove(w)
+    w.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+}
 
 /**
  * LS13: this window refuses a tap while another app's window covers it (a tap to add or to pick must be yours), and Phone
@@ -171,7 +184,8 @@ fun NoImeLearning(content: @Composable () -> Unit) {
 /** The IME options with no personalized learning. */
 fun noLearning(imeOptions: Int): Int = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
 
-private tailrec fun Context.activity(): Activity? = when (this) {
+/** The Activity this context is, or wraps; null when none. */
+internal tailrec fun Context.activity(): Activity? = when (this) {
     is Activity -> this
     is ContextWrapper -> baseContext.activity()
     else -> null

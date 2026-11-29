@@ -42,7 +42,7 @@ import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
 import app.heyrobot.ui.testing.showSettings
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -68,7 +68,6 @@ class SettingsFrenchTest {
     private val fine = ' '
     private val fr = Langs.of(Lang.FR)
 
-    private fun noProblems() = assertEquals(emptyList<String>(), rule.touchTargetProblems())
 
     @Test fun theRootIsFrench() {
         rule.show { SettingsRoot(RobotSettings(), Snapshot(facts = facts(), phone = PIXEL_10_PRO), log.actions, look = LookSettings(), memory = MemorySettings()) }
@@ -89,7 +88,7 @@ class SettingsFrenchTest {
         rule.scrollToText("Listes")
         rule.waitUntil(5_000) { runCatching { rule.onRow("Listes").assert(hasText("Aucune liste pour l’instant")) }.isSuccess }
         rule.onAllNodesWithText("Réglages").onFirst().assertExists()
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 
     @Test fun robotToRobotIsFrench() {
@@ -141,14 +140,14 @@ class SettingsFrenchTest {
         rule.onRow("Minuteries").assert(hasText("Activé par défaut"))
         rule.scrollToText("Envoyer du contenu personnel aux IA externes automatiquement")
         rule.scrollToText("Garder les captures d’écran et les photos dans l’historique")
-        noProblems()
+        rule.assertNoTouchProblems()
         rule.shot("safety_fr")
     }
 
     @Test @Config(fontScale = 2f)
     fun safetyAtTwiceTheTextSize() {
         safety()
-        noProblems()
+        rule.assertNoTouchProblems()
         rule.shot("prefs_fr_font200")
     }
 
@@ -158,7 +157,7 @@ class SettingsFrenchTest {
         rule.onRow("Minuteries").assert(hasStateDescription("Faire sans demander · fonctionne verrouillé"))
         rule.scrollToText("Trouver l’endroit le plus proche en ligne")
         rule.onRow("Trouver l’endroit le plus proche en ligne").assert(hasStateDescription("Demander la première fois"))
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 
     /** 1.1, Skills (plan §9): the list and a skill's page with the menus in French; your names and steps' values stay yours. */
@@ -173,7 +172,7 @@ class SettingsFrenchTest {
         rule.show { SkillsScreen(data, SkillActions(), SnackbarHostState(), onBack = {}, now = now) }
         rule.onNodeWithText("Tes compétences").assertExists()
         rule.onRow("Je rentre").assert(hasText("Demander d’abord · Jamais lancée"))
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 
     @Test fun aSkillsPageIsFrench() {
@@ -189,7 +188,7 @@ class SettingsFrenchTest {
         rule.scrollToText("Étapes")
         rule.onNodeWithText("2. Ouvrir l’itinéraire vers la maison dans Organic Maps").assertExists()
         rule.scrollToText("Supprimer la compétence")
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 
     /** C11, Settings › Skills › Connections with the menus in French: the list, a row's state, the kinds to add; your names stay yours. */
@@ -200,7 +199,7 @@ class SettingsFrenchTest {
         rule.show { ConnectionsScreen(ConnData(listOf(ha), keys = mapOf(ha.id to false)), ConnSettingsActions(), SnackbarHostState(), onBack = {}, now = now) }
         rule.onNodeWithText("Tes connexions").assertExists()
         rule.onRow("Maison").assert(hasText("Home Assistant · Il lui faut sa clé"))
-        noProblems()
+        rule.assertNoTouchProblems()
         rule.scrollToText("Relais vers une appli")
         rule.onNodeWithText("Ouvre une appli que tu choisis avec les mots que tu as préparés. Rien ne quitte le téléphone avant que tu l’envoies de là.")
             .assertExists()
@@ -217,7 +216,7 @@ class SettingsFrenchTest {
         rule.show { ConnectionPageScreen(ha, ConnData(listOf(ha), keys = mapOf(ha.id to false)), ConnSettingsActions(), SnackbarHostState(), onBack = {}, now = now) }
         rule.onRow("Coller la clé").assertExists()
         rule.onRow("Tester").assertExists()
-        noProblems()
+        rule.assertNoTouchProblems()
         rule.scrollToText("Éteindre les lumières d’en bas")
         rule.onNodeWithText("change quelque chose chez toi", substring = true).assertExists()
         rule.scrollToText("Retirer la connexion")
@@ -227,7 +226,7 @@ class SettingsFrenchTest {
     @Test fun connectionsStartOverIsFrench() {
         rule.show { ConnectionsScreen(ConnData(problem = app.heyrobot.core.connect.ConnFile.Damaged), ConnSettingsActions(), SnackbarHostState(), onBack = {}) }
         rule.onNodeWithText("Robot n’a pas pu lire tes connexions, alors aucune n’est utilisée. Les compétences qui en ont besoin attendent.").assertExists()
-        noProblems()
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Recommencer").performClick()
         rule.onNodeWithText("Recommencer${fine}?").assertExists()
     }
@@ -252,7 +251,7 @@ class SettingsFrenchTest {
         rule.onNodeWithText("La voir sur GitHub").assertExists()
         rule.onNodeWithText("Permettre à Robot d’installer les mises à jour").assert(
             hasText("Paramètres › Applications › Accès spécial des applications › Installer des applis inconnues › Robot", substring = true))
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 
     @Test fun feedbackIsFrench() {
@@ -264,7 +263,7 @@ class SettingsFrenchTest {
         rule.onNodeWithText("Qu’est-ce qui s’est passé$fine?").assertExists()
         rule.onNodeWithText("Étapes (facultatif)").assertExists()
         rule.onNode(hasContentDescription("Plus d’options")).assertExists()
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 
     @Test fun anAdbFixIsFrench() {
@@ -274,6 +273,6 @@ class SettingsFrenchTest {
         rule.onNodeWithText("Pas fait").assertExists()
         rule.onNodeWithText("Pourquoi").assertExists()
         rule.onNodeWithText("Avec un ordinateur (adb)").assertExists()
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 }

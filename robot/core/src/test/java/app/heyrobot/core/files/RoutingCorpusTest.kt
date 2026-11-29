@@ -463,6 +463,8 @@ class RoutingCorpusTest {
         "delete the 7 am alarm | routines" to "- -> CantCancel(timer=false, french=false)",
         "désactive mon réveil | routines" to "- -> CantCancel(timer=false, french=true)",
         "fais-moi penser à ça | routines" to "- -> RemindWhat",
+        // polish-rem-1 (R-1.3): « fais-moi penser » is a reminder's words, so the calendar and notes are offered.
+        "fais-moi penser à ça | tools" to "[CORE] -> [CORE, NOTES, CALENDAR]",
         "rappelle moi ca | routines" to "- -> RemindWhat",
         "remind me about that | routines" to "- -> RemindWhat",
         "remind me of it | routines" to "- -> RemindWhat",

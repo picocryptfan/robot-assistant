@@ -66,6 +66,7 @@
     <string name="today_calendar_change">Modifier</string>
     <string name="today_calendar_private">Privé</string>
     <string name="today_calendar_added_by_robot">Ajouté par Robot</string>
+    <string name="today_calendar_alert_at">Alerte à %1$s</string>
     <string name="today_calendar_next">Prochain : %1$s à %2$s</string>
     <string name="today_calendar_directions">Itinéraire</string>
     <string name="today_calendar_directions_label">Itinéraire vers %1$s dans ton appli de cartes</string>
@@ -80,6 +81,24 @@
     <string name="today_calendar_starts_at">Début : %1$s</string>
     <string name="today_calendar_ends_at">Fin : %1$s</string>
     <string name="today_calendar_delete">Supprimer cet événement</string>
+    <string name="today_calendar_delete_one">Supprimer celui-ci</string>
+    <string name="today_calendar_delete_series">Supprimer la série</string>
+    <string name="today_calendar_delete_series_ask">Cela supprime tous les événements de la série : %1$s.</string>
+    <plurals name="today_calendar_delete_series_ask_changed">
+        <item quantity="one">Cela supprime tous les événements de la série, y compris %1$d jour que tu as modifié : %2$s.</item>
+        <item quantity="many">Cela supprime tous les événements de la série, y compris %1$d jours que tu as modifiés : %2$s.</item>
+        <item quantity="other">Cela supprime tous les événements de la série, y compris %1$d jours que tu as modifiés : %2$s.</item>
+    </plurals>
+    <string name="today_calendar_series_not_deleted">Robot n’a pas pu supprimer la série. Elle est toujours dans ton agenda.</string>
+    <string name="today_calendar_delete_series_yes">Tout supprimer</string>
+    <string name="today_calendar_keep_series">Garder la série</string>
+    <string name="today_calendar_delete_ask">Le supprimer de ton agenda ?</string>
+    <string name="today_calendar_delete_yes">Le supprimer</string>
+    <string name="today_calendar_delete_keep">Le garder</string>
+    <string name="today_calendar_deleted">Événement supprimé</string>
+    <string name="today_calendar_undo">Annuler</string>
+    <string name="today_calendar_repeats">Se répète</string>
+    <string name="today_calendar_no_app">Aucune application n’a ouvert cet événement, alors le voici tel que Robot le lit.</string>
     <string name="today_calendar_save">Enregistrer</string>
     <string name="today_calendar_no_title">Donne-lui d’abord un nom.</string>
     <string name="today_calendar_ends_before">Il finit avant de commencer.</string>
@@ -187,4 +206,15 @@
     <string name="today_quick_home_screen">Écran d’accueil</string>
     <string name="today_quick_set_up">Configurer</string>
     <string name="today_quick_back">Retour à l’Accès rapide</string>
+    <!-- feat-home-time -->
+    <string name="today_home_time_card_title">Heure à la maison (%1$s)</string>
+    <string name="today_home_time_hide">Masquer</string>
+    <string name="today_home_time_make_home">Choisir %1$s comme maison</string>
+    <string name="today_home_time_made_home">%1$s est maintenant ta maison.</string>
+    <string name="today_home_time_undo">Annuler</string>
+    <string name="today_home_time_group">Heure à la maison</string>
+    <string name="today_home_time_zone">Fuseau horaire de la maison</string>
+    <string name="today_home_time_zone_detail">%1$s. En voyage, Robot te montre l’heure à la maison.</string>
+    <string name="today_home_time_use_phone">Utiliser le fuseau de ce téléphone</string>
+    <string name="today_home_time_use_phone_detail">Ce téléphone : %1$s</string>
 </resources>

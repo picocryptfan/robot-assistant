@@ -76,6 +76,9 @@ class Maker:
     def __init__(self, out: Path, models: Path, espeak: Path, cfg: dict):
         import numpy as np
         import sherpa_onnx as so
+        sys.path.insert(0, str(HERE.parent))
+        from make_test_clip import resample_24k_to_16k
+        self.resample = resample_24k_to_16k
         self.np, self.so, self.out, self.models, self.espeak, self.cfg = np, so, out, models, espeak, cfg
         self.tts: dict = {}
         self.rec = None
@@ -101,15 +104,13 @@ class Maker:
 
     def speak(self, text: str, voice: str, speed: float):
         """Speech at 16 kHz, floats, with no silence added."""
-        sys.path.insert(0, str(HERE.parent))
-        from make_test_clip import resample_24k_to_16k
         gc = self.so.GenerationConfig()
         gc.sid = self.cfg["voices"][voice]["sid"]
         gc.speed = speed
         audio = self._tts(voice).generate(text, gc)
         if audio.sample_rate != 24000:
             raise RuntimeError(f"unexpected sample rate {audio.sample_rate}")
-        x = resample_24k_to_16k(self.np.asarray(audio.samples, dtype=self.np.float32))
+        x = self.resample(self.np.asarray(audio.samples, dtype=self.np.float32))
         if not len(x):
             raise RuntimeError(f"no audio for {text!r}")
         return x

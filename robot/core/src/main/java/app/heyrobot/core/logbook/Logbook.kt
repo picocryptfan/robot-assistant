@@ -33,6 +33,9 @@ data class LogbookAnswer(val text: Phrase, val result: LogbookResult) {
 
 /** Your words and an entry's, compared by their stems: case and accents folded, small words dropped, endings taken off. */
 object LogbookMatch {
+    private val MARKS = Regex("\\p{M}+")
+    private val NOT_LETTERS = Regex("[^\\p{L}]+")
+
     private val STOP = setOf("i", "me", "my", "mine", "the", "a", "an", "to", "of", "for", "at", "on", "in", "and", "did", "do", "does", "done", "have", "has",
         "had", "was", "were", "is", "it", "go", "went", "gone", "going", "some", "any", "with", "time", "times", "last",
         "je", "j", "ai", "mes", "mon", "ma", "le", "la", "les", "l", "un", "une", "des", "de", "d", "du", "a", "au", "aux", "et", "pour", "fois", "fait")
@@ -41,9 +44,9 @@ object LogbookMatch {
         "ridden" to "ride", "wrote" to "write", "spent" to "spend", "made" to "make", "got" to "get", "gave" to "give", "saw" to "see", "seen" to "see",
         "pris" to "prendre", "prise" to "prendre", "couru" to "courir", "mange" to "manger", "bu" to "boire", "dormi" to "dormir")
 
-    fun fold(s: String): String = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+    fun fold(s: String): String = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(MARKS, "")
 
-    fun stems(s: String): Set<String> = fold(s).split(Regex("[^\\p{L}]+")).filter { it.isNotEmpty() && it !in STOP }.mapTo(LinkedHashSet(), ::stem)
+    fun stems(s: String): Set<String> = fold(s).split(NOT_LETTERS).filter { it.isNotEmpty() && it !in STOP }.mapTo(LinkedHashSet(), ::stem)
 
     fun stem(w: String): String {
         var s = IRREGULAR[w] ?: w

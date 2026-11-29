@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core
 
-import java.text.Normalizer
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -132,8 +131,7 @@ object Prompt {
         helperSearches: Boolean = true, helperHome: Boolean = false, driving: Boolean = false, web: Boolean = false,
         termux: String? = null, browser: Boolean = false, skills: Boolean = false, compact: Boolean = false,
         answerIn: app.heyrobot.core.i18n.Lang? = null): String {
-        val day = now.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US)
-        val date = now.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.US))
+        val (day, date) = today(now)
         return buildString {
             // 1.2: on a slow path (PrefillBudget.compact), the opening alone is shorter; every line after it is the same.
             append(if (compact) COMPACT_OPENING else OPENING)
@@ -177,8 +175,7 @@ object Prompt {
      * [system], last.
      */
     fun chatSystem(now: ZonedDateTime, direct: Boolean = false, answerIn: app.heyrobot.core.i18n.Lang? = null): String {
-        val day = now.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US)
-        val date = now.format(DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.US))
+        val (day, date) = today(now)
         return buildString {
             append("You are Robot, a private assistant running entirely on this phone. ")
             append("Answer in plain, friendly words, in one to three sentences unless asked for more: it may be read aloud. No tables. ")
@@ -266,7 +263,13 @@ object Prompt {
      * "\n(Current time: 14:05.)" after a question that needs it ([needsClock]): context, not a prefix. 0.2.1 put
      * "[Now 14:05] " in front of every question, and the small model began its replies with it (shown and read out).
      */
-    fun clock(now: ZonedDateTime): String = "\n(Current time: ${now.format(DateTimeFormatter.ofPattern("HH:mm", Locale.US))}.)"
+    fun clock(now: ZonedDateTime): String = "\n(Current time: ${now.format(CLOCK_FORMAT)}.)"
+
+    private val DATE_FORMAT = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.US)
+    private val CLOCK_FORMAT = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+
+    /** The weekday and the date both prompts give the model ("Monday", "16 November 2026"). */
+    private fun today(now: ZonedDateTime): Pair<String, String> = now.dayOfWeek.getDisplayName(TextStyle.FULL, Locale.US) to now.format(DATE_FORMAT)
 
     /**
      * Whether the newest question gets the clock time: it speaks of times or dates, asks for an alarm or a timer, or
@@ -275,7 +278,7 @@ object Prompt {
      */
     fun needsClock(question: String, groups: Set<ToolGroup>): Boolean {
         if (ToolGroup.CALENDAR in groups) return true
-        val plain = Normalizer.normalize(question, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+        val plain = Fold.plain(question)
             .replace("'", "").replace("’", "")
         val words = plain.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
         val padded = " " + words.joinToString(" ") + " "
@@ -292,7 +295,7 @@ object Prompt {
      */
     fun figureNote(question: String, followUp: Boolean): String {
         if (!followUp) return ""
-        val plain = Normalizer.normalize(question, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT).replace('’', '\'')
+        val plain = Fold.plain(question).replace('’', '\'')
         if (MINE.containsMatchIn(plain)) return ""
         return if (FIGURE.containsMatchIn(plain)) FIGURE_NOTE else ""
     }

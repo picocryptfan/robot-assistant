@@ -236,8 +236,8 @@ dependencies {
     implementation('org.unifiedpush.android:connector:3.3.5') { transitive = false }
     implementation('com.google.crypto.tink:tink:1.23.0') { transitive = false }
     torAndroid "org.briarproject:tor-android:$torVersion"
-    testImplementation 'junit:junit:4.13.2'
+    testImplementation "junit:junit:${rootProject.ext.robotJunit}"
     // Real org.json for JVM tests (L12: core LinkBackupCodec, here through the harness); the same version as core's and the app's.
-    testImplementation 'org.json:json:20180813'
+    testImplementation "org.json:json:${rootProject.ext.robotOrgJson}"
     testRuntimeOnly files(libsignalTestNatives.flatMap { it.classesJar })
 }

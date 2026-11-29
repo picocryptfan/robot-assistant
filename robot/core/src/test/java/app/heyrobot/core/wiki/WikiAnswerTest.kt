@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.wiki
 
+import app.heyrobot.core.i18n.Lang
+import app.heyrobot.core.i18n.Langs
+import app.heyrobot.core.i18n.WikiStrings
 import app.heyrobot.core.web.Passages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -147,5 +150,71 @@ class WikiAnswerTest {
         assertEquals("As of September 2026, it is. From Wikipedia on this phone, September 2026.", WikiAnswer.reply(en, "As of September 2026, it is."))
         val fr = WikiAnswer.answer("C'est quoi un fjord?", listOf(copy("fr", "Fjord" to "Un fjord est une vallée glaciaire envahie par la mer.")), now)!!
         assertEquals("Un fjord est une vallée. Selon Wikipédia sur ce téléphone, septembre 2026.", WikiAnswer.reply(fr, "Un fjord est une vallée."))
+    }
+
+    private val champlain = "Samuel de Champlain (c. 13 August 1567 – 25 December 1635) was a French colonist, navigator, cartographer and " +
+        "explorer. He founded Quebec City on 3 July 1608 and made between 21 and 29 trips across the Atlantic."
+    private val mozart = "Wolfgang Amadeus Mozart (27 January 1756 – 5 December 1791) was a prolific and influential composer of the " +
+        "Classical period. Born in Salzburg, he showed prodigious ability from his earliest childhood."
+    private val selon = "Selon Wikipédia sur ce téléphone, septembre 2026."
+
+    // m29-3: a French question on the English copy, the reply naming « Québec » (the article says "Quebec"). On the base
+    // held() fails on the name and reply() puts the English lead in its place, shown and spoken; in car mode checked()
+    // (WikiSpeech, each sentence as it streams) refuses the sentence too.
+    @Test
+    fun frenchAnswerFromTheEnglishCopyStaysFrench_aPlace() {
+        val a = WikiAnswer.answer("Qui était Samuel de Champlain?", listOf(copy("en", "Samuel de Champlain" to champlain)), now)!!
+        assertEquals("en", a.copy.lang)
+        assertEquals("fr", a.lang)
+        val said = "Samuel de Champlain était un explorateur français qui a fondé Québec en 1608 [1]."
+        val clean = "Samuel de Champlain était un explorateur français qui a fondé Québec en 1608."
+        assertEquals("$clean $selon", WikiAnswer.reply(a, said))
+        assertEquals(clean, WikiAnswer.checked(a, said))
+        // Asked again in other words, with the region's French name.
+        assertEquals("Il a fondé Québec, en Nouvelle-France, le 3 juillet 1608. $selon",
+            WikiAnswer.reply(a, "Il a fondé Québec, en Nouvelle-France, le 3 juillet 1608."))
+    }
+
+    // m29-3: a person, with a French place name and a date in French words (Salzbourg, janvier): on the base, the English lead.
+    @Test
+    fun frenchAnswerFromTheEnglishCopyStaysFrench_aPerson() {
+        val a = WikiAnswer.answer("Qui était Wolfgang Amadeus Mozart?", listOf(copy("en", "Wolfgang Amadeus Mozart" to mozart)), now)!!
+        assertEquals("en", a.copy.lang)
+        val said = "Wolfgang Amadeus Mozart, né le 27 janvier 1756 à Salzbourg, était un compositeur autrichien de la période classique."
+        assertEquals("$said $selon", WikiAnswer.reply(a, said))
+    }
+
+    // m29-3: when the French reply's year isn't the article's (or the model gave no words), the English lead is never said in
+    // its place: the `nothing` line, in French. On the base both give the English lead.
+    @Test
+    fun aFrenchReplyTheCopyDoesntHold_neverTurnsEnglish() {
+        val a = WikiAnswer.answer("Qui était Samuel de Champlain?", listOf(copy("en", "Samuel de Champlain" to champlain)), now)!!
+        val nothing = WikiStrings.nothing("subject" to a.subject).render(Langs.of(Lang.of("fr")))
+        val wrongYear = WikiAnswer.reply(a, "Samuel de Champlain a fondé Québec en 1610.")
+        assertEquals("$nothing $selon", wrongYear)
+        assertFalse(wrongYear, wrongYear.contains("colonist"))
+        assertEquals("$nothing $selon", WikiAnswer.reply(a, ""))
+    }
+
+    // m29-3: the reverse, an English question with only a French copy: "French", "Quebec" and "City" aren't the French
+    // article's words, so on the base the reply turns into the French lead.
+    @Test
+    fun englishAnswerFromTheFrenchCopyStaysEnglish() {
+        val fr = FakeCopy("fr", pages = mapOf("Samuel de Champlain" to "Samuel de Champlain, né vers 1567 et mort le 25 décembre 1635 à " +
+            "Québec, est un navigateur, cartographe et explorateur français. Il fonde la ville de Québec le 3 juillet 1608."))
+        val a = WikiAnswer.answer("Who was Samuel de Champlain?", listOf(fr), now)!!
+        assertEquals("fr", a.copy.lang)
+        assertEquals("en", a.lang)
+        val said = "Samuel de Champlain was a French explorer who founded Quebec City in 1608."
+        assertEquals("$said From Wikipedia on this phone, September 2026.", WikiAnswer.reply(a, said))
+    }
+
+    // m29-3 guard (passes on the base): in the copy's own language a name the article doesn't hold still gives its lead (M1).
+    @Test
+    fun sameLanguageStillFallsBackToTheLead() {
+        val a = WikiAnswer.answer("Who was Samuel de Champlain?", listOf(copy("en", "Samuel de Champlain" to champlain)), now)!!
+        val r = WikiAnswer.reply(a, "Samuel de Champlain founded Montreal in 1608.")
+        assertTrue(r, r.startsWith("Samuel de Champlain (c. 13 August 1567"))
+        assertTrue(r, r.endsWith("From Wikipedia on this phone, September 2026."))
     }
 }

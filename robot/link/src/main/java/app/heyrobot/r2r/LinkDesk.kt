@@ -90,7 +90,8 @@ interface DeskBox {
 }
 
 /** What a handler did: the ack to send, its token to undo it when it can be undone, and [nothing]: your yes changed nothing (F144). */
-class DeskDone(val ack: AckState = AckState.HANDLED, val undo: String? = null, val nothing: Boolean = false) {
+/** polish-r2r-4 P-4.1: [noCalendar], a yes that accepted the plan but couldn't add it to your calendar (for its notice). */
+class DeskDone(val ack: AckState = AckState.HANDLED, val undo: String? = null, val nothing: Boolean = false, val noCalendar: Boolean = false) {
     override fun toString(): String = "DeskDone($ack)" // l10n: not text (toString for logs and tests)
 }
 
@@ -142,6 +143,9 @@ interface DeskHandler {
 
     /** L7: their Robot's ack [state] for request [requestId] of [type] you sent (or the handler sent) to [pairing]. */
     fun acked(pairing: String, requestId: String, type: RequestType, state: AckState) {}
+
+    /** [acked] with the node's sending side, so a handler can pass on what the ack changed (a plan declined by level: group plans). */
+    fun acked(pairing: String, requestId: String, type: RequestType, state: AckState, out: DeskOut) = acked(pairing, requestId, type, state)
 
     /** L7: what it keeps of its own goes when old (the desk's prune). */
     fun prune(now: Long) {}
@@ -287,13 +291,21 @@ class LinkDesk(
     override fun queued(pairing: String, type: RequestType, id: String, at: Long) {
         if (!LinkIds.isId(id)) return
         val now = now()
-        record(DeskEntry(id, pairing, DeskWay.OUT, type.code, DeskState.SENT, at.coerceAtLeast(0), now), null)
+        record(DeskEntry(id, pairing, DeskWay.OUT, type.code, DeskState.WAITING_TO_SEND, at.coerceAtLeast(0), now), null)
+    }
+
+    override fun notSent(pairing: String, requestId: String) {
+        st.desk[requestId]?.takeIf { it.way == DeskWay.OUT && it.pairing == pairing }?.let { e -> e.state = DeskState.COULDNT_REACH; e.done = now(); save(e) }
+    }
+
+    override fun carried(pairing: String, requestId: String) {
+        st.desk[requestId]?.takeIf { it.way == DeskWay.OUT && it.pairing == pairing && it.state == DeskState.WAITING_TO_SEND }?.let { e -> e.state = DeskState.SENT; save(e) }
     }
 
     override fun acked(pairing: String, requestId: String, state: AckState) {
         unlisted(pairing, requestId, state)
         val e = st.desk[requestId]?.takeIf { it.way == DeskWay.OUT && it.pairing == pairing } ?: return
-        RequestType.ofCode(e.type)?.let { t -> try { handler(t)?.acked(pairing, requestId, t, state) } catch (_: RuntimeException) {} }
+        RequestType.ofCode(e.type)?.let { t -> try { handler(t)?.let { h -> out?.let { o -> h.acked(pairing, requestId, t, state, o) } ?: h.acked(pairing, requestId, t, state) } } catch (_: RuntimeException) {} }
         val next = DeskRules.afterAck(e.state, state) ?: return
         e.state = next; e.done = now()
         save(e)
@@ -380,22 +392,31 @@ class LinkDesk(
      * when it was answered (the card is gone); false when there is no such card, the phone is locked, or its yes couldn't
      * be done (it stays).
      */
-    fun answer(id: String, choice: DeskChoice): Boolean {
-        val o = out ?: return false
-        if (env.locked() || env.phoneLock()) return false
+    fun answer(id: String, choice: DeskChoice): Boolean = answerHow(id, choice) != app.heyrobot.core.link.DeskAnswer.NOT
+
+    /** polish-r2r-4 P-4.1: [answer], and how it went (core DeskAnswer): NO_CALENDAR when a yes accepted the plan with cal 0. */
+    fun answerHow(id: String, choice: DeskChoice): Int {
+        val not = app.heyrobot.core.link.DeskAnswer.NOT
+        val o = out ?: return not
+        if (env.locked() || env.phoneLock()) return not
         if (id !in cards) drain()
-        val h = cards[id] ?: return false
-        if (!o.room(h.pairing)) return false
+        val h = cards[id] ?: return not
+        if (!o.room(h.pairing)) return not
         val r = h.request
         val now = now()
+        // polish-r2r-1: a Yes whose handler gives an undo token (a reminder's event and its alert) can be undone, as Robot's own can.
+        var undo: String? = null
+        var noCalendar = false
         val state = when (choice) {
             DeskChoice.YES, DeskChoice.FIRST, DeskChoice.SECOND, DeskChoice.THIRD -> {
-                val d = try { handler(r.type)?.answerAt(h.pairing, r, choice.option, o) } catch (_: RuntimeException) { null } ?: return false
-                if (o.ack(h.pairing, r.id, d.ack) == null) return false
+                val d = try { handler(r.type)?.answerAt(h.pairing, r, choice.option, o) } catch (_: RuntimeException) { null } ?: return not
+                if (o.ack(h.pairing, r.id, d.ack) == null) return not
+                undo = d.undo?.takeIf { it.length in 1..DeskEntry.MAX_UNDO && it.all { c -> c in '!'..'~' } }
+                noCalendar = d.noCalendar
                 if (d.nothing) DeskState.ALREADY_HAVE else DeskState.ANSWERED
             }
             DeskChoice.DECLINE -> {
-                if (o.ack(h.pairing, r.id, AckState.DECLINED) == null) return false
+                if (o.ack(h.pairing, r.id, AckState.DECLINED) == null) return not
                 try { handler(r.type)?.declined(h.pairing, r, o) } catch (_: RuntimeException) {}
                 DeskState.DECLINED
             }
@@ -403,8 +424,8 @@ class LinkDesk(
         cards.remove(id)
         try { box.delete(id) } catch (_: RuntimeException) {}
         saveShare()
-        record(DeskEntry(r.id, h.pairing, DeskWay.IN, r.type.code, state, h.received, now, null, true, LinkRequests.wire(r)), r)
-        return true
+        record(DeskEntry(r.id, h.pairing, DeskWay.IN, r.type.code, state, h.received, now, undo, true, LinkRequests.wire(r)), r)
+        return if (noCalendar) app.heyrobot.core.link.DeskAnswer.NO_CALENDAR else app.heyrobot.core.link.DeskAnswer.DONE
     }
 
     /**
@@ -498,6 +519,12 @@ class LinkDesk(
         if (out == null || env.locked() || env.phoneLock()) return false
         return groups?.cancel(id, ::cancelPlan) == true
     }
+
+    /**
+     * polish-r2r-4 P-4.1: calendar access given (the permission result, and each prune): the accepted plans still to come that
+     * have no event get theirs. Twice adds nothing more.
+     */
+    fun backfill() { try { events?.backfill(now()) } catch (_: RuntimeException) {} }
 
     /** Every plan kept (unlocked: LinkService refuses it while locked). */
     fun plans(): List<app.heyrobot.core.link.LinkPlan> = if (env.locked()) emptyList() else events?.plans().orEmpty()
@@ -599,6 +626,7 @@ class LinkDesk(
     fun prune() {
         val now = now()
         for (h in byType.values.toSet()) try { h.prune(now) } catch (_: RuntimeException) {}
+        backfill()
         for (e in st.desk.values.toList()) {
             if (!DeskRules.keep(e, now)) { try { st.deleteDesk(e.id) } catch (_: LinkStateException) {}; read.remove(e.id) }
             else if (DeskRules.trim(e, now)) { e.plain = null; read.remove(e.id); save(e) }

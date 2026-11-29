@@ -31,6 +31,11 @@ internal class PanelCardVoice(
     private val screenShare: PanelScreenShare,
     private val port: Port,
 ) {
+    internal companion object {
+        /** fix-143-tim-l: a waiting card's own words for CardAnswer.newAsk: its contact's name, never its summary ("in", « dans », the app). */
+        fun cardWords(card: UiAction): List<String> = listOf(card.name).filter { it.isNotBlank() }
+    }
+
     /** What answering a card by voice needs of PanelController (VoiceHub's microphone, voice and settings, read live). */
     interface Port {
         /** The main thread's handler, where the speech callbacks are posted. */
@@ -314,13 +319,13 @@ internal class PanelCardVoice(
         }
         // 0.8: a routine from the screen's text, or deleting one: only a tap (a "no" still declines).
         port.routineTapOnly?.takeIf { it.first == card.id }?.let { (_, words) ->
-            if (CardAnswer.of(text, s.wakePhrases.filter { it.enabled }.map { it.text }) == CardAnswer.Kind.YES) {
+            if (CardAnswer.of(text, s.wakeTexts) == CardAnswer.Kind.YES) {
                 port.notify(words)
                 if (state.value.speak) port.speak(words)
                 return true
             }
         }
-        val r = CardAnswer.reply(text, card.waiting, s.voiceCards, s.voiceYesPersonal, spoken, s.wakePhrases.filter { it.enabled }.map { it.text })
+        val r = CardAnswer.reply(text, card.waiting, s.voiceCards, s.voiceYesPersonal, spoken, s.wakeTexts)
             // 1.3: "warmer, and say I'm bringing dessert": a new draft, and a new card for it (never a send).
             ?: return (!(spoken && !s.voiceCards) && port.reword(card.id, text)).also { if (it) port.confirm(card.id, false) }
         if (spoken && (r.does == CardAnswer.Does.CONFIRM || r.does == CardAnswer.Does.CHOOSE_ONLY) && carHeld(card)) return true

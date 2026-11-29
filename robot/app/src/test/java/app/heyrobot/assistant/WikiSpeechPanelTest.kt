@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant
 
+import app.heyrobot.Repo
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /** L4 (review-wikipedia-p4): the copy's answer in a car or a headset is said by sentence (core WikiSpeech). */
 class WikiSpeechPanelTest {
-    private val wiki = File("src/main/java/app/heyrobot/assistant/PanelWiki.kt").readText()
+    private val wiki = File(Repo.root, "app/src/main/java/app/heyrobot/assistant/PanelWiki.kt").readText()
 
     @Test fun aCarOrHeadsetHearsEachBackedSentence() {
         assertTrue("only in a car or a headset", wiki.contains("val bySentence = spoken && PanelHandsFree.active"))

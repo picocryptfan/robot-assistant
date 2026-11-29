@@ -152,13 +152,13 @@ object LockCodec {
                 .put("endElapsed", a.endElapsed ?: JSONObject.NULL).put("boot", a.boot ?: JSONObject.NULL).put("usedMs", a.usedMs)
                 .put("early", a.waitFrom?.let { JSONObject().put("waitFrom", it) } ?: JSONObject.NULL))
         })
-        .put("skip", JSONObject().apply { for ((k, d) in s.skip) put(k, d.toString()) })
+        .put("skip", JSONObject().apply { for ((k, ds) in s.skip) put(k, JSONArray().apply { for (d in ds.sorted()) put(d.toString()) }) })
         .put("edit", s.edit)
         .put("codeSet", s.codeSet)
         .put("code", JSONObject().put("fails", s.code.fails).put("nextTry", s.code.nextTry)
             .put("nextElapsed", s.code.nextElapsed ?: JSONObject.NULL).put("boot", s.code.boot ?: JSONObject.NULL))
         .put("alarm", JSONObject().put("phase", s.alarm.phase.name.lowercase()).put("ringing", s.alarm.ringingSince).put("first", s.alarm.firstAlert)
-            .put("snoozed", s.alarm.snoozedAt)
+            .put("snoozed", s.alarm.snoozedAt).put("until", s.alarm.snoozeUntil).put("ended", s.alarm.ended)
             .put("seen", JSONArray().apply { for (a in s.seen) put(JSONObject().put("t", a.triggerAt).put("clock", a.fromClock).put("at", a.seenAt)) })
             .put("missed", s.missed?.let { JSONObject().put("at", it.alarmAt).put("done", it.doneAt) } ?: JSONObject.NULL))
         .put("last", JSONObject().put("alive", s.last.alive).put("shutdown", s.last.shutdown))
@@ -194,13 +194,18 @@ object LockCodec {
             val skip = o.map("skip").entries.associate { (k, v) ->
                 val id = k as? String ?: bad()
                 if (!LockLimits.validId(id)) bad()
-                id to date(v as? String ?: bad())
+                // m24-1: an array of dates; a 1.4.2 file holds one date as a string.
+                id to when (v) {
+                    is String -> setOf(date(v))
+                    is List<*> -> v.mapTo(HashSet()) { date(it as? String ?: bad()) }.also { if (it.isEmpty()) bad() }
+                    else -> bad()
+                }
             }
             val c = Obj(o.map("code"))
             c.only("fails", "nextTry", "nextElapsed", "boot") // A state written before 1.1.1 has only the first two.
             val al = Obj(o.map("alarm"))
             // Phase B added "seen" and "missed"; a state written before them has neither.
-            al.only("phase", "ringing", "first", "snoozed", "seen", "missed")
+            al.only("phase", "ringing", "first", "snoozed", "until", "ended", "seen", "missed")
             val seen = if (!al.has("seen")) emptyList() else al.list("seen").map { x ->
                 val a = Obj(x as? Map<*, *> ?: bad())
                 a.only("t", "clock", "at")
@@ -221,7 +226,9 @@ object LockCodec {
                 RecordLine(r.long("t"), e, r.opt("lock")?.let { it as? String ?: bad() }, r.opt("n")?.let { (it as? Long ?: bad()).toInt() })
             }
             LockState(active, skip, o.long("edit"), o.bool("codeSet"), CodeTries(c.int("fails"), c.long("nextTry"), if (c.has("nextElapsed")) c.longOrNull("nextElapsed") else null, if (c.has("boot")) c.longOrNull("boot")?.toInt() else null),
-                AlarmWatchState(phase, al.long("ringing"), al.long("first"), al.long("snoozed")), seen = seen, missed = missed, last = LastSeen(last.long("alive"), last.long("shutdown")), record = record,
+                // A state saved before round c has no snooze time or ended mark: 0 and false, and the unlock decides.
+                AlarmWatchState(phase, al.long("ringing"), al.long("first"), al.long("snoozed"),
+                    if (al.has("until")) al.long("until") else 0, if (al.has("ended")) al.bool("ended") else false), seen = seen, missed = missed, last = LastSeen(last.long("alive"), last.long("shutdown")), record = record,
                 car = if (o.has("car")) o.long("car") else 0,
                 carMode = if (o.has("carMode")) o.long("carMode") else 0,
                 mapsApp = if (o.has("mapsApp")) o.strOrNull("mapsApp")?.also { if (!LockLimits.validPackage(it)) bad() } else null,

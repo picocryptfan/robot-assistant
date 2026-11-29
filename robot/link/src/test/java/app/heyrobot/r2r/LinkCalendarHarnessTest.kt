@@ -14,12 +14,14 @@ import app.heyrobot.core.link.PairCodeForm
 import app.heyrobot.core.link.PlanState
 import app.heyrobot.core.link.UseCodeResult
 import app.heyrobot.core.link.requests.EvCancel
+import app.heyrobot.core.link.requests.EvDecline
 import app.heyrobot.core.link.requests.EvChange
 import app.heyrobot.core.link.requests.EventFields
 import app.heyrobot.core.link.requests.FbAsk
 import app.heyrobot.core.link.requests.EvPropose
 import app.heyrobot.core.link.requests.FbReply
 import app.heyrobot.core.link.requests.LinkBody
+import app.heyrobot.core.link.requests.LinkCaps
 import app.heyrobot.core.link.requests.LinkRequest
 import app.heyrobot.core.link.requests.LinkRequests
 import app.heyrobot.core.link.requests.Span
@@ -37,6 +39,17 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
+import app.heyrobot.core.link.requests.AckState
+import app.heyrobot.core.link.requests.RequestType
+import app.heyrobot.core.link.requests.RequestRead
+import app.heyrobot.core.link.LinkProblem
+import app.heyrobot.core.link.requests.RemOffer
+import app.heyrobot.core.link.LinkAsk
+import app.heyrobot.core.link.LinkRouter
+import app.heyrobot.core.link.LinkCommand
+import app.heyrobot.core.Read
+import app.heyrobot.core.i18n.Lang
+import app.heyrobot.core.StrictJson
 
 /**
  * robot-to-robot-plan.md §4.1, §4.2, D18, RR4, RR5 (job L7): free/busy and plans between two Robots in one JVM, each over a
@@ -60,6 +73,12 @@ class LinkCalendarHarnessTest {
         val busy = java.util.concurrent.CopyOnWriteArrayList<Span>()
         val events = java.util.concurrent.ConcurrentHashMap<Long, Event>()
         @Volatile var readable = true
+        /** polish-r2r-4-test: false when Robot has no calendar it may write to (no permission, or none writable): add() returns null, as LinkCalendar.add does. */
+        @Volatile var writable = true
+        /** polish-r2r-4-c: busy in a calendar shared with you as editor, not yours: never sent (BusyCalendars), still a clash for Robot's own picks. */
+        val shared = java.util.concurrent.CopyOnWriteArrayList<Span>()
+        /** Every id remove() was called with. */
+        val removed = java.util.concurrent.CopyOnWriteArrayList<Long>()
         private var next = 100L
         override fun zone() = zone
         val asked = java.util.concurrent.CopyOnWriteArrayList<Span>()
@@ -67,18 +86,21 @@ class LinkCalendarHarnessTest {
             asked += Span(from, to)
             return if (!readable) null else (busy + events.values.map { Span(it.start, it.start + it.minutes * 60) }).filter { it.end > from && it.start < to }
         }
-        @Synchronized override fun add(title: String, place: String?, start: Long, minutes: Long): Long? { val id = next++; events[id] = Event(title, place, start, minutes); return id }
+        @Synchronized override fun add(title: String, place: String?, start: Long, minutes: Long): Long? { if (!writable) return null; val id = next++; events[id] = Event(title, place, start, minutes); return id }
         override fun move(id: Long, start: Long, minutes: Long): Boolean = events[id]?.let { it.start = start; it.minutes = minutes; true } ?: false
-        override fun remove(id: Long): Boolean = events.remove(id) != null
+        override fun remove(id: Long): Boolean { removed += id; return events.remove(id) != null }
     }
 
     private class Bot(val r: TestRobot, val env: TestDeskEnv, val cal: FakeCalendar)
 
-    private fun robot(name: String, push: FakePushServer): Bot {
+    /** Each robot's plans handler, by name (m31-2: its onChange). */
+    private val eventHandlers = java.util.concurrent.ConcurrentHashMap<String, EventsHandler>()
+
+    private fun robot(name: String, push: FakePushServer, rem: ((LinkStateStore) -> DeskHandler)? = null): Bot {
         val env = TestDeskEnv()
         val cal = FakeCalendar(zone)
         val r = TestRobot(tmp.newFolder(), FakeEnv(t0), null, 0, null, push, name, deskEnv = env,
-            more = { st -> listOf(FreeBusyHandler(st, cal), EventsHandler(st, cal) { env.settings }) })
+            more = { st -> listOf(FreeBusyHandler(st, view(cal)), EventsHandler(st, view(cal)) { env.settings }.also { eventHandlers[name] = it }) + listOfNotNull(rem?.invoke(st)) })
         robots += r; r.n().start(); r.n().wake()
         return Bot(r, env, cal)
     }
@@ -263,6 +285,425 @@ class LinkCalendarHarnessTest {
         assertEquals(PlanState.DECLINED, plan(sam, mattOnSam, b)!!.state)
     }
 
+    /**
+     * m31-2: Sam taps No on your plan's card and you're told, as for a Yes: an answer line and a notice, and group plans hear of
+     * it (the handler's onChange). On the base the DECLINED ack lands first (LinkDesk.kt:397-400), acked() marks the plan
+     * declined with no onChange (CalendarHandlers.kt:253-260), and ev.decline is then taken as old news (:220): nothing to see.
+     */
+    /** polish-r2r-4-test: Friday 25 Sep 2026 (UTC) at [h]:[m], "Friday" said on Monday 21 Sep. */
+    private fun fri(h: Int, m: Int = 0): Long = at(h, m, days = 4)
+
+    /** No calendar Robot may write to; [permission] false: Robot can't read it either (calendar access never given). */
+    private fun noCalendar(b: Bot, permission: Boolean) { b.cal.writable = false; b.cal.readable = permission }
+
+    /** Alex proposes [event] to Sam, Sam's card comes, and Sam taps [choice] on it. */
+    private fun proposeAndTap(alex: Bot, sam: Bot, samOnAlex: String, event: EventFields, choice: DeskChoice): String {
+        val id = on(alex) { it.propose(samOnAlex, event) }!!
+        until("Sam's card") { sam.r.box.count() == 1 }
+        val card = on(sam) { it.view()!!.cards.single() }
+        on(sam) { it.answer(card.id, choice) } // the result's type may change (P-4.1b's third result): the outcome is read below
+        return id
+    }
+
+    /**
+     * polish-r2r-4 P-4.1a: Sam never gave Robot calendar access. Alex: "plan dinner with Sam Friday at 7" (« planifie un souper
+     * avec Sam vendredi à 19 h »); Sam taps Yes. The plan is accepted with no event: Alex's plan shows accepted at 19:00, Sam's
+     * is ACCEPTED with cal 0, the card is gone and remove(0) was never called. Fails on the base: accept() returns null at
+     * `cal.add(...) ?: return null` (CalendarHandlers.kt:325) before EvAccept goes, so "timed out: Alex's plan accepted".
+     */
+    @Test fun aYesWithNoCalendarAccessStillAcceptsThePlan() {
+        val push = FakePushServer()
+        val alex = robot("Alex", push); val sam = robot("Sam", push)
+        val (samOnAlex, alexOnSam) = pair(alex, sam)
+        idle(alex, sam)
+        level(sam, alexOnSam, LinkCapability.EVENTS, LinkLevel.ASK)
+        noCalendar(sam, permission = false)
+        val id = proposeAndTap(alex, sam, samOnAlex, EventFields("Dinner", listOf(fri(19)), 60), DeskChoice.YES)
+        until("Alex's plan accepted") { plan(alex, samOnAlex, id)?.state == PlanState.ACCEPTED }
+        assertEquals(fri(19), plan(alex, samOnAlex, id)!!.time)
+        val mine = plan(sam, alexOnSam, id)!!
+        assertEquals(PlanState.ACCEPTED, mine.state); assertEquals(fri(19), mine.time); assertEquals(0L, mine.cal)
+        assertTrue("the card goes once answered", on(sam) { it.view()!!.cards.isEmpty() })
+        assertTrue(sam.cal.events.isEmpty()); assertFalse("remove(0) is never called", 0L in sam.cal.removed)
+    }
+
+    /**
+     * polish-r2r-4 P-4.1a, no calendar Robot can write to (access given, every calendar read-only). Alex: "plan dinnr with Sam
+     * friday at 7 or 8" (« planifie un souper avec Sam vendredi à 19 h ou 20 h »); Sam taps the 20:00 button: accepted at 20:00
+     * on both sides with cal 0. Fails on the base as the Yes does: add() returns null, the button's answer sends nothing.
+     */
+    @Test fun aTimeButtonWithNoWritableCalendarStillAcceptsThatTime() {
+        val push = FakePushServer()
+        val alex = robot("Alex", push); val sam = robot("Sam", push)
+        val (samOnAlex, alexOnSam) = pair(alex, sam)
+        idle(alex, sam)
+        level(sam, alexOnSam, LinkCapability.EVENTS, LinkLevel.ASK)
+        noCalendar(sam, permission = true)
+        val id = proposeAndTap(alex, sam, samOnAlex, EventFields("Dinner", listOf(fri(19), fri(20)), 60), DeskChoice.SECOND)
+        until("Alex's plan accepted at 20:00") { plan(alex, samOnAlex, id)?.let { it.state == PlanState.ACCEPTED && it.time == fri(20) } == true }
+        val mine = plan(sam, alexOnSam, id)!!
+        assertEquals(PlanState.ACCEPTED, mine.state); assertEquals(fri(20), mine.time); assertEquals(0L, mine.cal)
+        assertTrue(sam.cal.events.isEmpty()); assertFalse("remove(0) is never called", 0L in sam.cal.removed)
+    }
+
+    /**
+     * polish-r2r-4 P-4.1c: at Answer on its own with no calendar access, nothing goes on its own and a card is made (Robot can't
+     * check Sam is free, D18; aPlanOnItsOwnStaysInsideTheLimits... shows the same level accepting with a calendar). Passes on
+     * the base (pick() needs busy times): it keeps the P-4.1a fix from accepting blind on its own.
+     */
+    @Test fun onItsOwnWithNoCalendarAccessNothingGoesAndACardIsMade() {
+        val push = FakePushServer()
+        val alex = robot("Alex", push); val sam = robot("Sam", push)
+        val (samOnAlex, alexOnSam) = pair(alex, sam)
+        idle(alex, sam)
+        level(sam, alexOnSam, LinkCapability.EVENTS, LinkLevel.AUTO)
+        noCalendar(sam, permission = false)
+        val id = on(alex) { it.propose(samOnAlex, EventFields("Coffee", listOf(at(10)), 30)) }!!
+        until("Sam's card") { sam.r.box.count() == 1 }
+        idle(alex, sam)
+        assertEquals(PlanState.PROPOSED, plan(alex, samOnAlex, id)!!.state)
+        assertTrue("not accepted on its own", plan(sam, alexOnSam, id)?.state != PlanState.ACCEPTED)
+        assertTrue(sam.cal.events.isEmpty())
+    }
+
+    /**
+     * polish-r2r-4-c: the fake as the handlers see it, by method name so this compiles on b02cb4321, which has neither: busy() is
+     * what goes out (owned only, as LinkCalendar.busy with none chosen), clashes() Robot's own checks (every calendar, shared
+     * ones too, as at 05ef9452c), canAdd() whether Robot can write the plan to a calendar.
+     */
+    private fun view(cal: FakeCalendar): DeskCalendar = java.lang.reflect.Proxy.newProxyInstance(DeskCalendar::class.java.classLoader, arrayOf(DeskCalendar::class.java)) { _, m, a ->
+        when (m.name) {
+            "clashes" -> cal.busy(a[0] as Long, a[1] as Long)?.let { b -> b + cal.shared.filter { it.end > a[0] as Long && it.start < a[1] as Long } }
+            "canAdd" -> cal.writable
+            else -> try { m.invoke(cal, *(a ?: arrayOf())) } catch (e: java.lang.reflect.InvocationTargetException) { throw e.targetException }
+        }
+    } as DeskCalendar
+
+    /**
+     * polish-r2r-4-c finding 1 (P-4.1a): Sam never gave Robot calendar access. Alex: "plan dinner with Sam Friday at 7" (« planifie
+     * un souper avec Sam vendredi à 19 h »). Sam's card says Accept (LinkStrings.accept, « Accepter »), not "Add to my calendar":
+     * Robot can't add it. Yes sends ev.accept, ACCEPTED with cal 0; access given, the permission result adds it once. Fails on
+     * the base at "the card's button": EventsHandler.yes is ADD_EVENT whatever the calendar (CalendarHandlers.kt:132).
+     */
+    @Test fun aPlanRobotCantAddSaysAcceptAndIsAddedOnceAccessComes() {
+        val push = FakePushServer()
+        val alex = robot("Alex", push); val sam = robot("Sam", push)
+        val (samOnAlex, alexOnSam) = pair(alex, sam)
+        idle(alex, sam)
+        level(sam, alexOnSam, LinkCapability.EVENTS, LinkLevel.ASK)
+        noCalendar(sam, permission = false)
+        val id = on(alex) { it.propose(samOnAlex, EventFields("Dinner", listOf(fri(19)), 60)) }!!
+        until("Sam's card") { sam.r.box.count() == 1 }
+        val card = on(sam) { it.view()!!.cards.single() }
+        assertEquals("the card's button", DeskYes.ACCEPT, card.yes)
+        on(sam) { it.answer(card.id, DeskChoice.YES) }
+        until("Alex's plan accepted") { plan(alex, samOnAlex, id)?.state == PlanState.ACCEPTED }
+        assertEquals(0L, plan(sam, alexOnSam, id)!!.cal)
+        sam.cal.writable = true; sam.cal.readable = true
+        backfill(sam); backfill(sam)
+        assertEquals("added once", fri(19), sam.cal.events.values.single().start)
+    }
+
+    /** polish-r2r-4-c, neighbour: with calendar access the card still says "Add to my calendar" (« Ajouter à mon agenda »). */
+    @Test fun aPlanRobotCanAddStillSaysAddToMyCalendar() {
+        val push = FakePushServer()
+        val alex = robot("Alex", push); val sam = robot("Sam", push)
+        val (samOnAlex, alexOnSam) = pair(alex, sam)
+        idle(alex, sam)
+        level(sam, alexOnSam, LinkCapability.EVENTS, LinkLevel.ASK)
+        on(alex) { it.propose(samOnAlex, EventFields("Dinner", listOf(fri(19)), 60)) }!!
+        until("Sam's card") { sam.r.box.count() == 1 }
+        assertEquals(DeskYes.ADD_EVENT, on(sam) { it.view()!!.cards.single() }.yes)
+    }
+
+    /**
+     * polish-r2r-4-c finding 2: Sam has an event at 14:00 Friday in a calendar shared with Sam as editor, nothing chosen. Alex:
+     * "coffee with Sam Friday at 2 or 4" (« un café avec Sam vendredi à 14 h ou 16 h »); Robot on its own picks 16:00: a clash
+     * in any calendar double-books Sam. "Is Sam free Friday" from Alex still sends only Sam's own calendars' busy time. Fails
+     * on the base at "picks 16:00": pick() reads busy(), which counts owned calendars only (CalendarHandlers.kt:325).
+     */
+    @Test fun onItsOwnRobotSkipsATimeBusyInASharedCalendarButNeverSendsIt() {
+        val push = FakePushServer()
+        val alex = robot("Alex", push); val sam = robot("Sam", push)
+        val (samOnAlex, alexOnSam) = pair(alex, sam)
+        idle(alex, sam)
+        level(sam, alexOnSam, LinkCapability.EVENTS, LinkLevel.AUTO)
+        level(sam, alexOnSam, LinkCapability.FREE_BUSY, LinkLevel.AUTO)
+        sam.cal.shared += Span(fri(14), fri(15)); sam.cal.busy += Span(fri(10), fri(11))
+        val id = on(alex) { it.propose(samOnAlex, EventFields("Coffee", listOf(fri(14), fri(16)), 30)) }!!
+        until("Alex's plan accepted") { plan(alex, samOnAlex, id)?.state == PlanState.ACCEPTED }
+        assertEquals("picks 16:00", fri(16), plan(sam, alexOnSam, id)!!.time)
+        val ask = send(alex, samOnAlex, FbAsk(fri(9), fri(17)))
+        until("Alex keeps Sam's answer") { replies(alex).any { (it.request?.body as? FbReply)?.re == ask.id } }
+        val reply = replies(alex).first { (it.request?.body as? FbReply)?.re == ask.id }.request!!.body as FbReply
+        assertEquals("only owned calendars go out (and the coffee Robot added)", listOf(Span(fri(10), fri(11)), Span(fri(16), fri(16, 30))), reply.busy)
+    }
+
+    /** P-4.1d: what the calendar permission's result calls on each phone's desk, looked up by name so this compiles on the base. */
+    private fun backfill(b: Bot) {
+        val m = LinkDesk::class.java.methods.firstOrNull { it.name == "backfill" && it.parameterCount == 0 }
+            ?: throw AssertionError("no LinkDesk.backfill(): calendar access given later adds nothing (P-4.1d)")
+        on(b) { m.invoke(it) }
+    }
+
+    /**
+     * polish-r2r-4 P-4.1d: neither phone had calendar access when Sam said yes to lunch tomorrow at 12:00 and dinner Friday at
+     * 19:00. On Tuesday at 15:00 both give it, and the permission result adds each accepted plan still to come, on both sides:
+     * Friday's dinner lands once in each calendar (a second result adds nothing), tomorrow's lunch, now past, isn't added.
+     * Fails on the base: the yeses send nothing (P-4.1a), and nothing retries a plan with cal 0 (CalendarHandlers.kt:210, 340).
+     */
+    @Test fun calendarAccessGivenLaterAddsTheAcceptedPlansStillToComeOnBothSides() {
+        val push = FakePushServer()
+        val alex = robot("Alex", push); val sam = robot("Sam", push)
+        val (samOnAlex, alexOnSam) = pair(alex, sam)
+        idle(alex, sam)
+        level(sam, alexOnSam, LinkCapability.EVENTS, LinkLevel.ASK)
+        noCalendar(alex, permission = false); noCalendar(sam, permission = false)
+        val lunch = proposeAndTap(alex, sam, samOnAlex, EventFields("Lunch", listOf(at(12)), 45), DeskChoice.YES)
+        until("lunch accepted") { plan(alex, samOnAlex, lunch)?.state == PlanState.ACCEPTED }
+        until("Sam's lunch card gone") { sam.r.box.count() == 0 }
+        val dinner = proposeAndTap(alex, sam, samOnAlex, EventFields("Dinner", listOf(fri(19)), 60), DeskChoice.YES)
+        until("dinner accepted") { plan(alex, samOnAlex, dinner)?.state == PlanState.ACCEPTED }
+        idle(alex, sam)
+        assertEquals(0L, plan(alex, samOnAlex, dinner)!!.cal); assertEquals(0L, plan(sam, alexOnSam, dinner)!!.cal)
+        for (b in listOf(alex, sam)) { b.r.env.clock.set(at(15) * 1000); b.cal.writable = true; b.cal.readable = true }
+        for (b in listOf(alex, sam)) { backfill(b); backfill(b) }
+        for ((b, p) in listOf(alex to samOnAlex, sam to alexOnSam)) {
+            val e = b.cal.events.values.single()
+            assertEquals("Dinner", e.title); assertEquals(fri(19), e.start); assertEquals(60L, e.minutes)
+            assertTrue("the plan keeps its new event", plan(b, p, dinner)!!.cal > 0)
+            assertEquals("a past plan isn't added", 0L, plan(b, p, lunch)?.cal ?: 0L)
+        }
+    }
+
+    /** rem-5-b: Sam's brief reminders, as Sam's phone files them. */
+    class FakeReminders : DeskReminders {
+        val added = java.util.concurrent.CopyOnWriteArrayList<RemOffer>()
+        override fun add(pairing: String, text: String, whenAt: Long): String? = add(pairing, text, whenAt, null)
+        override fun add(pairing: String, text: String, whenAt: Long, day: java.time.LocalDate?): String? { added += RemOffer(text, whenAt, day); return "r${added.size}" }
+        override fun remove(token: String) = true
+    }
+
+    /**
+     * rem-5-b: the request types Sam's Robot on 1.4.3 lists in every hello and caps: LinkCaps.SUPPORTED as at d4d809364
+     * (LinkTypes.kt: RequestType.entries less sp.request, sp.reply and sp.settle), copied by wire name.
+     */
+    private val supported143: Set<RequestType> = listOf(
+        "caps", "net.hint", "mode.raise", "mode.lower", "unpair", "ack", "fb.ask", "fb.reply", "ev.propose",
+        "ev.accept", "ev.decline", "ev.change", "ev.cancel", "file.offer", "file.accept", "file.key", "file.decline",
+        "file.done", "file.ask", "grp.status", "fold.join", "fold.op", "fold.leave", "card.offer", "eta.tell",
+        "rem.offer", "q.ask", "q.reply", "ls.offer", "ls.op", "ls.leave",
+    ).map { RequestType.of(it)!! }.toSet()
+
+    private val envelope143 = setOf("v", "id", "at", "ttl", "lang", "type", "body")
+
+    /** rem-5-b: why 1.4.3's ObjS (d4d809364, LinkSchema.kt:110-120) rejects a reminder's plaintext: null when it reads it. */
+    private fun keys143(plain: ByteArray): String? {
+        val m = StrictJson.parse(String(plain, Charsets.UTF_8).trimEnd(' '))?.value as? Map<*, *> ?: return "not JSON"
+        if (m.keys != envelope143) return "envelope keys ${m.keys}"
+        val body = (m["body"] as? Map<*, *>)?.keys ?: emptySet<Any?>()
+        return if (setOf("text", "when").containsAll(body)) null else "body keys $body"
+    }
+
+    /**
+     * rem-5-b: Sam's Robot on 1.4.3 reads a request as 1.4.3 does: a type it doesn't list ([supported143]) never lands (it
+     * ignores a type it doesn't know), and a reminder must be the envelope's seven keys and a body of "text" and "when" only
+     * (ObjS at d4d809364, in LinkRequests.decodeOrThrow), else it's dropped as LinkNode.onRequest drops it (no ack).
+     */
+    private fun as143(plain: ByteArray, cap: Int): RequestRead? {
+        // Picked by what today's reader makes of it, never by the wire's "type" name: the first form compared that name with
+        // RequestType.code, never matched, and let "day" through.
+        val read = StandInParser.decode(plain, cap)
+        val body = (read as? RequestRead.Ok)?.request?.body ?: return read
+        if (body.type !in supported143) return RequestRead.Bad(LinkProblem.BAD_FIELD)
+        val b = body as? RemOffer ?: return read
+        if (b.day != null) return RequestRead.Bad(LinkProblem.BAD_FIELD)
+        if (keys143(plain) != null) return RequestRead.Bad(LinkProblem.BAD_KEYS)
+        return read
+    }
+
+    /**
+     * rem-5-b break 1, the main session's call (27 Nov 2026): the sender picks the form per peer before encoding, from the
+     * types that peer last listed (LinkCaps.fromBitmap of its caps; none when they never came):
+     * LinkAsk.reminder(words, now, lang, peer). Looked up by name so this class compiles on 997cbe314, which has only the
+     * three-argument reminder: there every peer gets the one form, "day" and all.
+     */
+    private fun pick(words: String, now: ZonedDateTime, lang: Lang, peer: Set<RequestType>): LinkBody {
+        val perPeer = LinkAsk::class.java.methods.firstOrNull {
+            it.name == "reminder" && it.parameterCount == 4 && it.parameterTypes[3].isAssignableFrom(Set::class.java)
+        }
+        val r = perPeer?.invoke(LinkAsk, words, now, lang, peer) ?: LinkAsk.reminder(words, now, lang)
+        return (r as Read.Ok<*>).value as LinkBody
+    }
+
+    /**
+     * rem-5-b: [said] to your Robot in Halifax, as the panel sends it: LinkRouter, the form [pick]ed from the peer's caps as
+     * your Robot holds them, LinkRequest, the bytes queued. [caps], when given, is set there first: the peer's last hello.
+     */
+    private fun remind(from: Bot, pairing: String, said: String, caps: Set<RequestType>? = null): LinkBody {
+        val node = from.r.n()
+        if (caps != null) node.onLinkThread { from.r.state.pairings[pairing]!!.caps = LinkCaps.bitmap(caps) }.get(10, TimeUnit.SECONDS)
+        var peer = emptySet<RequestType>()
+        node.onLinkThread { peer = LinkCaps.fromBitmap(from.r.state.pairings[pairing]!!.caps) }.get(10, TimeUnit.SECONDS)
+        val now = java.time.Instant.ofEpochMilli(from.r.env.now()).atZone(ZoneId.of("America/Halifax"))
+        val ask = LinkRouter.route(said, now) { it.equals("Sam", ignoreCase = true) } as LinkCommand.Ask
+        val offer = pick(ask.details, now, ask.lang, peer)
+        val r = LinkRequest.of(offer, from.r.env.now() / 1000, if (ask.lang == Lang.FR) "fr" else "en", LinkRequests.DEFAULT_TTL)
+        assertNull(said, node.queue(pairing, offer.type.code, r.id, r.at, r.ttl, LinkRequests.encode(r)!!).get(10, TimeUnit.SECONDS))
+        return offer
+    }
+
+    private fun friday(b: Bot) = java.time.Instant.ofEpochMilli(b.r.env.now()).atZone(ZoneId.of("America/Halifax")).toLocalDate()
+        .with(java.time.temporal.TemporalAdjusters.next(java.time.DayOfWeek.FRIDAY))
+
+    /**
+     * rem-5-b break 1: "remind Sam on Friday to bring the tent" reaches Sam's Robot on 1.4.3, in your zone and west of it, EN
+     * and FR, as it did before rem-5. Sam's Robot lists 1.4.3's types ([supported143], as your Robot holds its caps), files
+     * rem.offer only and reads as [as143]; your Robot sends through [remind]. On 997cbe314 every peer gets rem.offer with
+     * "day" (LinkBodies.kt:720, LinkAsk.kt:212), 1.4.3's ObjS rejects the key and LinkNode.kt:760 drops the request with no
+     * ack: no card ever comes.
+     */
+    @Test fun aDayReminderReachesARobotOn143() {
+        val push = FakePushServer()
+        val matt = robot("Matt", push); val got = FakeReminders()
+        val sam = robot("Sam", push) { st -> object : DeskHandler by RemindersHandler(st, got) { override val types = setOf(RequestType.REM_OFFER) } }
+        val (samOnMatt, mattOnSam) = pair(matt, sam)
+        idle(matt, sam)
+        level(sam, mattOnSam, LinkCapability.REMINDERS, LinkLevel.ASK)
+        sam.r.reads = ::as143
+        val old = java.util.TimeZone.getDefault()
+        var n = 0
+        try {
+            for (zone in listOf("America/Halifax", "America/Vancouver")) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+                for (said in listOf("remind Sam on Friday to bring the tent", "rappelle à Sam vendredi d'apporter la tente")) {
+                    remind(matt, samOnMatt, said, supported143); n++
+                    until("Sam's Robot on 1.4.3 in $zone has \"$said\"") { sam.r.box.count() + got.added.size == n }
+                }
+            }
+        } finally { java.util.TimeZone.setDefault(old) }
+    }
+
+    /**
+     * rem-5-b guard: a fixed Sam lists this build's caps (its own hello, as your Robot holds it), so the day travels as a
+     * request type this build lists and 1.4.3 doesn't, and Sam's Robot reads a RemOffer for Friday, in your zone and west of
+     * it, EN and FR (m23-1, m31-3 stay closed). On 997cbe314 the day rides rem.offer, a type 1.4.3 lists: the first assert.
+     */
+    @Test fun twoFixedRobotsStillSendTheDay() {
+        val push = FakePushServer()
+        val matt = robot("Matt", push); val got = FakeReminders()
+        val sam = robot("Sam", push) { st -> RemindersHandler(st, got) }
+        val (samOnMatt, mattOnSam) = pair(matt, sam)
+        idle(matt, sam)
+        level(sam, mattOnSam, LinkCapability.REMINDERS, LinkLevel.ASK)
+        val seen = java.util.concurrent.CopyOnWriteArrayList<RemOffer>()
+        sam.r.reads = { p, c -> StandInParser.decode(p, c).also { (it as? RequestRead.Ok)?.request?.body?.let { b -> if (b is RemOffer) seen += b } } }
+        val old = java.util.TimeZone.getDefault()
+        try {
+            for (zone in listOf("America/Halifax", "America/Vancouver")) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+                for (said in listOf("remind Sam on Friday to bring the tent", "rappelle à Sam vendredi d'apporter la tente")) {
+                    val offer = remind(matt, samOnMatt, said) as RemOffer
+                    assertFalse("$said in $zone: the day goes as a type 1.4.3 doesn't list, not ${offer.type}", offer.type in supported143)
+                    assertTrue("$said in $zone: ${offer.type} is in this build's caps", offer.type in LinkCaps.SUPPORTED)
+                    until("Sam's Robot in $zone reads \"$said\" for Friday") { seen.any { it.text == offer.text && it.day == friday(matt) } }
+                }
+            }
+        } finally { java.util.TimeZone.setDefault(old) }
+    }
+
+    /**
+     * rem-5-b guard: to a peer whose caps never came (none held for it) the sender picks the old form, rem.offer with
+     * d4d809364's body key for key ("text" and "when", no "day"), EN and FR. On 997cbe314 the one form carries "day".
+     */
+    @Test fun aPeerWhoseCapsNeverCameGetsTheOldForm() {
+        val now = ZonedDateTime.of(2026, 11, 25, 10, 0, 0, 0, ZoneId.of("America/Halifax"))
+        for (said in listOf("remind Sam on Friday to bring the tent", "rappelle à Sam vendredi d'apporter la tente")) {
+            val ask = LinkRouter.route(said, now) { it.equals("Sam", ignoreCase = true) } as LinkCommand.Ask
+            val offer = pick(ask.details, now, ask.lang, emptySet())
+            assertEquals(said, RequestType.REM_OFFER, offer.type)
+            assertNull(said, (offer as RemOffer).day)
+            val r = LinkRequest.of(offer, now.toEpochSecond(), if (ask.lang == Lang.FR) "fr" else "en", LinkRequests.DEFAULT_TTL)
+            assertNull(said, keys143(LinkRequests.encode(r)!!))
+        }
+    }
+
+    /**
+     * rem-5-b break 3: Sam's level for plans is Off, so their Robot declines your proposal by its ack; group plans hear of it as
+     * of a card's No (the handler's onChange). On cf5741d4b acked() marks the plan declined and calls no onChange
+     * (CalendarHandlers.kt:256-264).
+     */
+    @Test fun aNoByLevelTellsGroupPlansAsACardsNoDoes() {
+        val push = FakePushServer()
+        val matt = robot("Matt", push); val sam = robot("Sam", push)
+        val (samOnMatt, mattOnSam) = pair(matt, sam)
+        idle(matt, sam)
+        level(sam, mattOnSam, LinkCapability.EVENTS, LinkLevel.OFF)
+        val changed = java.util.concurrent.CopyOnWriteArrayList<PlanState>()
+        eventHandlers.getValue("Matt").onChange = { p, _ -> changed += p.state }
+        val a = on(matt) { it.propose(samOnMatt, EventFields("Dinner", listOf(at(19), at(20)), 90)) }!!
+        until("Matt's plan declined") { plan(matt, samOnMatt, a)?.state == PlanState.DECLINED }
+        until("onChange for the No by level") { PlanState.DECLINED in changed }
+    }
+
+    /** rem-5-b: what [h] holds in memory goes, as on a restart (each collection it holds emptied); its state store stays. */
+    private fun restart(h: Any) {
+        for (f in h.javaClass.declaredFields) {
+            if (!java.util.Collection::class.java.isAssignableFrom(f.type) && !java.util.Map::class.java.isAssignableFrom(f.type)) continue
+            f.isAccessible = true
+            (f.get(h) as? MutableCollection<*>)?.clear(); (f.get(h) as? MutableMap<*, *>)?.clear()
+        }
+    }
+
+    /**
+     * rem-5-b break 3: Sam's DECLINED ack lands, your Robot restarts, then Sam's ev.decline comes: it's still Sam's answer, a
+     * line and a notice (m31-2). On cf5741d4b the note that the ack came first is only in memory (CalendarHandlers.kt:200), so
+     * after the restart ev.decline is old news (:223) and the No is silent again.
+     */
+    @Test fun aCardsNoAfterARestartStillTellsYou() {
+        val push = FakePushServer()
+        val matt = robot("Matt", push); val sam = robot("Sam", push)
+        val (samOnMatt, mattOnSam) = pair(matt, sam)
+        idle(matt, sam)
+        level(sam, mattOnSam, LinkCapability.EVENTS, LinkLevel.ASK)
+        val a = on(matt) { it.propose(samOnMatt, EventFields("Dinner", listOf(at(19), at(20)), 90)) }!!
+        until("a card") { sam.r.box.count() == 1 }
+        val h = eventHandlers.getValue("Matt")
+        val sentId = plan(matt, samOnMatt, a)!!.sent!!
+        matt.r.n().onLinkThread { h.acked(samOnMatt, sentId, RequestType.EV_PROPOSE, AckState.DECLINED) }.get(10, TimeUnit.SECONDS)
+        assertEquals(PlanState.DECLINED, plan(matt, samOnMatt, a)?.state)
+        restart(h)
+        assertTrue(on(sam) { it.answer(it.view()!!.cards.single().id, DeskChoice.DECLINE) })
+        until("Matt has Sam's No as an answer") { replies(matt).any { it.request?.body is EvDecline } }
+        until("Matt is told Sam answered") { on(matt) { it.notices() }.notices.any { it.kind == DeskNoticeKind.REPLIED && it.pairing == samOnMatt } }
+    }
+
+    @Test fun aCardsNoTellsYouAsAYesDoes() {
+        val push = FakePushServer()
+        val matt = robot("Matt", push); val sam = robot("Sam", push)
+        val (samOnMatt, mattOnSam) = pair(matt, sam)
+        idle(matt, sam)
+        level(sam, mattOnSam, LinkCapability.EVENTS, LinkLevel.ASK)
+        val changed = java.util.concurrent.CopyOnWriteArrayList<PlanState>()
+        eventHandlers.getValue("Matt").onChange = { p, _ -> changed += p.state }
+        val a = on(matt) { it.propose(samOnMatt, EventFields("Dinner", listOf(at(19), at(20)), 90)) }!!
+        until("a card") { sam.r.box.count() == 1 }
+        assertTrue(on(sam) { it.answer(it.view()!!.cards.single().id, DeskChoice.DECLINE) })
+        until("Matt's plan declined") { plan(matt, samOnMatt, a)?.state == PlanState.DECLINED }
+        until("Matt has Sam's No as an answer") { replies(matt).any { it.request?.body is EvDecline } }
+        assertEquals(DeskState.REPLIED, replies(matt).single { it.request?.body is EvDecline }.entry.state)
+        until("Matt is told Sam answered") { on(matt) { it.notices() }.notices.any { it.kind == DeskNoticeKind.REPLIED && it.pairing == samOnMatt } }
+        until("onChange for the No") { PlanState.DECLINED in changed }
+        assertTrue(sam.cal.events.isEmpty() && matt.cal.events.isEmpty())
+        // A follow-up: the next plan's Yes still tells Matt, and Sam's No stays one answer.
+        val b = on(matt) { it.propose(samOnMatt, EventFields("Coffee", listOf(at(15)), 30)) }!!
+        until("a second card") { sam.r.box.count() == 1 }
+        assertTrue(on(sam) { it.answer(it.view()!!.cards.single().id, DeskChoice.YES) })
+        until("Matt's coffee accepted") { plan(matt, samOnMatt, b)?.state == PlanState.ACCEPTED }
+        until("two answers") { replies(matt).size == 2 }
+        assertEquals(1, replies(matt).count { it.request?.body is EvDecline })
+    }
+
     @Test fun aCancelOnOneSideTakesItOffTheOtherAndAWaitingCardGoes() {
         val push = FakePushServer()
         val matt = robot("Matt", push); val sam = robot("Sam", push)
@@ -438,5 +879,143 @@ class LinkCalendarHarnessTest {
         val again = LinkStateStore(sam.r.records).also { it.load() }
         val p = again.plans.values.single()
         assertEquals(a, p.id); assertEquals(mattOnSam, p.pairing); assertEquals(sam.cal.events.keys.single(), p.cal); assertTrue(p.aloneAt > 0)
+    }
+
+    // rem-5-c A ---------------------------------------------------------------------------------------------------------------
+
+    /**
+     * rem-5-c: the field this build keeps on a pairing's record for the caps bitmap it last sent that pairing (0, or null, for
+     * none: a record 1.4.3 wrote has no such note). The tester's seam for this round (fix-cr-14-rem-5-c Job 1), set by
+     * reflection so the class compiles on 8f8ba7e64, where the field isn't there and nothing reads it.
+     */
+    private val sentField = "sentCaps"
+
+    /** rem-5-c: [b]'s record for [pairing] as a pairing made on 1.4.3 leaves it: the peer's caps as 1.4.3 listed them, nothing sent. */
+    private fun madeOn143(b: Bot, pairing: String) {
+        b.r.n().onLinkThread {
+            val p = b.r.state.pairings[pairing]!!
+            p.caps = LinkCaps.bitmap(supported143)
+            p.javaClass.declaredFields.firstOrNull { it.name == sentField }?.let { f ->
+                f.isAccessible = true
+                when (f.type) { java.lang.Long.TYPE -> f.setLong(p, 0L); java.lang.Integer.TYPE -> f.setInt(p, 0); else -> f.set(p, null) }
+            }
+            b.r.state.put(p)
+        }.get(10, TimeUnit.SECONDS)
+    }
+
+    /**
+     * rem-5-c: [b]'s Robot starts again on the same phone, as after an update: its node closed, a new one over the same key,
+     * records and state, made as TestRobot's init makes it. Unlike a new TestRobot (round b: a new SoftLinkKey), its sessions open.
+     */
+    private fun startAgain(b: Bot, push: FakePushServer) {
+        val r = b.r
+        r.node!!.close()
+        r.node = LinkNode(r.stores, r.state, r.env, r.decoder, r.desk ?: r.sink, r.direct, r.tor, r.push, push.poster, r.log, { r.name })
+        r.desk?.attach(r.n().deskOut)
+        r.n().start(); r.n().wake()
+    }
+
+    private fun heldFor(b: Bot, pairing: String): Set<RequestType> {
+        var s = emptySet<RequestType>()
+        b.r.n().onLinkThread { s = LinkCaps.fromBitmap(b.r.state.pairings[pairing]!!.caps) }.get(10, TimeUnit.SECONDS)
+        return s
+    }
+
+    /**
+     * rem-5-c A: you and Sam paired before either of you updated (each record as [madeOn143] leaves it), then both Robots start
+     * on this build, no new pairing: each tells the other what it now lists, so "remind Sam on Friday to bring the tent" goes as
+     * rem.day and Sam's Robot reads it for Friday, in your zone and west of it, EN and FR (the card for a body with its day shows
+     * only the day: LinkRestTest.aCardForADayShowsThatDayAndNoTime). On 8f8ba7e64 caps go only at pairing and moves
+     * (LinkNode.kt:1351, 1408): your Robot keeps Sam's 1.4.3 caps, the first until fails, and Friday would go as rem.offer and
+     * be filed on Thursday for Sam.
+     */
+    @Test fun aPairingMadeOn143LearnsTheDayOnceBothUpdate() {
+        val push = FakePushServer()
+        val matt = robot("Matt", push); val got = FakeReminders()
+        val sam = robot("Sam", push) { st -> RemindersHandler(st, got) }
+        val (samOnMatt, mattOnSam) = pair(matt, sam)
+        idle(matt, sam)
+        level(sam, mattOnSam, LinkCapability.REMINDERS, LinkLevel.ASK)
+        madeOn143(matt, samOnMatt); madeOn143(sam, mattOnSam)
+        startAgain(matt, push); startAgain(sam, push)
+        idle(matt, sam)
+        until("your Robot learns, with no new pairing, that Sam's lists rem.day") { RequestType.REM_DAY in heldFor(matt, samOnMatt) }
+        until("Sam's Robot learns the same of yours") { RequestType.REM_DAY in heldFor(sam, mattOnSam) }
+        val seen = java.util.concurrent.CopyOnWriteArrayList<RemOffer>()
+        sam.r.reads = { p, c -> StandInParser.decode(p, c).also { (it as? RequestRead.Ok)?.request?.body?.let { b -> if (b is RemOffer) seen += b } } }
+        val old = java.util.TimeZone.getDefault()
+        try {
+            for (zone in listOf("America/Halifax", "America/Vancouver")) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+                for (said in listOf("remind Sam on Friday to bring the tent", "rappelle à Sam vendredi d'apporter la tente")) {
+                    val offer = remind(matt, samOnMatt, said) as RemOffer
+                    assertEquals("$said in $zone", RequestType.REM_DAY, offer.type)
+                    assertEquals("$said in $zone", friday(matt), offer.day)
+                    until("Sam's Robot in $zone reads \"$said\" for Friday") { seen.any { it.text == offer.text && it.day == friday(matt) } }
+                }
+            }
+        } finally { java.util.TimeZone.setDefault(old) }
+    }
+
+    /**
+     * rem-5-c guard: Sam's Robot stays on 1.4.3 ([as143], 1.4.3's types) while yours updates and starts again: Sam's gets your
+     * caps and keeps working, your Robot still holds Sam's 1.4.3 caps, and "remind Sam on Friday" goes as rem.offer with no
+     * "day" and reaches Sam's Robot, in both zones, EN and FR. On 8f8ba7e64 nothing is sent at start: the first until fails.
+     * (Sam's Robot here runs this build's code reading as 1.4.3: a fix that has a Robot answer caps with its own would make it
+     * list this build's types, which a real 1.4.3 never sends.)
+     */
+    @Test fun aRobotOn143KeepsWorkingAfterYourCaps() {
+        val push = FakePushServer()
+        val matt = robot("Matt", push); val got = FakeReminders()
+        val sam = robot("Sam", push) { st -> object : DeskHandler by RemindersHandler(st, got) { override val types = setOf(RequestType.REM_OFFER) } }
+        val (samOnMatt, mattOnSam) = pair(matt, sam)
+        idle(matt, sam)
+        level(sam, mattOnSam, LinkCapability.REMINDERS, LinkLevel.ASK)
+        madeOn143(matt, samOnMatt); madeOn143(sam, mattOnSam)
+        sam.r.reads = ::as143
+        startAgain(matt, push)
+        idle(matt, sam)
+        until("Sam's Robot on 1.4.3 gets your caps") { RequestType.REM_DAY in heldFor(sam, mattOnSam) }
+        assertEquals("your Robot still holds Sam's 1.4.3 caps", supported143, heldFor(matt, samOnMatt))
+        val old = java.util.TimeZone.getDefault()
+        var n = 0
+        try {
+            for (zone in listOf("America/Halifax", "America/Vancouver")) {
+                java.util.TimeZone.setDefault(java.util.TimeZone.getTimeZone(zone))
+                for (said in listOf("remind Sam on Friday to bring the tent", "rappelle à Sam vendredi d'apporter la tente")) {
+                    val offer = remind(matt, samOnMatt, said) as RemOffer; n++
+                    assertEquals("$said in $zone", RequestType.REM_OFFER, offer.type)
+                    assertNull("$said in $zone", offer.day)
+                    until("Sam's Robot on 1.4.3 in $zone has \"$said\"") { sam.r.box.count() + got.added.size == n }
+                }
+            }
+        } finally { java.util.TimeZone.setDefault(old) }
+    }
+
+    /**
+     * rem-5-c guard: your Robot tells Sam's what it lists once after the update, and not again at its next start while the list
+     * is the same (an eta.tell sent after that start lands with no caps before it). On 8f8ba7e64 none goes: the first until fails.
+     */
+    @Test fun capsGoOnceAndNotAgainWhileTheListStaysTheSame() {
+        val push = FakePushServer()
+        val matt = robot("Matt", push); val sam = robot("Sam", push)
+        val (samOnMatt, mattOnSam) = pair(matt, sam)
+        idle(matt, sam)
+        madeOn143(matt, samOnMatt); madeOn143(sam, mattOnSam)
+        val caps = java.util.Collections.synchronizedSet(HashSet<String>()); val etas = java.util.Collections.synchronizedSet(HashSet<String>())
+        sam.r.reads = { p, c -> StandInParser.decode(p, c).also { (it as? RequestRead.Ok)?.request?.let { q ->
+            if (q.body.type == RequestType.of("caps")) caps += q.id
+            if (q.body is app.heyrobot.core.link.requests.EtaTell) etas += q.id
+        } } }
+        startAgain(matt, push)
+        idle(matt, sam)
+        until("Sam's Robot gets your caps after the update") { caps.size == 1 }
+        startAgain(matt, push)
+        idle(matt, sam)
+        send(matt, samOnMatt, app.heyrobot.core.link.requests.EtaTell(5, "the cottage"))
+        until("Sam's Robot gets the eta.tell") { etas.size == 1 }
+        idle(matt, sam)
+        assertEquals("caps sent to Sam's Robot, the list unchanged since", 1, caps.size)
+        assertTrue(mattOnSam.isNotEmpty())
     }
 }

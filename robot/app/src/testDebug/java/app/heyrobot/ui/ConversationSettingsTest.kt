@@ -24,7 +24,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.showSettings
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -54,7 +54,7 @@ class ConversationSettingsTest {
 
     @Test fun theSwitchesAndChoicesWriteTheirSettings() {
         val host = open()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         var want = RobotSettings()
         for ((title, change) in listOf<Pair<String, (RobotSettings) -> RobotSettings>>(
             "Live words" to { it.copy(convPartials = false) },
@@ -90,7 +90,7 @@ class ConversationSettingsTest {
         rule.onRow("Test translation speed").assertIsNotEnabled()
         rule.onNodeWithContentDescription("Download the fast translation engine").performClick()
         assertEquals(listOf("voiceDownload ${VoiceBundle.SPEAKERS}", "mtDownload"), log)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun theReminderAndTheConsentText() {
@@ -127,6 +127,6 @@ class ConversationSettingsTest {
         rule.onRow("Afficher le rappel de nouveau").performClick()
         assertEquals("say Le rappel s’affichera avant la prochaine transcription.", log.last())
         rule.scrollToText("donnée biométrique", substring = true)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 }

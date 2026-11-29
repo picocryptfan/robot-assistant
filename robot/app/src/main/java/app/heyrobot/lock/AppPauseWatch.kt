@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import app.heyrobot.core.RLog
+import app.heyrobot.core.writeAtomic
 import app.heyrobot.core.lock.GateFacts
 import app.heyrobot.core.pause.NeverPick
 import app.heyrobot.core.pause.PauseGate
@@ -39,10 +40,7 @@ object AppPauseWatch {
 
     /** [MAIN or :lock] Saves [s] (whole, through a temp file) and tells :lock, which turns window events on or off. */
     fun save(ctx: Context, s: PauseSettings): Boolean = try {
-        val f = file(ctx)
-        val tmp = File(f.parentFile, "$FILE.tmp")
-        tmp.writeText(s.encode())
-        if (!tmp.renameTo(f)) error("rename")
+        writeAtomic(file(ctx), s.encode())
         cached = null
         LockSignals.locksChanged(ctx)
         true

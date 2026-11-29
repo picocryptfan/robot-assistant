@@ -12,7 +12,7 @@ import java.io.File
  * is what shows each bound stops its crash; it needs a compiler and the network, so it isn't a unit test.
  */
 class EspeakPatchTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private fun text(path: String) = File(root, path).readText()
     private val patch by lazy { text("third_party/patches/espeak-ng-ed530aa1-robot.patch") }
     private val build by lazy { text("tools/build_sherpa.sh") }

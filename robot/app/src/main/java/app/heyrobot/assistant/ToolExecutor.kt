@@ -166,6 +166,14 @@ class ToolExecutor(private val ctx: Context, private val settings: RobotSettings
         }
     }
 
+    /** polish-rem-5-b 1: a helper's read_calendar reads only the phone's calendar: your private events stay on your own turns. */
+    fun prepareForHelper(action: Action.ReadCalendar): Prepared = try {
+        prepareRead(action, helper = true)
+    } catch (t: Throwable) {
+        RLog.w("tool_prepare", t, "tool" to action.tool)
+        Prepared.Refused(ActionStatus.FAILED, ToolStrings.somethingWrong())
+    }
+
     /** A helper's web_search (W4): WebTool's prepare with no town and the helpers switch read now. */
     fun prepareForHelper(action: Action.WebSearch): Prepared = try {
         web.prepare(action, helper = true)
@@ -233,7 +241,7 @@ class ToolExecutor(private val ctx: Context, private val settings: RobotSettings
         val shared = records && action is Action.SetAlarm && sharedAlarm(action.hour, action.minute)
         val r = try {
             when (action) {
-                is Action.SetTimer -> timer(action.seconds)
+                is Action.SetTimer -> timer(action.seconds, action.name)
                 is Action.SetAlarm -> alarm(action.hour, action.minute)
                 is Action.OpenApp -> openApp(action)
                 is Action.MapsSearch -> {
@@ -247,7 +255,7 @@ class ToolExecutor(private val ctx: Context, private val settings: RobotSettings
                     when {
                         saved != null -> savedRoute(saved)
                         action.nearest -> nearest(action.destination, navigate = true)
-                        else -> maps(action.destination, navigate = true)
+                        else -> maps(action.destination, navigate = true, route = action.drive)
                     }
                 }
                 is Action.Flashlight -> torch(action.on)
@@ -305,16 +313,15 @@ class ToolExecutor(private val ctx: Context, private val settings: RobotSettings
         return try { launch(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: ActivityNotFoundException) { false } catch (_: SecurityException) { false }
     }
 
-    private fun timer(seconds: Long): Executed {
+    private fun timer(seconds: Long, name: String = ""): Executed {
         // named-timers: Robot keeps it itself while Settings › Routines says so and it can ring (routines OwnTimerPanel).
-        app.heyrobot.assistant.routines.OwnTimerPanel.forTool(ctx, seconds)?.let { (ok, said) -> return Executed(if (ok) ActionStatus.DONE else ActionStatus.FAILED, said) }
+        app.heyrobot.assistant.routines.OwnTimerPanel.forTool(ctx, seconds, name)?.let { (ok, said) -> return Executed(if (ok) ActionStatus.DONE else ActionStatus.FAILED, said) }
         val i = Intent(AlarmClock.ACTION_SET_TIMER)
             .putExtra(AlarmClock.EXTRA_LENGTH, seconds.toInt())
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             .putExtra(AlarmClock.EXTRA_MESSAGE, "Robot")
         // fix-everyday-e: Android can't tell Robot about a clock's timers, so Robot keeps its own record (sys RobotTimers).
         return if (start(app.heyrobot.sys.RoutineFacts.toChosenClock(ctx, i)).also { if (it) app.heyrobot.sys.RobotTimers.set(ctx, seconds) }) {
-            app.heyrobot.sys.TodaySource.timerSet(ctx, seconds)
             Executed(ActionStatus.DONE, ToolStrings.timerSet("duration" to app.heyrobot.core.i18n.Arg.Seconds(seconds)))
         }
         else Executed(ActionStatus.FAILED, ToolStrings.noClockTimers())
@@ -376,16 +383,16 @@ class ToolExecutor(private val ctx: Context, private val settings: RobotSettings
         else Executed(ActionStatus.FAILED, ToolStrings.didntOpen("appName" to entry.label))
     }
 
-    /** Your maps app's search for [query] (sys MapsApps); [navigate]: the card says to tap Route for directions. */
-    private fun maps(query: String, navigate: Boolean): Executed = when (val o = MapsApps.open(ctx, MapsApps.search(ctx, query), launch = launch)) {
+    /** Your maps app's search for [query] (sys MapsApps); [navigate]: the card says to tap Route for directions; [route]: car mode's spoken place (D19-2). */
+    private fun maps(query: String, navigate: Boolean, route: Boolean = false): Executed = when (val o = MapsApps.open(ctx, MapsApps.search(ctx, query, route = route), launch = launch)) {
         MapsApps.Opened.Done -> Executed(ActionStatus.DONE, if (navigate) ToolStrings.mapsOpenedRoute() else ToolStrings.mapsOpened(), launchedApp = true)
         is MapsApps.Opened.Repick -> Executed(ActionStatus.FAILED, MapsApps.replacedText())
         MapsApps.Opened.None -> Executed(ActionStatus.FAILED, ToolStrings.noOrganicMaps())
     }
 
-    /** A route in your maps app (sys MapsApps); null when it opened (car mode remembers it for "Back to directions"). */
-    private fun route(from: Pair<Double, Double>?, to: Pair<Double, Double>, toName: String): Executed? =
-        when (MapsApps.open(ctx, MapsApps.route(ctx, from, ctx.getString(R.string.card_your_position), to, toName), launch = launch)) {
+    /** The place in your maps app (sys MapsApps: Organic Maps' place card, Google Maps' route, else geo:); null when it opened (car mode remembers it for "Back to map"). */
+    private fun route(to: Pair<Double, Double>, toName: String): Executed? =
+        when (MapsApps.open(ctx, MapsApps.route(ctx, to, toName), launch = launch)) {
             MapsApps.Opened.Done -> { app.heyrobot.assistant.car.CarModeController.routeOpened(); null }
             is MapsApps.Opened.Repick -> Executed(ActionStatus.FAILED, MapsApps.replacedText())
             MapsApps.Opened.None -> Executed(ActionStatus.FAILED, ToolStrings.noOrganicMaps())
@@ -404,13 +411,12 @@ class ToolExecutor(private val ctx: Context, private val settings: RobotSettings
         return Prepared.Ready(a)
     }
 
-    /** Organic Maps' route from where the phone is (when Robot may know it) to the saved place, else the place itself. */
+    /** The saved place in your maps app, as car mode opens it (no start point, so no location read: M-3.1). */
     private fun savedRoute(dest: NavDestination): Executed {
         val home = dest == NavDestination.Home
         val s = HandsFreeFiles.store(ctx).carSettings()
         val p = (if (home) s.home else s.work) ?: return Executed(ActionStatus.NOT_FOUND, CarNavigate.noPlaceText(home))
-        val here = if (CoarseLocation.granted(ctx)) CoarseLocation.find(ctx, ROUTE_FIX_MS, abort).fix else null
-        route(here?.let { it.lat to it.lon }, p.lat to p.lon, p.label)?.let { return it }
+        route(p.lat to p.lon, p.label)?.let { return it }
         return Executed(ActionStatus.DONE, HandsFreeStrings.routeReady(), launchedApp = true)
     }
 
@@ -432,7 +438,7 @@ class ToolExecutor(private val ctx: Context, private val settings: RobotSettings
     /**
      * "Directions to the nearest pharmacy" (0.4.0): where the phone is (coarse location), the Nominatim search server in
      * Settings (OpenStreetMap's unless you chose another) for that kind of place around it (two decimals, two searches at
-     * most, a second apart), the closest one, and Organic Maps' route to it. The card's line (saved) names no place; its
+     * most, a second apart), the closest one, opened in your maps app. The card's line (saved) names no place; its
      * body (shown, never saved) has the place, how far, and what was sent to which server. Anything in the way (no
      * location, no internet, nothing found): Organic Maps' search, as before, and the card says why. The log gets codes
      * and times, never the place.
@@ -457,7 +463,7 @@ class ToolExecutor(private val ctx: Context, private val settings: RobotSettings
         val f = r as NearbyLookup.Found
         val place = f.place
         if (abort.cancelled || !abort.claim()) return Executed(ActionStatus.DECLINED, TurnStrings.stopped())
-        route(f.lat to f.lon, place.lat to place.lon, place.name)?.let { return it }
+        route(place.lat to place.lon, place.name)?.let { return it }
         val far = Nearby.distanceText(f.metres, WeatherUnits.of(region))
         RLog.i("maps_nearest", "found" to true, "places" to f.places, "requests" to requests, "ms" to ms)
         val sent = ToolStrings.sentNear("server" to server.sentTo, "what" to what, "lat" to Nearby.coord(f.lat), "lon" to Nearby.coord(f.lon))
@@ -691,30 +697,41 @@ class ToolExecutor(private val ctx: Context, private val settings: RobotSettings
     private fun prepareEvent(a: Action.AddEvent): Prepared {
         val now = ZonedDateTime.now()
         // 1.4.2: a repeat in the words ("every second Friday") is read by Robot and written as the event's RRULE.
-        val (span, repeat) = when (val r = app.heyrobot.core.RepeatWords.eventTimes(a, now, settings.eventMinutes, lang)) {
-            is Read.Unreadable -> return Prepared.Refused(app.heyrobot.core.RepeatWords.status(r), r.why)
+        // fix-calendar-143-rc2 (review-143-rc1 item 6): a one-off whose time has gone: the card offers the next such day, by a tap.
+        var offered: Phrase? = null
+        val (span, repeat, moved) = when (val r = app.heyrobot.core.RepeatWords.eventTimes(a, now, settings.eventMinutes, lang)) {
+            is Read.Unreadable -> {
+                val next = (if (r.detail == Events.PASSED) app.heyrobot.core.EventOffer.next(a, now, settings.eventMinutes, lang) else null)
+                    ?: return Prepared.Refused(app.heyrobot.core.RepeatWords.status(r), r.why)
+                offered = InfoStrings.timePassedOffer("when" to EventText.spanText(next.start, next.end!!, next.allDay, now.year))
+                app.heyrobot.core.EventTimes(next, null)
+            }
             is Read.Ok -> r.value
         }
+        val offer = if (offered != null) setOf(AskWhy.PICK) else emptySet()
         // Robot adds it itself when it may write to a calendar; otherwise the calendar app's editor opens prefilled.
         val calendars = if (Calendars.readGranted(ctx) && Calendars.writeGranted(ctx)) Calendars.writable(ctx) else null
         val cal = calendars?.let { CalendarPick.choose(it, settings.eventCalendar) }
         // fix-calendar-repeat-f: the calendar chosen in Settings is gone: the card says where the event goes instead.
-        val gone = if (calendars != null && cal != null && CalendarPick.gone(calendars, settings.eventCalendar)) ToolStrings.chosenCalendarGone("calendar" to cal.name) else null
+        val gone = CalendarPick.note(offered ?: moved, if (calendars != null && cal != null && CalendarPick.gone(calendars, settings.eventCalendar)) ToolStrings.chosenCalendarGone("calendar" to EventText.calendarName(cal.name)) else null)
         if (cal == null && !HandOffApps.resolves(ctx, Calendars.editorIntent())) {
             return if (!Calendars.writeGranted(ctx)) Prepared.Refused(ActionStatus.NEEDS_PERMISSION, ToolStrings.allowCalendarWrite())
             else Prepared.Refused(ActionStatus.NO_APP, ToolStrings.noCalendarApp())
         }
         // 1.1, a dated reminder: its alert (9:00 on an all-day one's day, else at its time; none once that has passed), and
         // always its card. Without a calendar Robot may write to, the editor can't take the alert: the card says to add it there.
-        val alertAt = if (a.alert) EventAlert.at(span, now) else null
-        val plan = EventPlan(span.start, span.end!!, span.allDay, cal?.id, cal?.name, now.year, alertAt, repeat)
-        if (!a.alert) return Prepared.Ready(a.copy(plan = plan), noteText = gone, note = gone?.en())
-        return Prepared.Ready(a.copy(plan = plan), why = setOf(AskWhy.REMINDER), noteText = if (cal == null && alertAt != null) ToolStrings.addAlertInApp() else gone,
-            note = if (cal == null && alertAt != null) ToolStrings.addAlertInApp().en() else gone?.en())
+        // polish-rem-2 R-2.1: a passed alert is never dropped without a word (core EventAlert.plan).
+        val alert = if (a.alert) EventAlert.plan(span, repeat, now) else null
+        val alertAt = alert?.at
+        val plan = EventPlan(span.start, span.end!!, span.allDay, cal?.id, cal?.name, now.year, alertAt, repeat, alertPassed = a.alert && alertAt == null, reminder = a.reminder)
+        if (!a.alert) return Prepared.Ready(a.copy(plan = plan), why = offer, noteText = gone, note = gone?.en())
+        val note = CalendarPick.note(alert?.note, if (cal == null && alertAt != null) ToolStrings.addAlertInApp() else gone)
+        return Prepared.Ready(a.copy(plan = plan), why = setOf(AskWhy.REMINDER) + offer, noteText = note, note = note?.en())
     }
 
     private fun addEvent(a: Action.AddEvent): Executed {
-        val p = a.plan ?: return Executed(ActionStatus.FAILED, ToolStrings.couldntReadDate())
+        // polish-rem-2 R-2.2: an alert that passed while the card waited is neither written nor claimed (core EventAlert.confirmed).
+        val p = a.plan?.let { EventAlert.confirmed(it, ZonedDateTime.now()) } ?: return Executed(ActionStatus.FAILED, ToolStrings.couldntReadDate())
         if (p.calendarId != null) {
             // Any provider error (the calendar was removed while the card waited...) falls back to the editor.
             val added = try { Calendars.insert(ctx, a.title, p) } catch (t: Exception) { RLog.w("calendar_insert", t); null }
@@ -724,27 +741,49 @@ class ToolExecutor(private val ctx: Context, private val settings: RobotSettings
             if (added != null) app.heyrobot.sys.PrivateEventsFiles.recordAdded(ctx, added.id)
             if (added != null && records) Calendars.row(ctx, added.id)?.let { PanelCorrect.event(it) } // correct-last: as written
             if (added != null) app.heyrobot.sys.TodaySource.changed(ctx) // fix-today-review 3: the widget shows it now
-            if (added != null) return Executed(ActionStatus.DONE, ToolStrings.addedToCalendar(), spoken = EventText.added(a.title, p, added.alert))
+            if (added != null) {
+                // polish-rem-alerts: Robot's own alert for it (OwnAlerts), rung only where no app shows calendar alerts.
+                val shown = !added.alert || p.alertAt?.let { app.heyrobot.sys.OwnAlerts.added(ctx, added.id, it.toInstant().toEpochMilli(), a.title, lang) } ?: true
+                return Executed(ActionStatus.DONE, ToolStrings.addedToCalendar(), spoken = EventText.added(a.title, p, added.alert, ZonedDateTime.now(), shown))
+            }
         }
-        val opened = if (p.alertAt != null) ToolStrings.calendarAppOpenedAlert() else ToolStrings.calendarAppOpened()
+        val repeat = p.repeat
+        val opened = when { // fix-calendar-start-143: an editor may drop the repeat: never claim a series it didn't take
+            repeat != null -> ToolStrings.calendarAppOpenedRepeat("repeat" to repeat.text())
+            p.alertAt != null -> ToolStrings.calendarAppOpenedAlert()
+            else -> ToolStrings.calendarAppOpened()
+        }
         return if (start(Calendars.insertIntent(a.title, p))) Executed(ActionStatus.DRAFT_OPENED, opened, launchedApp = true)
         else Executed(ActionStatus.NO_APP, ToolStrings.noCalendarApp())
     }
 
-    private fun prepareRead(a: Action.ReadCalendar): Prepared {
-        if (!Calendars.readGranted(ctx)) return Prepared.Refused(ActionStatus.NEEDS_PERMISSION, ToolStrings.allowCalendarRead())
-        return when (val r = WhenParser.range(a.day, ZonedDateTime.now(), lang)) {
+    private fun prepareRead(a: Action.ReadCalendar, helper: Boolean = false): Prepared {
+        val r = WhenParser.range(a.day, ZonedDateTime.now(), lang)
+        // polish-rem-5 R-5.3: your private events answer without calendar access; with none in the range, Robot asks for it.
+        if (!Calendars.readGranted(ctx) && (helper || r !is Read.Ok || CalendarFormat.inRange(app.heyrobot.sys.TodaySource.day(ctx, ZonedDateTime.now(), r.value).events.orEmpty(), r.value).isEmpty()))
+            return Prepared.Refused(ActionStatus.NEEDS_PERMISSION, ToolStrings.allowCalendarRead())
+        return when (r) {
             is Read.Unreadable -> Prepared.Refused(ActionStatus.INVALID, r.why)
-            is Read.Ok -> Prepared.Ready(a.copy(range = r.value))
+            is Read.Ok -> Prepared.Ready(a.copy(range = r.value, phoneOnly = helper))
         }
     }
 
     private fun readCalendar(a: Action.ReadCalendar): Executed {
         val range = a.range ?: return Executed(ActionStatus.FAILED, ToolStrings.couldntReadDay())
-        if (!Calendars.readGranted(ctx)) return Executed(ActionStatus.NEEDS_PERMISSION, ToolStrings.allowCalendarRead())
-        val events = CalendarFormat.inRange(Calendars.events(ctx, range), range)
+        // polish-rem-5 R-5.3: the phone's events and your private ones (TodaySource.day, as Today and the brief read them).
+        val granted = Calendars.readGranted(ctx)
+        // polish-rem-5-b 1: a helper's read (phoneOnly) never opens the vault, with or without HelperTrust.
+        val day = if (a.phoneOnly) app.heyrobot.sys.TodaySource.DayEvents(if (!granted) null
+            else try { Calendars.events(ctx, range) } catch (t: Throwable) { RLog.w("tool_calendar", t); null }, privateLocked = false)
+            else app.heyrobot.sys.TodaySource.day(ctx, ZonedDateTime.now(), range)
+        val events = CalendarFormat.inRange(day.events ?: return if (granted) Executed(ActionStatus.FAILED, ToolStrings.couldntReadDay())
+            else Executed(ActionStatus.NEEDS_PERMISSION, ToolStrings.allowCalendarRead()), range)
+        if (!granted && events.isEmpty()) return Executed(ActionStatus.NEEDS_PERMISSION, ToolStrings.allowCalendarRead())
+        PanelPrivateEvents.hold(events)
         val results = CalendarFormat.results(events, range)
-        val detail = CalendarFormat.detailText(events.size, range)
+        val count = CalendarFormat.detailText(events.size, range)
+        // Locked, the vault can't open: say private events wait for the unlock, never that the day is empty.
+        val detail = if (day.privateLocked) Phrase.join(count, app.heyrobot.core.i18n.BriefStrings.privateLocked()) else count
         val body = if (results.isEmpty()) null else CalendarFormat.linesText(events, range)
         val spoken = if (results.isEmpty()) detail else Phrase.join(detail, CalendarFormat.linesText(events, range, spoken = true))
         return Executed(ActionStatus.DONE, detail, results = results, body = body, spoken = spoken)
@@ -1041,7 +1080,7 @@ class ToolExecutor(private val ctx: Context, private val settings: RobotSettings
         if (text.isNotEmpty()) HandOffIntents.copy(ctx, text, name)
         val i = HandOffIntents.intent(ctx, pkg, way, text) ?: return Executed(ActionStatus.NO_APP, AppHandOff.installText(name))
         RLog.i("hand_off_app", "way" to way, "claude" to (pkg == ClaudeAppLink.PACKAGE))
-        if (!start(i)) return Executed(ActionStatus.FAILED, ToolStrings.appDidntOpen("appName" to name))
+        if (!start(i)) return Executed(ActionStatus.FAILED, ToolStrings.didntOpen("appName" to name))
         return Executed(ActionStatus.DONE, AppHandOff.doneText(name, way, text), launchedApp = true)
     }
 
@@ -1051,7 +1090,5 @@ class ToolExecutor(private val ctx: Context, private val settings: RobotSettings
         const val HERE = "where you are" // l10n: not text (model prompt)
         /** The weather's status, detail and place beside its days, about. */
         const val PLACE_TOKENS = 60
-        /** How long the route to a saved place waits for where the phone is (car mode's 3 s). */
-        const val ROUTE_FIX_MS = 3_000L
     }
 }

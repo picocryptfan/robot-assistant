@@ -83,6 +83,19 @@ class SherpaTextToSpeech internal constructor(
 
     /** When (elapsedRealtime) the head should reach [written]: see [EchoGuard.headInGap]. */
     private var drainedAt = 0L
+    /** C-5.1: a turn instruction plays: the track pauses where it is, and plays on after it (TurnFocus's wait). */
+    private val waiter = TurnFocus.Waiter { wait ->
+        synchronized(trackLock) {
+            track?.let { t ->
+                try {
+                    if (wait) { if (t.playState == AudioTrack.PLAYSTATE_PLAYING) t.pause() }
+                    else if (t.playState == AudioTrack.PLAYSTATE_PAUSED && written > headLocked()) t.play()
+                } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    init { TurnFocus.addWaiter(waiter) }
     private val echo = EchoGuard(SAMPLE_RATE)
 
     /** E6: another app's pieces waiting for [worker], each run before Robot's next queued piece ([runAppWork]). */
@@ -212,6 +225,8 @@ class SherpaTextToSpeech internal constructor(
                 lastHead = -1
                 continue
             }
+            // C-5.1: a track paused for a turn instruction is waiting, not stuck (read before stateLock: TurnFocus's own lock).
+            val waits = TurnFocus.waiting
             val done = synchronized(stateLock) {
                 when {
                     queue.isNotEmpty() -> false
@@ -221,7 +236,7 @@ class SherpaTextToSpeech internal constructor(
                         // A track that stops moving (a routing change, a tiny tail under its start threshold) must
                         // not leave Robot "speaking" for ever.
                         val now = SystemClock.elapsedRealtime()
-                        if (head != lastHead) { lastHead = head; stuckSince = now }
+                        if (head != lastHead || waits) { lastHead = head; stuckSince = now }
                         if (playedOutLocked() || now - stuckSince > STUCK_MS) {
                             synchronized(trackLock) { resetTrackLocked() }
                             speaking = false
@@ -344,6 +359,11 @@ class SherpaTextToSpeech internal constructor(
         while (off < samples.size) {
             val n = synchronized(trackLock) {
                 if (gen != itemGen) return false
+                // C-5.1: while a turn instruction plays nothing more is written, and the track stays paused where it is.
+                if (TurnFocus.waiting) {
+                    if (t.playState == AudioTrack.PLAYSTATE_PLAYING) t.pause()
+                    return@synchronized 0
+                }
                 if (t.playState != AudioTrack.PLAYSTATE_PLAYING) t.play()
                 val w = t.write(samples, off, samples.size - off, AudioTrack.WRITE_NON_BLOCKING)
                 if (w > 0) {
@@ -487,6 +507,7 @@ class SherpaTextToSpeech internal constructor(
     }
 
     override fun release() {
+        TurnFocus.dropWaiter(waiter)
         stop()
         worker.execute {
             kokoro.release()

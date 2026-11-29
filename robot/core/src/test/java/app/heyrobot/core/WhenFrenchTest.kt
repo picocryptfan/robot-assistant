@@ -381,4 +381,101 @@ class WhenFrenchTest {
         // A French time already gone is refused like an English one.
         assertEquals(Read.Unreadable(Events.PASSED), Events.times(Action.AddEvent("x", "ce matin à 9 h"), now, 60, Lang.FR))
     }
+
+    // m18-1: « mon » (my) and « tue » (kills) are French words, never Monday or Tuesday. The guards first (pass on the base):
+    // « lundi » and « mardi » still name the days. Then fails on the base: Lexicon.FR is EN_WORDS plus FrenchWhen.WORDS, so
+    // « mon » is "monday" (When.kt:76, :87) and makes a dated mention.
+    @Test fun monAndTueAreNotDays() {
+        val wed = at(10, 21, 22)
+        assertEquals(java.time.LocalDate.of(2026, 10, 26), WhenParser.find("Mets mon réveil lundi à 7 h", wed, Lang.FR).first { it.dated }.span.start.toLocalDate())
+        assertEquals(java.time.LocalDate.of(2026, 10, 27), WhenParser.find("Rappelle-moi mardi d'appeler mon frère", wed, Lang.FR).first { it.dated }.span.start.toLocalDate())
+        val dated = listOf("appeler mon frère", "Rappelle-moi d'appeler mon frère à 18 h", "Mets mon cadran à 6 h", "ce bruit me tue",
+            "Mon rendez-vous est à 15 h").filter { w -> WhenParser.find(w, wed, Lang.FR).any { it.dated } }
+        assertEquals(emptyList<String>(), dated)
+    }
+
+    // The same in French (question 1: reminders too): « demain » said before 05:00 is the coming day. The guard first
+    // (passes on the base): at 05:30 it is the next day. Then fails on the base: « demain » is "tomorrow", always plus a day.
+    @Test fun demainSaidAfterMidnightIsTheComingDay() {
+        timed("demain à 9 h", at(10, 21, 9), n = at(10, 20, 5, 30))
+        val late = at(10, 20, 0, 30)
+        timed("demain à 9 h", at(10, 20, 9), n = late)
+        timed("demain matin à 8 h 30", at(10, 20, 8, 30), n = at(10, 20, 3, 0))
+        day("demain", 10, 20, n = late)
+    }
+
+    // ------------------------------------------------------------------ fix-cr-14-rem-1-c, written before the fix
+
+    // Break 1 in French: before 05:00 « après-demain » counts from the coming day, as « demain » does. The guard first (passes
+    // on the base): at 05:30 it is two days on. Then fails on the base: « après-demain » maps to "day after tomorrow", which
+    // When.kt:255 counts from the calendar date.
+    @Test fun apresDemainSaidAfterMidnightCountsFromTheComingDay() {
+        timed("après-demain à 9 h", at(10, 22, 9), n = at(10, 20, 5, 30))
+        val late = at(10, 20, 0, 30)
+        timed("après-demain à 9 h", at(10, 21, 9), n = late)
+        day("après-demain", 10, 21, n = late)
+        // 1 Nov 2026, 01:30 comes twice (ADT, then AST): both are before 05:00.
+        timed("après-demain à 9 h", at(11, 2, 9), n = at(11, 1, 1, 30))
+        timed("après-demain à 9 h", at(11, 2, 9), n = at(11, 1, 1, 30).withLaterOffsetAtOverlap())
+    }
+
+    // Break 2 in French: « demain » before 05:00 at a time already past is the next day. The guard first (passes on the
+    // base): 7 h du matin at 04:30 is this morning (a lone « 7 h » is 19:00, as "at 7"). Then fails on the base: When.kt:310 makes « demain » today whatever the time.
+    @Test fun demainAtATimeAlreadyPastIsTheNextDay() {
+        val n = at(10, 20, 4, 30)
+        timed("demain à 7 h du matin", at(10, 20, 7), n = n)
+        timed("demain à 2 h du matin", at(10, 21, 2), n = n)
+        timed("demain à 4 h 15 du matin", at(10, 21, 4, 15), n = n)
+    }
+
+    // Break 3 in French: « plutôt » leads a time, as « à » does (the main session's call, 21 Nov). The guards first (pass on
+    // the base): an h time is never bare. Then fails on the base: a lone number after « plutôt » is bare (When.kt:383) and
+    // « plutôt » isn't in LEADS (:552).
+    @Test fun plutotLeadsATime() {
+        val n = at(10, 20, 22, 0)
+        fun hit(w: String, h: Int, m: Int) = WhenParser.find(w, n, Lang.FR).any { it.clock && it.span.end == null && it.sameTime(h, m) }
+        assertTrue(hit("non, plutôt 6 h 30 demain", 6, 30))
+        assertTrue(hit("non, mets-le à 7 h demain", 7, 0))
+        val miss = listOf("non, plutôt 7" to 7, "plutôt 7 demain" to 7, "Non, plutôt 8" to 8).filterNot { (w, h) -> hit(w, h, 0) }
+            .map { (w, _) -> "$w: " + WhenParser.find(w, n, Lang.FR) }
+        assertEquals("", miss.joinToString("\n"))
+    }
+
+    // ------------------------------------------------------------------ fix-cr-14-rem-1-d, written before the fix
+
+    // Break 1 in French: before 05:00 a lone « 4 h » reads 16:00 (as « 7 h » reads 19:00), and that one reading decides the
+    // day too, so every hour lands on the coming day, as « 5 h » does, for a reminder and an event alike. Fails on the base
+    // at 02:00 and 04:30: When.kt:428-429 checks the morning hour but keeps the afternoon reading, so « demain à 4 h » said
+    // at 04:30 lands on Wednesday 16:00, a day late. Each miss: the words, when they were said, where they landed.
+    @Test fun demainAtAnUnmarkedHourBeforeFiveLandsOnTheComingDay() {
+        val said = listOf("demain à 1 h" to (13 to 0), "demain à 1 h 30" to (13 to 30), "demain à 2 h" to (14 to 0),
+            "demain à 3 h" to (15 to 0), "demain à 4 h" to (16 to 0), "Demain à 4 h 15" to (16 to 15), "demain à 5 h" to (17 to 0))
+        val miss = mutableListOf<String>()
+        for (n in listOf(at(10, 20, 0, 30), at(10, 20, 2, 0), at(10, 20, 4, 30))) for ((w, t) in said) {
+            val want = at(10, 20, t.first, t.second)
+            val reminder = (WhenParser.parse(w, n, Lang.FR) as? Read.Ok)?.value?.start
+            if (reminder != want) miss += "$w (${n.toLocalTime()}): $reminder"
+            val event = WhenParser.find("ajoute la réunion $w", n, Lang.FR).firstOrNull { it.clock }?.span?.start
+            if (event != want) miss += "ajoute la réunion $w (${n.toLocalTime()}): $event"
+        }
+        assertEquals("", miss.joinToString("\n"))
+    }
+
+    // Guards for break 1 in French (pass on the base): « 5 h » keeps the coming day before 05:00, « du matin » already gone
+    // is the next morning, and from 05:00 « demain » is the calendar's.
+    @Test fun demainAtFiveKeepsItsDay() {
+        for (n in listOf(at(10, 20, 0, 30), at(10, 20, 2, 0), at(10, 20, 4, 30))) timed("demain à 5 h", at(10, 20, 17), n = n)
+        timed("demain à 4 h du matin", at(10, 21, 4), n = at(10, 20, 4, 30))
+        timed("demain à 4 h", at(10, 21, 16), n = at(10, 20, 5, 30))
+    }
+
+    // Break 2 in French: in the second 01:30 of 1 Nov 2026 (UTC-4), « demain à 1 h 45 du matin » is 15 minutes away. The
+    // guard first (passes on the base): in the first 01:30 it is 15 minutes away too. Then fails on the base: the past check
+    // (When.kt:429) builds 01:45 at the first pass's offset (UTC-3), 45 minutes ago, so it lands on 2 Nov.
+    @Test fun demainInTheSecondPassOfTheHourChangeIsStillThisMorning() {
+        val first = at(11, 1, 1, 30); val second = first.withLaterOffsetAtOverlap()
+        fun lands(n: ZonedDateTime) = (WhenParser.parse("demain à 1 h 45 du matin", n, Lang.FR) as? Read.Ok)?.value?.start?.toInstant()
+        assertEquals(first.plusMinutes(15).toInstant(), lands(first))
+        assertEquals(second.plusMinutes(15).toInstant(), lands(second))
+    }
 }

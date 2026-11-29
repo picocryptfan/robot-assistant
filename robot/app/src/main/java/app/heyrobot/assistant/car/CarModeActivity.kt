@@ -16,6 +16,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -24,7 +25,6 @@ import app.heyrobot.assistant.MessagesLink
 import app.heyrobot.assistant.PanelController
 import app.heyrobot.assistant.handsfree.HandsFreeHub
 import app.heyrobot.assistant.music.PanelMusic
-import app.heyrobot.core.Abort
 import app.heyrobot.core.car.AppPin
 import app.heyrobot.core.car.CarArtHold
 import app.heyrobot.core.car.CarBeside
@@ -35,6 +35,7 @@ import app.heyrobot.core.car.CarWidget
 import app.heyrobot.core.car.CarWidgetNow
 import app.heyrobot.core.car.CarFourth
 import app.heyrobot.core.car.CarLayout
+import app.heyrobot.core.car.CarLook
 import app.heyrobot.core.car.CarMessagesNow
 import app.heyrobot.core.car.CarDirections
 import app.heyrobot.core.car.CarOpen
@@ -50,7 +51,6 @@ import app.heyrobot.lock.PhoneLockNow
 import app.heyrobot.sys.AppPages
 import app.heyrobot.sys.Assistant
 import app.heyrobot.sys.CarWidgets
-import app.heyrobot.sys.CoarseLocation
 import app.heyrobot.sys.EverydaySettingsStore
 import app.heyrobot.sys.MapsApps
 import app.heyrobot.sys.MusicApps
@@ -60,6 +60,7 @@ import app.heyrobot.ui.car.CarMusicUi
 import app.heyrobot.ui.car.CarScreenActions
 import app.heyrobot.ui.car.CarScreenState
 import app.heyrobot.ui.car.CarSheet
+import app.heyrobot.ui.car.CarTurnState
 import app.heyrobot.ui.car.CarTurnUi
 import app.heyrobot.ui.common.ReplyOp
 import app.heyrobot.ui.theme.RobotTheme
@@ -80,6 +81,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.viewinterop.AndroidView
 import app.heyrobot.ui.common.CoveredTouches
 import app.heyrobot.ui.common.filterObscuredTouches
+import app.heyrobot.core.car.NavDestination
+import app.heyrobot.ui.car.CarNextTurn
+import app.heyrobot.ui.car.CarPlaces
 
 // VOICE PROCESS (0.8). The car screen, not exported, in :voice where car mode is: big buttons, and what Robot has to say in
 // the information panel. Its own card in Recents, "Car mode" with Robot's icon, gone when car mode ends; swiping the card only
@@ -116,6 +120,8 @@ class CarModeActivity : ComponentActivity() {
     private var turnGoes: Job? = null
     private var music = CarMusicUi()
     private var pinned: MusicApp? = null
+    /** fix-car-pair-143-b: the switch's first app is gone or re-signed (MusicApps.check), so its button offers the second. */
+    private var switchFirstGone = false
     /** The app the tile's name opens, and whether the tile shows a session Android told us of. */
     private var opens: String? = null
     private var fromSessions = false
@@ -124,15 +130,29 @@ class CarModeActivity : ComponentActivity() {
     private var secureNow = false
     /** The bottom screen's widget, and whether its swap shows the media player instead. */
     private lateinit var widgets: CarWidgetHost
-    private var swapped = false
+    private var swapped: Boolean
+        get() = CarModeController.bottomSwapped
+        set(v) { CarModeController.swapBottom(v) }
+    /** car-directions-2: your maps app's next turn while the car screen shows Directions, in RAM (people.DirectionsBridge). */
+    private var nextTurn: CarNextTurn? = null
+    /** Between onStart and onStop: the turn link follows Directions while split screen comes and goes. */
+    private var started = false
+    private val turns by lazy { CarTurnLink(this) { t -> nextTurn = t; refresh() } }
     private var messages = CarMessagesNow()
     private var link: MessagesLink? = null
-    private val watcher: () -> Unit = { refresh() }
+    /** The Directions panel's line, from the main process (people.DirectionsPanelTap); until it answers, the plain line. */
+    private var directionsNow = app.heyrobot.core.car.CarDirectionsNow(realtime = true)
+    private var directionsLink: MessagesLink? = null
+    private val watcher: () -> Unit = { reopenIfDue(); refresh() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Recents can reopen this screen in a fresh :voice, before anything else has started the hub.
         app.heyrobot.assistant.VoiceHub.init(this)
-        enableEdgeToEdge()
+        // polish-car-1-f (F2): a dark car screen has dark bars on a light phone too; Follow the phone follows it.
+        if (HandsFreeHub.car.settings.look == CarLook.DARK) {
+            val bars = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
+        } else enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // Its Yes or Send acts at once: a tap through another app's window is refused (review-panel-covered).
         window.filterObscuredTouches()
@@ -149,12 +169,18 @@ class CarModeActivity : ComponentActivity() {
                     delay(SESSIONS_MS)
                     showMusic(pinnedToo = fromSessions)
                     showMessages()
+                    showDirections()
                 }
             }
         }
         setContent {
-            RobotTheme {
+            // polish-car-1 (C-1.3): dark unless you chose to follow the phone.
+            val dark = look.value == CarLook.DARK || isSystemInDarkTheme()
+            // F6 (check-polish-car-1): the bars follow the same look, also after it changes in Settings mid-drive.
+            androidx.compose.runtime.SideEffect { bars(dark) }
+            RobotTheme(dark = dark) {
                 CarModeScreen(ui.value, CarScreenActions(
+                    home = { navigateHome() }, work = { navigateHome(NavDestination.Work) }, gas = { gas() },
                     // Talk again in a turn with no panel ends the turn and Robot's words, as closing the panel would; a reply in
                     // its 3 seconds or on its way still goes first (fix-car-stay-f).
                     talk = { if (CarModeController.quietTurn) PanelController.hideAfterAnnouncement(words = false) else CarModeController.talk() },
@@ -180,10 +206,27 @@ class CarModeActivity : ComponentActivity() {
         }
     }
 
+    /** F6: the car look as last read (onCreate, then each onStart), so a change in Settings redraws the screen and its bars. */
+    private val look by lazy { androidx.compose.runtime.mutableStateOf(HandsFreeHub.car.settings.look) }
+
+    private fun bars(dark: Boolean) = androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).run {
+        isAppearanceLightStatusBars = !dark
+        isAppearanceLightNavigationBars = !dark
+    }
+
     override fun onStart() {
         super.onStart()
+        look.value = HandsFreeHub.car.settings.look
         CarModeController.screenUp = true
         widgets.start()
+        started = true
+        charging = pluggedNow()
+        try {
+            registerReceiver(power, android.content.IntentFilter().apply { addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED) },
+                null, null, android.content.Context.RECEIVER_NOT_EXPORTED)
+        } catch (_: Throwable) {}
+        keepOn()
+        if (layout().infoNow(isInMultiWindowMode) == CarInfo.DIRECTIONS) turns.start()
         CarModeController.bottomScreen = { p -> bottomVoice(p) }
         CarModeController.besideOpener = { i -> CarSplitOpen.start(this, i).also { if (it) openedBeside(i) } }
     }
@@ -204,6 +247,7 @@ class CarModeActivity : ComponentActivity() {
         app.heyrobot.ui.common.RobotToast.up(this) { said = it; refresh() }
         if (CarModeController.takeRefusedSplit()) said = getString(R.string.car_split_refused)
         refresh()
+        reopenIfDue()
         loadMusic()
         lifecycleScope.launch { showMessages() }
     }
@@ -218,6 +262,9 @@ class CarModeActivity : ComponentActivity() {
         app.heyrobot.ui.common.RobotToast.down(this)
         CarModeController.screenUp = false
         widgets.stop()
+        started = false
+        try { unregisterReceiver(power) } catch (_: Throwable) {}
+        turns.stop()
         CarModeController.bottomScreen = null
         CarModeController.besideOpener = null
         val since = SystemClock.elapsedRealtime() - besideAt
@@ -225,6 +272,7 @@ class CarModeActivity : ComponentActivity() {
         if (app.heyrobot.core.car.CarSplit.covered(isInMultiWindowMode, isFinishing, since)) CarModeController.splitRefused()
         sheet = null
         messages = CarMessagesNow()
+        directionsNow = app.heyrobot.core.car.CarDirectionsNow(realtime = true)
         forgetPictures()
         refresh()
         super.onStop()
@@ -241,6 +289,9 @@ class CarModeActivity : ComponentActivity() {
         forgetPictures()
         link?.close()
         link = null
+        directionsLink?.close()
+        directionsLink = null
+        directionsNow = app.heyrobot.core.car.CarDirectionsNow(realtime = true)
         CarModeController.unwatch(watcher)
         super.onDestroy()
     }
@@ -342,6 +393,12 @@ class CarModeActivity : ComponentActivity() {
     /** "swap the bottom", "put Spotify's widget on the bottom": the widget Robot has, never a new one (only a tap binds one). */
     private fun bottomVoice(p: CarHalvesPhrase): CarBottomSaid {
         val l = layout()
+        // car-directions-2: with Directions set, "swap the bottom" trades it for the media player, as the corner button does.
+        if (l.infoNow(isInMultiWindowMode) == CarInfo.DIRECTIONS && p !is CarHalvesPhrase.WidgetOnBottom) return when {
+            mapsCloses() -> CarBottomSaid.CLOSED
+            !l.swapsBottom(isInMultiWindowMode, locked = false, phoneLockCloses = false) -> CarBottomSaid.SET_UP
+            else -> { runOnUiThread { swapped = !swapped; refresh() }; CarBottomSaid.DONE }
+        }
         val w = l.widget?.takeIf { l.info == CarInfo.WIDGET }
         val named = p !is CarHalvesPhrase.WidgetOnBottom || (w != null && p.means(w.app.label))
         return when {
@@ -375,22 +432,27 @@ class CarModeActivity : ComponentActivity() {
         when (val t = CarBeside.tap(layout().fourth, ui.value.back, ui.value.swap, CarMusicChoice.of(pinned, podcast))) {
             CarBeside.Tap.Maps -> maps()
             CarBeside.Tap.Home -> navigateHome()
-            is CarBeside.Tap.Follow -> follow(t.choice)
+            is CarBeside.Tap.Follow -> t.choice.let { c -> if (layout().fourth is CarFourth.Switch && c is CarMusicChoice.Open) openApp(c.app, switch = true) else follow(c) }
         }
     }
 
     /** The app you pinned on the fourth button, beside this screen: through the locks, and only while signed as when you pinned it. */
     /** [screen]: a widget tap's own screen, opened beside instead of the launcher entry when CarWidgetScreen allows. */
-    private fun openApp(app: MusicApp, screen: IntentSender? = null) {
+    /** [switch]: the fourth button's switch between two apps (feat-car-pair-143), whose app that won't open changes nothing. */
+    private fun openApp(app: MusicApp, screen: IntentSender? = null, switch: Boolean = false) {
         val lockOn = PhoneLockNow.on(this)
-        val no = closed(CarOpen.app(app.pkg, Assistant.keyguard(this), CarModeController.trusted, lockOn, if (lockOn) PhoneLockNow.apps(this) else emptySet()))
+        // fix-car-pair-143-b: the switch's maps app takes the Maps button's gate ("maps in car"), as resume does.
+        val no = if (switch && app.pkg == mapsPkg) closed(CarOpen.maps(Assistant.keyguard(this), CarModeController.trusted, lockOn, lockOn && PhoneLockNow.mapsInCar(this)))
+            else closed(CarOpen.app(app.pkg, Assistant.keyguard(this), CarModeController.trusted, lockOn, if (lockOn) PhoneLockNow.apps(this) else emptySet()))
         val i = if (no == null && MusicApps.check(this, app) == MusicApps.PinNow.OK) packageManager.getLaunchIntentForPackage(app.pkg) else null
         val opened = i != null && (screen != null && CarWidgetScreen.send(this, screen, app.pkg) || CarSplitOpen.start(this, i))
         said = no ?: if (opened) "" else getString(R.string.car_fourth_gone, app.label)
         // review-car-widget-taps M1: a tap's open arms the covered check as a voice open does (openedBeside), so one
         // that lands over the car screen instead of beside it brings the car screen back (onStop). On the main thread.
         if (opened) besideAt = SystemClock.elapsedRealtime()
-        CarBeside.appOpen(app.pkg, opened, no != null, CarModeController.lastBeside)?.let { CarModeController.besideOpened(it) }
+        // feat-car-pair-143: the switch's app that won't open records nothing, so the button stays as it was.
+        if (switch && app == (layout().fourth as? CarFourth.Switch)?.first && i == null && no == null) switchFirstGone = true
+        if (!switch || opened) CarBeside.appOpen(app.pkg, opened, no != null, CarModeController.lastBeside)?.let { CarModeController.besideOpened(it) }
         refresh()
     }
 
@@ -421,15 +483,54 @@ class CarModeActivity : ComponentActivity() {
         refresh()
     }
 
+    /**
+     * 1.4: your maps app's next turn, only while the Directions panel shows and your maps app may open now (the locks, as the
+     * Maps button); with Real-time off the panel says how to turn it on. In RAM for the screen, never logged or sent.
+     */
+    private suspend fun showDirections() {
+        // Directions standing in for Media is not asked: the gate's test (DirectionsTap.on, the stored choice) refuses its notices (c14c-B1).
+        if (layout().info != CarInfo.DIRECTIONS || layout().slotNow(isInMultiWindowMode, widgetOff(), phoneLockCloses = false, swapped = swapped) != CarInfo.DIRECTIONS) {
+            directionsLink?.close(); directionsLink = null
+            directionsNow = app.heyrobot.core.car.CarDirectionsNow(realtime = true)
+            return
+        }
+        val open = withContext(Dispatchers.IO) {
+            val lockOn = PhoneLockNow.on(this@CarModeActivity)
+            CarOpen.maps(Assistant.keyguard(this@CarModeActivity), CarModeController.trusted, lockOn, lockOn && PhoneLockNow.mapsInCar(this@CarModeActivity)) == CarOpen.Gate.OPEN
+        }
+        val l = directionsLink ?: MessagesLink(this).also { directionsLink = it }
+        val now = withTimeoutOrNull(MESSAGES_MS) { l.directions(mapsPkg) } ?: app.heyrobot.core.car.CarDirectionsNow(realtime = true)
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        // An unbound listener is asked to bind by the main process at each look (people.DirectionsPanelTap.look).
+        directionsNow = now.copy(line = now.line.takeIf { open })
+        refresh()
+    }
+
     private fun layout(): CarLayout = HandsFreeHub.car.settings.layout
 
     /** The position first (3 s at most), then the route to home in your maps app, beside this screen. */
-    private fun navigateHome() {
+    /** car-directions-2, Nearest gas: your maps app's own search beside this screen, through the Maps tile's gate. */
+    private fun gas() {
+        val lockOn = PhoneLockNow.on(this)
+        val no = closed(CarOpen.maps(Assistant.keyguard(this), CarModeController.trusted, lockOn, lockOn && PhoneLockNow.mapsInCar(this)))
+        val o = if (no == null) MapsApps.open(this, MapsApps.search(this, getString(R.string.car_gas_search), route = false), launch = { CarSplitOpen.start(this, it) }) else null
+        said = no ?: when (o) {
+            MapsApps.Opened.Done -> { CarModeController.besideOpened(CarBeside.Last.Map); "" }
+            is MapsApps.Opened.Repick -> spoken(MapsApps.replacedText(), HandsFreeHub.lang)
+            else -> spoken(HandsFreeStrings.noOrganicMaps(), HandsFreeHub.lang)
+        }
+        refresh()
+    }
+
+    /** Phone lock closes your maps app now: Directions shows the media player and has no swap. */
+    private fun mapsCloses(): Boolean {
+        val lockOn = PhoneLockNow.on(this)
+        return CarOpen.maps(Assistant.keyguard(this), CarModeController.trusted, lockOn, lockOn && PhoneLockNow.mapsInCar(this)) == CarOpen.Gate.PHONE_LOCK
+    }
+
+    private fun navigateHome(to: NavDestination = NavDestination.Home) {
         lifecycleScope.launch {
-            val here = withContext(Dispatchers.IO) {
-                try { CoarseLocation.find(this@CarModeActivity, 3_000L, Abort(4_000L)).fix?.let { it.lat to it.lon } } catch (_: Throwable) { null }
-            }
-            said = withContext(Dispatchers.IO) { CarModeController.navigateHome(this@CarModeActivity, here) }
+            said = withContext(Dispatchers.IO) { CarModeController.navigateHome(this@CarModeActivity, to) }
             refresh()
         }
     }
@@ -441,7 +542,7 @@ class CarModeActivity : ComponentActivity() {
         CarOpen.Gate.UNLOCK -> spoken(HandsFreeStrings.unlockOnce(), HandsFreeHub.lang)
     }
 
-    /** The Maps tile ("Back to directions" after a route): your maps app forward as it was, beside this screen. */
+    /** The Maps tile ("Back to map" after a route): your maps app forward as it was, beside this screen. */
     private fun maps() {
         val lockOn = PhoneLockNow.on(this)
         val no = closed(CarOpen.maps(Assistant.keyguard(this), CarModeController.trusted, lockOn, lockOn && PhoneLockNow.mapsInCar(this)))
@@ -449,6 +550,34 @@ class CarModeActivity : ComponentActivity() {
         said = no ?: if (back) "" else spoken(HandsFreeStrings.noOrganicMaps(), HandsFreeHub.lang)
         if (back) CarModeController.besideOpened(CarBeside.Last.Map)
         refresh()
+    }
+
+    /**
+     * feat-car-resume-143: back in the same car, what was beside this screen comes back beside it (CarSplitOpen), through
+     * the same locks as its button: the only app Robot opens by itself, as you asked. Locked, it waits for your unlock.
+     */
+    private fun reopenIfDue() {
+        if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
+        val last = CarModeController.takeReopen() ?: return
+        val lockOn = PhoneLockNow.on(this)
+        val keyguard = Assistant.keyguard(this)
+        val gate = when (last) {
+            CarBeside.Last.Map -> CarOpen.maps(keyguard, CarModeController.trusted, lockOn, lockOn && PhoneLockNow.mapsInCar(this))
+            is CarBeside.Last.App -> CarOpen.app(last.pkg, keyguard, CarModeController.trusted, lockOn, if (lockOn) PhoneLockNow.apps(this) else emptySet())
+            else -> return
+        }
+        if (gate == CarOpen.Gate.UNLOCK) return CarModeController.keepReopen(last)
+        if (gate != CarOpen.Gate.OPEN) return
+        val opened = when (last) {
+            is CarBeside.Last.App -> {
+                val pin = (layout().fourth as? CarFourth.App)?.app?.takeIf { it.pkg == last.pkg } ?: pinned?.takeIf { it.pkg == last.pkg }
+                    ?: (layout().fourth as? CarFourth.Switch)?.let { s -> listOf(s.first, s.second).firstOrNull { it.pkg == last.pkg } }
+                val i = if (pin == null || MusicApps.check(this, pin) == MusicApps.PinNow.OK) packageManager.getLaunchIntentForPackage(last.pkg) else null
+                i != null && CarSplitOpen.start(this, i)
+            }
+            else -> MapsApps.bringForward(this, adjacent = false) { CarSplitOpen.start(this, it) }
+        }
+        if (opened) besideAt = SystemClock.elapsedRealtime()
     }
 
     /** The tile's app name: the app it names, beside this screen, when the locks leave it open. */
@@ -494,6 +623,7 @@ class CarModeActivity : ComponentActivity() {
         val counted = sessions.filter { it.playing || it.pkg in seen || it.pkg == app?.pkg }
         if (counted.isEmpty() && !pinnedToo) return refresh()
         podcast = settings.podcastApp?.takeIf { pinNow(it) == AppPin.OK }
+        switchFirstGone = (layout().fourth as? CarFourth.Switch)?.let { s -> withContext(Dispatchers.IO) { MusicApps.check(this@CarModeActivity, s.first) } != MusicApps.PinNow.OK } ?: false
         mapsPkg = withContext(Dispatchers.IO) { MapsApps.app(this@CarModeActivity) }
         val song = if (counted.isEmpty() && pin == AppPin.OK) PanelMusic.carSong() else null
         val asked = counted.isEmpty() && pin == AppPin.OK && PanelMusic.carReported()
@@ -508,9 +638,11 @@ class CarModeActivity : ComponentActivity() {
         val iconOf = session ?: shown.opens
         val icon = iconOf?.let { iconFor(it) }
         fourthIcon = (layout().fourth as? CarFourth.App)?.let { iconFor(it.app.pkg) }
+        (layout().fourth as? CarFourth.Switch)?.let { iconFor(it.first.pkg); iconFor(it.second.pkg) }
         onTile = session
         listOfNotNull(pinned, podcast).forEach { iconFor(it.pkg) }
         music = shown.ui.copy(playing = shown.ui.playing || asked, art = art, icon = icon)
+        CarModeController.tileNow(onTile ?: opens, music.playing, pinned?.pkg)
         refresh()
     }
 
@@ -534,7 +666,8 @@ class CarModeActivity : ComponentActivity() {
         val shown = turnHold.next(now?.ui?.let(::refusedShown), CarTurnLines.kept(now), SystemClock.elapsedRealtime())
         turnGoes?.cancel()
         if (now == null && shown != null) turnGoes = lifecycleScope.launch { delay(TURN_LINE_MS); refresh() }
-        return shown
+        // A line kept after its turn: Robot is no longer listening, working or speaking, so Talk goes back to idle (C-2.1).
+        return if (now == null) shown?.let { it.copy(state = it.state.takeIf { s -> s == CarTurnState.PROBLEM }) } else shown
     }
 
     /** M1: for a few seconds after a refused Yes, that card's words say why (the screen's own place for them); no other card's. */
@@ -544,6 +677,25 @@ class CarModeActivity : ComponentActivity() {
         return t.copy(ask = ask.copy(text = getString(res)))
     }
 
+    /** polish-car-1 (C-1.2): plugged in or not, from onStart's sticky battery state and the power broadcasts after it. */
+    private var charging = false
+    private val power = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: android.content.Context, i: Intent) {
+            charging = i.action == Intent.ACTION_POWER_CONNECTED
+            keepOn()
+        }
+    }
+
+    private fun pluggedNow(): Boolean = try {
+        (registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(android.os.BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+    } catch (_: Throwable) { false }
+
+    /** "Keep the screen on": Never, While charging or Always, applied again at each plug and unplug while the car screen is up. */
+    private fun keepOn() {
+        if (HandsFreeHub.car.settings.screenOn.keepsOn(charging)) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+
     private fun refresh() {
         val c = CarModeController
         if (c.state.phase == CarPhase.OFF) return finishAndRemoveTask()
@@ -551,20 +703,23 @@ class CarModeActivity : ComponentActivity() {
         val l = HandsFreeHub.screen
         val trusted = c.trusted
         setShowWhenLocked(trusted)
-        if (HandsFreeHub.car.settings.keepScreenOn) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        keepOn()
+        // car-directions-3: split screen came or went; Directions may be the slot now, or no longer.
+        if (started) { if (layout().infoNow(isInMultiWindowMode) == CarInfo.DIRECTIONS) turns.start() else turns.stop() }
         val turn = turnLines()
         secureNow = CarRecents.secure(c.privateTurn, turn != null, secureNow)
         if (secureNow) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         val off = widgetOff()
         val widget = layout().slotNow(isInMultiWindowMode, off, phoneLockCloses = false, swapped = swapped) == CarInfo.WIDGET
-        setRecentsScreenshotEnabled(CarRecents.picture(messages.lines.isNotEmpty(), turn != null, trusted, widget))
+        setRecentsScreenshotEnabled(CarRecents.picture(messages.lines.isNotEmpty(), turn != null, trusted, widget || nextTurn != null || directionsNow.line != null))
         val directions = CarDirections.tile(c.routeThisDrive, ongoing = false) == CarDirections.Tile.BACK_TO_DIRECTIONS
         val back = if (mapsPkg == null) CarBeside.Back.NONE else CarBeside.back(c.lastBeside, mapsPkg, layout().fourth, layout().large, isInMultiWindowMode)
-        val swap = CarBeside.swap(c.lastBeside, mapsPkg, layout().fourth, isInMultiWindowMode, CarBeside.pick(CarMusicChoice.of(pinned, podcast), onTile, c.besideThisDrive))
+        val swap = CarBeside.swap(c.lastBeside, mapsPkg, layout().fourth, isInMultiWindowMode, CarBeside.pick(CarMusicChoice.of(pinned, podcast), onTile, c.besideThisDrive), switchFirstGone)
         ui.value = CarScreenState(CarScreen.titleText(trusted).render(l), trusted, said,
             music.copy(playing = PanelMusic.carPlaying(music.playing)), directions, layout(), isInMultiWindowMode, messages,
-            turn = turn, sheet = sheet, back = back, fourthIcon = fourthIcon, widgetOff = off, swapped = swapped, swap = swap, swapIcon = (swap as? CarMusicChoice.Open)?.let { icons[it.app.pkg] })
+            directionText = directionsNow.line, directionsRealtime = directionsNow.realtime,
+            turn = turn, sheet = sheet, back = back, fourthIcon = fourthIcon, widgetOff = off, locked = Assistant.keyguard(this), swapped = swapped, nextTurn = nextTurn, mapsCloses = mapsCloses(),
+            places = CarPlaces(HandsFreeHub.car.settings.home != null, HandsFreeHub.car.settings.work != null), swap = swap, swapIcon = (swap as? CarMusicChoice.Open)?.let { icons[it.app.pkg] })
     }
 
     private companion object {

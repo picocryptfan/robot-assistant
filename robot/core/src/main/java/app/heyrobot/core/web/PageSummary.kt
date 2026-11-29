@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.web
 
+import app.heyrobot.core.Fold
 import app.heyrobot.core.SummaryPlan
 import app.heyrobot.core.SummaryPlanner
 import app.heyrobot.core.SummaryCall
@@ -9,7 +10,12 @@ import app.heyrobot.core.ToolCalls
 import app.heyrobot.core.skills.HelpJob
 import app.heyrobot.core.skills.HelpRequest
 import java.text.Normalizer
-import java.util.Locale
+
+private val SPACES = Regex("\\s+")
+private val BARE = Regex("^(?:summarize|summarise|sum up|resume|resumes|resumer)(?:-moi| moi)?$") // l10n: not text (a regex of the words that route here)
+private val WORD_SPLIT = Regex("[^\\p{L}']+")
+private val BULLET = Regex("^(?:[-*•]+|#+|\\d+[.)])\\s*")
+private val PARAGRAPHS = Regex("\\n{2,}")
 
 // Pure. "Summarize this page" (docs/plans/websearch-termux-design.md, W4): which page, whether it can be read the way
 // Robot reads pages for a web answer (WebGate.pagesFromPhone: the same route and privacy settings), and the
@@ -69,8 +75,8 @@ object PageSummaryRouter {
     )
 
     /** The words, folded: no accents, lower case, one kind of apostrophe, one space. */
-    fun fold(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
-        .replace('’', '\'').replace(Regex("\\s+"), " ").trim()
+    fun fold(s: String): String = Fold.plain(s)
+        .replace('’', '\'').replace(SPACES, " ").trim()
 
     /** The first https or http link in [text], without the punctuation that closes a sentence around it. */
     fun link(text: String?): String? = text?.let { URL.find(it)?.value?.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '…') }
@@ -95,7 +101,7 @@ object PageSummaryRouter {
         val url = link(q)
         val words = fold(if (url == null) q else q.replace(url, " "))
         val body = TAIL.replace(LEAD.replace(words, "").trim(), "").trim()
-        val bare = body.matches(Regex("^(?:summarize|summarise|sum up|resume|resumes|resumer)(?:-moi| moi)?$")) // l10n: not text (a regex of the words that route here)
+        val bare = body.matches(BARE) // l10n: not text (a regex of the words that route here)
         if (bare && url == null && sharedLink == null) return null
         // A bare "resume" is English ("go on") as much as French: the turn's reply language, unless typed « résume » (review L4).
         if (bare && body.startsWith("resum") && !Normalizer.normalize(q, Normalizer.Form.NFC).contains("ésum", ignoreCase = true)) return PageSummaryAsk(url, "") // l10n: not text (words matched, not shown)
@@ -189,18 +195,18 @@ object PageSummaryPlanner {
 
     /** Neither English nor French by its most common words: the summary may miss things (said on the card). */
     fun otherLanguage(text: String): Boolean {
-        val words = PageSummaryRouter.fold(text).split(Regex("[^\\p{L}']+")).filter { it.isNotEmpty() }.take(3_000)
+        val words = PageSummaryRouter.fold(text).split(WORD_SPLIT).filter { it.isNotEmpty() }.take(3_000)
         if (words.size < 40) return false
         val known = words.count { it in EN_WORDS || it in FR_WORDS }
         return known * 100 < words.size * 6
     }
 
     /** [summary] as it is said: no bullets, headings' marks or bold, one line a sentence. */
-    fun spoken(summary: String): String = summary.lines().map { it.trim().replace(Regex("^(?:[-*•]+|#+|\\d+[.)])\\s*"), "").replace("**", "").trim() }
+    fun spoken(summary: String): String = summary.lines().map { it.trim().replace(BULLET, "").replace("**", "").trim() }
         .filter { it.isNotEmpty() }.joinToString(" ") { if (it.last() in ".!?:…") it else "$it." } // l10n: not text (the model prompt, English)
 
     /** The page's paragraphs as the lines the planner cuts (headings and list items kept as they render). */
-    fun lines(content: PageContent): List<String> = content.text.split(Regex("\\n{2,}")).map { it.trim() }.filter { it.isNotEmpty() }
+    fun lines(content: PageContent): List<String> = content.text.split(PARAGRAPHS).map { it.trim() }.filter { it.isNotEmpty() }
 
     /** The map calls over [content] for a model with a context of [maxTokens], at most [MAX_PARTS] of them. */
     fun plan(content: PageContent, lang: String, maxTokens: Int = ContextWindow.MAX_TOKENS): PagePlan {

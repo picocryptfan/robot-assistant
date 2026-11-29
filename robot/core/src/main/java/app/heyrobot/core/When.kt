@@ -4,10 +4,10 @@ package app.heyrobot.core
 import app.heyrobot.core.i18n.InfoStrings
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.i18n.Phrase
-import java.text.Normalizer
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
@@ -27,10 +27,14 @@ data class WhenSpan(val start: ZonedDateTime, val end: ZonedDateTime?, val allDa
 /**
  * 1.1: a day or a time named in free words ([WhenParser.find]): what it reads as ([span]) and the words ([said]).
  * [dated]: it names a day; [clock]: a clock time, [marked] when it can be read only one way (am/pm, 15:00, noon), else
- * it may be either half of the day; [relative]: "in 20 minutes"; [bare]: a lone number or hour word.
+ * it may be either half of the day; [relative]: "in 20 minutes"; [bare]: a lone number or hour word; [part]: a part of
+ * the day said with the clock time ("in the morning at 7"), which says its half of the day; [other]: an unmarked clock
+ * time's other half of the day, on the day that reading falls on ("tomorrow at 4:15" said at 04:30: [span] 16:15 that
+ * day, [other] 04:15 the next).
  */
 data class Mention(val span: WhenSpan, val said: String, val dated: Boolean, val clock: Boolean, val marked: Boolean, val relative: Boolean,
-    val bare: Boolean = false) {
+    val bare: Boolean = false, val part: Boolean = false, val other: ZonedDateTime? = null, val period: Boolean = false) {
+    // polish-rem-4 (R-4.3): [period] a part of the day with no clock ("tonight", « ce soir »); [part] is one with a clock.
     /** The clock time it names, if any. */
     val time: java.time.LocalTime? get() = if (clock) span.start.toLocalTime() else null
 
@@ -85,7 +89,10 @@ class Lexicon(private val words: Map<String, String>, private val rewrite: (Stri
         val EN = Lexicon(EN_WORDS, EnglishWhen::rewrite)
 
         /** 1.1: Québec French, with or without accents; English's short forms still read (« demain 3pm »). */
-        val FR: Lexicon by lazy { Lexicon(EN_WORDS + FrenchWhen.WORDS, FrenchWhen::rewrite) }
+        val FR: Lexicon by lazy { Lexicon(EN_WORDS - FRENCH_TOO + FrenchWhen.WORDS, FrenchWhen::rewrite) }
+
+        /** m18-1: English short day names that are French words (« mon » cadran, « ça me tue »): never days in French. */
+        private val FRENCH_TOO = setOf("mon", "tue")
 
         /** The words of [lang]. */
         fun of(lang: Lang): Lexicon = if (lang == Lang.FR) FR else EN
@@ -121,6 +128,50 @@ object WhenParser {
     private val NUM_RE = """\d+(?:\.\d+)?|${NUMBER_WORDS.keys.sortedByDescending { it.length }.joinToString("|")}"""
     private val CLOCK = """noon|midnight|\d{1,2}(?:[:.h]\d{2})?(?: ?(?:am|pm|h))?|(?:${HOUR_WORDS.joinToString("|")})(?: (?:fifteen|thirty|forty five))?(?: ?(?:am|pm))?"""
 
+    private val ISO_DATE = Regex("""\b(\d{4})-(\d{1,2})-(\d{1,2})(?:[t ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?""")
+    private val ISO_OFFSET = Regex("""^(z|[+-]\d{2}:?\d{2})(?![\d:])""")
+    private val ISO_UNTIL = Regex("""^ ?- ?(\d{1,2}:\d{2})""")
+    private val NUMERIC_DATE = Regex("""\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|\b\d{1,2}\.\d{1,2}\.(?:\d{2,4})?(?:\s|$)""")
+    private val CLOCK_DASH = Regex("""(?<![\d:.h-])(\d{1,2}(?:[:.h]\d{2})?(?: ?[ap]m)?) ?- ?(\d{1,2})(?![\d-])""")
+    private val UNTIL_CLOCK = Regex("""\b(?:to|until|till|til) ($CLOCK)(?=\s|$)""")
+    private val ALL_DAY = Regex("""\b(?:all day|all-day|whole day|full day)\b""")
+    private val DAY_AFTER_TOMORROW = Regex("""\b(?:the )?day after tomorrow\b""")
+    private val HALF_HOUR_FROM_NOW = Regex("""\b(?:in half an hour|half an hour from now)\b""")
+    private val IN_AMOUNT = Regex("""\bin ($NUM_RE)( and a half)? (minute|hour|day|week|month)s?( and a half)?\b""")
+    private val AMOUNT_FROM_NOW = Regex("""\b($NUM_RE)( and a half)? (minute|hour|day|week|month)s?( and a half)? from now\b""")
+    private val WEEKS_FROM = Regex("""\b($NUM_RE) weeks? from ($DAY_RE|today|tomorrow)\b""")
+    private val DAY_AFTER_NEXT = Regex("""\b($DAY_RE) after next\b""")
+    private val FOR_HALF_HOUR = Regex("""\bfor (?:half an hour|30 minutes)\b""")
+    private val FOR_AMOUNT = Regex("""\bfor ($NUM_RE)( and a half)? (minute|hour)s?( and a half)?\b""")
+    private val WEEK_AFTER_NEXT = Regex("""\b(?:the )?week after next\b""")
+    private val WEEK_SHIFT = Regex("""\b(next|this|the following|following) week\b""")
+    private val TODAY = Regex("""\btoday\b""")
+    private val YESTERDAY = Regex("""\byesterday\b""")
+    private val TONIGHT = Regex("""\btonight\b""")
+    private val TOMORROW = Regex("""\btomorrow\b""")
+    private val DAY_PERIOD = Regex("""\b(this |in the |at )?(morning|afternoon|evening|night)\b""")
+    private val WEEKDAY = Regex("""\b(next |this |coming |on )?($DAY_RE)\b""")
+    private val MONTH_DAY = Regex("""\b($MONTH_RE)\.? (\d{1,2})(?:st|nd|rd|th)?(?: (\d{4}))?\b""")
+    private val DAY_MONTH = Regex("""\b(\d{1,2})(?:st|nd|rd|th)? (?:of )?($MONTH_RE)\.?(?: (\d{4}))?\b""")
+    private val ORDINAL_DAY = Regex("""\b(?:on )?(?:the )?(\d{1,2})(?:st|nd|rd|th)\b""")
+    private val HALF_QUARTER = Regex("""\b(half past|quarter past|quarter to) (\d{1,2}|${HOUR_WORDS.joinToString("|")})(?: ?(am|pm))?\b""")
+    private val CLOCK_RANGE = Regex("""\b(?:between ($CLOCK) and ($CLOCK)|(?:from )?($CLOCK) ?(?:to|until|till|til) ($CLOCK))(?=\s|$)""")
+    /** m18-3: "at ten to seven", "for 10 to 7": minutes before the hour, after a word that makes it one time (not "from"). */
+    private val TO_HOUR = Regex("""(?:^|\s)(?:at|by|around|for) (25|20|10|5|twenty-five|twenty five|twenty|ten|five) to (1[0-2]|[1-9]|${HOUR_WORDS.joinToString("|")})(?: ?(am|pm))?(?=\s|$)(?! (?:minutes?|hours?|seconds?|days?|weeks?|months?|years?|people|persons|times)\b)""")
+    private val TO_MINUTES = mapOf("5" to 5, "10" to 10, "20" to 20, "25" to 25, "five" to 5, "ten" to 10, "twenty" to 20, "twenty-five" to 25, "twenty five" to 25)
+    private val CLOCK_AT = Regex("""(?:^|\s)((?:at |around |about |by |from )?)($CLOCK)(?=\s|$)""")
+    private val WEEKEND = Regex("""^(?:the )?(?:(this|next|following|coming) )?weekend( after next)?$""")
+    private val WEEK = Regex("""^(?:the )?(?:(this|next|following|coming) )?week( after next)?$""")
+    private val AM_PM_DOTS = Regex("""\b([ap])\.\s?m\b\.?""")
+    private val OCLOCK = Regex("""o'?clock""")
+    private val TWELVE_NOON = Regex("""\b12 ?(?:am|pm)? ?(midnight|noon)\b""")
+    private val PUNCT = Regex("""[,;!?()"\[\]]""")
+    private val WORD_DOT = Regex("""(?<=[a-z])\.(?=\s|$)""")
+    private val DIGIT_AM_PM = Regex("""(\d)(am|pm)\b""")
+    private val CLOCK_DIGITS = Regex("""^(\d{1,2})(?:([:.h])(\d{2}))?(?: ?(am|pm|h))?$""")
+    private val CLOCK_WORDS = Regex("""^(${HOUR_WORDS.joinToString("|")})(?: (fifteen|thirty|forty five))?(?: ?(am|pm))?$""")
+    private val OFFSET = Regex("""^([+-])(\d{2}):?(\d{2})$""")
+
     /** Words that may be left over without making the text unreadable ("on Friday at 3", "this coming Friday"). */
     private val FILLER = setOf("at", "on", "the", "for", "by", "around", "about", "in", "and", "from", "to", "this", "coming", "starting", "sharp")
 
@@ -136,15 +187,18 @@ object WhenParser {
     /**
      * 1.1: how a reading came about ([find] and its users): [dated] a day was named (today, a weekday, a date, "in 3 days"),
      * [clock] a clock time ([marked]: am/pm, a 24-hour form, noon or midnight; [bare]: a lone number or hour word with
-     * nothing before it that makes it a time), [relative] "in 20 minutes", [period] only a part of the day ("tonight").
+     * nothing before it that makes it a time), [relative] "in 20 minutes", [period] only a part of the day ("tonight"),
+     * [part] a part of the day with a clock time ("in the morning at 7"), which picks the clock's half of the day.
      */
     private class Flags {
+        var part = false
         var dated = false
         var clock = false
         var marked = false
         var bare = false
         var relative = false
         var period = false
+        var other: ZonedDateTime? = null
     }
 
     private fun read(text: String, now: ZonedDateTime, lexicon: Lexicon, f: Flags?): Read<WhenSpan> {
@@ -161,7 +215,7 @@ object WhenParser {
         // ISO first: its digits and dashes would read as other things. RFC 3339 puts an offset after the seconds, so
         // "15:00-16:00" (no seconds) is a range while "15:00:00-04:00" is an offset; "+02:00" and "Z" are offsets either way.
         while (true) {
-            val m = Regex("""\b(\d{4})-(\d{1,2})-(\d{1,2})(?:[t ](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?)?""").find(sc.s) ?: break
+            val m = ISO_DATE.find(sc.s) ?: break
             val g = m.groupValues
             val date = date(g[1].toInt(), g[2].toInt(), g[3].toInt()) ?: return Read.Unreadable(InfoStrings.sayDate())
             var cut = m.range.last + 1
@@ -171,14 +225,14 @@ object WhenParser {
             } else {
                 val t = time(g[4].toInt(), g[5].toInt()) ?: return Read.Unreadable(InfoStrings.sayDate())
                 val rest = sc.s.substring(cut)
-                val off = Regex("""^(z|[+-]\d{2}:?\d{2})(?![\d:])""").find(rest)
+                val off = ISO_OFFSET.find(rest)
                 val at = if (off != null && (g[6].isNotEmpty() || !off.value.startsWith("-"))) {
                     cut += off.value.length
                     val o = offset(off.value) ?: return Read.Unreadable(InfoStrings.sayDate())
                     OffsetDateTime.of(date, t, o).atZoneSameInstant(zone)
                 } else {
                     // "T15:00-16:00": the end of a range, read like "15:00 to 16:00".
-                    Regex("""^ ?- ?(\d{1,2}:\d{2})""").find(rest)?.let { r -> cut += r.value.length; tail = " to ${r.groupValues[1]}" }
+                    ISO_UNTIL.find(rest)?.let { r -> cut += r.value.length; tail = " to ${r.groupValues[1]}" }
                     ZonedDateTime.of(date, t, zone)
                 }
                 when {
@@ -188,15 +242,15 @@ object WhenParser {
                 }
                 f?.apply { dated = true; clock = true; marked = true }
             }
-            sc.s = (sc.s.substring(0, m.range.first) + " " + tail + " " + sc.s.substring(cut)).replace(Regex("\\s+"), " ").trim()
+            sc.s = (sc.s.substring(0, m.range.first) + " " + tail + " " + sc.s.substring(cut)).replace(Spaces.RUN, " ").trim()
         }
-        if (Regex("""\b\d{1,2}/\d{1,2}(?:/\d{2,4})?\b|\b\d{1,2}\.\d{1,2}\.(?:\d{2,4})?(?:\s|$)""").containsMatchIn(sc.s)) return Read.Unreadable(InfoStrings.sayMonth())
+        if (NUMERIC_DATE.containsMatchIn(sc.s)) return Read.Unreadable(InfoStrings.sayMonth())
         // A dash between two times is a range ("9-10:30", "2-4pm"); only now, so an ISO date or offset keeps its dashes.
-        sc.s = sc.s.replace(Regex("""(?<![\d:.h-])(\d{1,2}(?:[:.h]\d{2})?(?: ?[ap]m)?) ?- ?(\d{1,2})(?![\d-])"""), "$1 to $2") // l10n: not text (a pattern)
+        sc.s = sc.s.replace(CLOCK_DASH, "$1 to $2") // l10n: not text (a pattern)
         // An ISO start with an end time after it ("2026-10-14T15:00 to 16:30").
         val isoStart = instant
         if (isoStart != null && instantEnd == null) {
-            sc.take(Regex("""\b(?:to|until|till|til) ($CLOCK)(?=\s|$)"""))?.let { m ->
+            sc.take(UNTIL_CLOCK)?.let { m ->
                 val c = clock(m.groupValues[1]) ?: return Read.Unreadable(InfoStrings.sayDate())
                 val e = endTime(c, isoStart.hour, isoStart.minute) ?: return Read.Unreadable(InfoStrings.sayDate())
                 var end = ZonedDateTime.of(isoStart.toLocalDate(), e, zone)
@@ -205,13 +259,18 @@ object WhenParser {
             }
         }
 
-        if (sc.take(Regex("""\b(?:all day|all-day|whole day|full day)\b""")) != null) allDay = true
-        sc.take(Regex("""\b(?:the )?day after tomorrow\b"""))?.let { dates += today.plusDays(2) }
+        if (sc.take(ALL_DAY) != null) allDay = true
+        // Before 05:00, "tomorrow" is the coming morning (m14-1: "wake me up tomorrow at 7" said at 00:30), and the days
+        // counted from it ("the day after tomorrow", "a week from tomorrow") follow it. [early]: a date counted so, which a
+        // time already past today moves a day on ("tomorrow at 4:15" said at 04:30 is the next 4:15).
+        val tomorrow = if (now.hour < 5) today else today.plusDays(1)
+        var early = false
+        sc.take(DAY_AFTER_TOMORROW)?.let { dates += tomorrow.plusDays(1); early = now.hour < 5 }
         // "in 20 minutes", "2 weeks from now", "in an hour and a half", "in one and a half hours", "in 3 months".
-        sc.take(Regex("""\b(?:in half an hour|half an hour from now)\b"""))?.let { instant = minute(now).plusMinutes(30); f?.relative = true }
+        sc.take(HALF_HOUR_FROM_NOW)?.let { instant = minute(now).plusMinutes(30); f?.relative = true }
         val relative = listOf(
-            Regex("""\bin ($NUM_RE)( and a half)? (minute|hour|day|week|month)s?( and a half)?\b"""),
-            Regex("""\b($NUM_RE)( and a half)? (minute|hour|day|week|month)s?( and a half)? from now\b"""),
+            IN_AMOUNT,
+            AMOUNT_FROM_NOW,
         )
         for (re in relative) {
             sc.takeAll(re) { m ->
@@ -234,18 +293,18 @@ object WhenParser {
             }
         }
         // "a week from Friday", "two weeks from tomorrow"; "Friday after next".
-        sc.takeAll(Regex("""\b($NUM_RE) weeks? from ($DAY_RE|today|tomorrow)\b""")) { m ->
+        sc.takeAll(WEEKS_FROM) { m ->
             val n = number(m.groupValues[1])?.takeIf { it % 1.0 == 0.0 } ?: return Read.Unreadable(InfoStrings.sayDate())
             val base = when (val d = m.groupValues[2]) {
                 "today" -> today
-                "tomorrow" -> today.plusDays(1)
+                "tomorrow" -> tomorrow.also { early = now.hour < 5 }
                 else -> today.with(TemporalAdjusters.next(DAYS.getValue(d)))
             }
             dates += base.plusWeeks(n.toLong())
         }
-        sc.takeAll(Regex("""\b($DAY_RE) after next\b""")) { m -> dates += today.with(TemporalAdjusters.next(DAYS.getValue(m.groupValues[1]))).plusWeeks(1) }
-        sc.take(Regex("""\bfor (?:half an hour|30 minutes)\b"""))?.let { duration = Duration.ofMinutes(30) }
-        sc.take(Regex("""\bfor ($NUM_RE)( and a half)? (minute|hour)s?( and a half)?\b"""))?.let { m ->
+        sc.takeAll(DAY_AFTER_NEXT) { m -> dates += today.with(TemporalAdjusters.next(DAYS.getValue(m.groupValues[1]))).plusWeeks(1) }
+        sc.take(FOR_HALF_HOUR)?.let { duration = Duration.ofMinutes(30) }
+        sc.take(FOR_AMOUNT)?.let { m ->
             val g = m.groupValues
             val n = (number(g[1]) ?: return Read.Unreadable(InfoStrings.sayDate())) + if (g[2].isNotEmpty() || g[4].isNotEmpty()) 0.5 else 0.0
             duration = Duration.ofSeconds(if (g[3] == "hour") (n * 3600).toLong() else (n * 60).toLong())
@@ -253,19 +312,19 @@ object WhenParser {
         // "next week" / "this week" / "the week after next" only shift a weekday ("Friday next week"); alone they are
         // not a time for an event (read_calendar reads them as ranges, see [range]).
         var weekShift: Long? = null
-        sc.take(Regex("""\b(?:the )?week after next\b"""))?.let { weekShift = 2 }
-        sc.take(Regex("""\b(next|this|the following|following) week\b"""))?.let { weekShift = if (it.groupValues[1] == "this") 0 else 1 }
+        sc.take(WEEK_AFTER_NEXT)?.let { weekShift = 2 }
+        sc.take(WEEK_SHIFT)?.let { weekShift = if (it.groupValues[1] == "this") 0 else 1 }
 
-        sc.take(Regex("""\btoday\b"""))?.let { dates += today }
-        sc.take(Regex("""\byesterday\b"""))?.let { dates += today.minusDays(1) }
+        sc.take(TODAY)?.let { dates += today }
+        sc.take(YESTERDAY)?.let { dates += today.minusDays(1) }
         // Before 05:00, "tonight" is the night already under way.
-        sc.take(Regex("""\btonight\b"""))?.let { dates += if (now.hour < 5) today.minusDays(1) else today; period = Period.NIGHT }
-        sc.take(Regex("""\btomorrow\b"""))?.let { dates += today.plusDays(1) }
-        sc.take(Regex("""\b(this |in the |at )?(morning|afternoon|evening|night)\b"""))?.let { m ->
+        sc.take(TONIGHT)?.let { dates += if (now.hour < 5) today.minusDays(1) else today; period = Period.NIGHT }
+        sc.take(TOMORROW)?.let { dates += tomorrow; early = now.hour < 5 }
+        sc.take(DAY_PERIOD)?.let { m ->
             period = Period.valueOf(m.groupValues[2].uppercase(Locale.ROOT))
             if (m.groupValues[1] == "this ") dates += today
         }
-        sc.takeAll(Regex("""\b(next |this |coming |on )?($DAY_RE)\b""")) { m ->
+        sc.takeAll(WEEKDAY) { m ->
             val dow = DAYS.getValue(m.groupValues[2])
             val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
             dates += when {
@@ -278,8 +337,8 @@ object WhenParser {
         if (weekShift != null && dates.isEmpty()) return Read.Unreadable(InfoStrings.sayDate())
         // Month names with a day, either order, an optional year; a day already past this year is next year's.
         val monthDay = listOf(
-            Regex("""\b($MONTH_RE)\.? (\d{1,2})(?:st|nd|rd|th)?(?: (\d{4}))?\b""") to Triple(1, 2, 3),
-            Regex("""\b(\d{1,2})(?:st|nd|rd|th)? (?:of )?($MONTH_RE)\.?(?: (\d{4}))?\b""") to Triple(2, 1, 3),
+            MONTH_DAY to Triple(1, 2, 3),
+            DAY_MONTH to Triple(2, 1, 3),
         )
         for ((re, idx) in monthDay) {
             sc.takeAll(re) { m ->
@@ -292,7 +351,7 @@ object WhenParser {
             }
         }
         // "on the 14th": this month's, or next month's once it has passed.
-        sc.takeAll(Regex("""\b(?:on )?(?:the )?(\d{1,2})(?:st|nd|rd|th)\b""")) { m ->
+        sc.takeAll(ORDINAL_DAY) { m ->
             val day = m.groupValues[1].toInt()
             val d = date(today.year, today.monthValue, day)?.takeIf { !it.isBefore(today) }
                 ?: today.plusMonths(1).let { date(it.year, it.monthValue, day) } ?: return Read.Unreadable(InfoStrings.sayDate())
@@ -302,7 +361,7 @@ object WhenParser {
         // Times: "half past 3", ranges ("9 to 10:30", "from 2 to 4pm", "between 2 and 3"), then one time.
         var startClock: Clock? = null
         var endClock: Clock? = null
-        sc.take(Regex("""\b(half past|quarter past|quarter to) (\d{1,2}|${HOUR_WORDS.joinToString("|")})(?: ?(am|pm))?\b"""))?.let { m ->
+        sc.take(HALF_QUARTER)?.let { m ->
             val h = m.groupValues[2].toIntOrNull() ?: (HOUR_WORDS.indexOf(m.groupValues[2]) + 1)
             if (h !in 1..12) return Read.Unreadable(InfoStrings.sayDate())
             val mer = m.groupValues[3].ifEmpty { null }
@@ -313,20 +372,29 @@ object WhenParser {
             }
         }
         if (startClock == null) {
-            sc.take(Regex("""\b(?:between ($CLOCK) and ($CLOCK)|(?:from |at )?($CLOCK) ?(?:to|until|till|til) ($CLOCK))(?=\s|$)"""))?.let { m ->
+            sc.take(TO_HOUR)?.let { m ->
+                val h = m.groupValues[2].toIntOrNull() ?: (HOUR_WORDS.indexOf(m.groupValues[2]) + 1)
+                // At 12 the half of the day flips: "five to twelve pm" is 11:55 am, "five to twelve am" 23:55.
+                val mer = m.groupValues[3].ifEmpty { null }?.let { if (h == 12) (if (it == "am") "pm" else "am") else it } // l10n: not text (a meridiem)
+                startClock = Clock(if (h == 1) 12 else h - 1, 60 - TO_MINUTES.getValue(m.groupValues[1]), mer, false)
+            }
+        }
+        if (startClock == null) {
+            sc.take(CLOCK_RANGE)?.let { m ->
                 val g = m.groupValues
                 startClock = clock(g[1].ifEmpty { g[3] }) ?: return Read.Unreadable(InfoStrings.sayDate())
                 endClock = clock(g[2].ifEmpty { g[4] }) ?: return Read.Unreadable(InfoStrings.sayDate())
             }
         }
         if (startClock == null) {
-            val all = Regex("""(?:^|\s)((?:at |around |about |by |from )?)($CLOCK)(?=\s|$)""").findAll(sc.s).toList()
+            val all = CLOCK_AT.findAll(sc.s).toList()
             // A bare number is a time only after "at" (or a word like it), or when it is the only number left.
             val bareNumbers = all.count { it.groupValues[2].all(Char::isDigit) }
             val m = all.firstOrNull { it.groupValues[1].isNotEmpty() || !it.groupValues[2].all(Char::isDigit) || bareNumbers == 1 }
             if (m != null) {
                 startClock = clock(m.groupValues[2]) ?: return Read.Unreadable(InfoStrings.sayDate())
-                if (m.groupValues[1].isEmpty()) f?.bare = true
+                // "6:30" is never a count, so only a lone number or hour word is bare ("make it 6:30": no "at" needed).
+                if (m.groupValues[1].isEmpty() && ':' !in m.groupValues[2]) f?.bare = true
                 sc.s = sc.s.removeRange(m.groups[2]!!.range)
             }
         }
@@ -345,6 +413,7 @@ object WhenParser {
             }
             if (startClock == null) g.bare = false
             g.period = period != null && startClock == null && instant == null
+            g.part = period != null && startClock != null
         }
         if (!found) return Read.Unreadable(InfoStrings.sayDate())
         val dateSet = dates.distinct()
@@ -364,9 +433,20 @@ object WhenParser {
         if (sClock != null) {
             val t = times(sClock, endClock, period) ?: return Read.Unreadable(InfoStrings.sayDate())
             // A night hour after "tonight" or "Friday night" is that night's, the next calendar day.
-            val day = date?.plusDays(t.nextDay) ?: if (ZonedDateTime.of(today, t.start, zone).isAfter(now)) today else today.plusDays(1)
-            val start = ZonedDateTime.of(day, t.start, zone)
-            val end = t.end?.let { var e = ZonedDateTime.of(day, it, zone); if (!e.isAfter(start)) e = e.plusDays(1); e } ?: duration?.let { start.plus(it) }
+            // A clock time at the offset in force now when the hour comes twice (the second 01:45 of the hour change).
+            fun local(d: LocalDate, c: LocalTime) = ZonedDateTime.ofLocal(LocalDateTime.of(d, c), zone, now.offset)
+            // The day of one reading of the hour: a time already past moves a counted "tomorrow" on ("tomorrow at 4 am"
+            // said at 04:30 is the next 4 am; "tomorrow at 4", 16:00, is still to come).
+            fun dayOf(c: LocalTime) = date?.plusDays(t.nextDay + if (early && t.nextDay == 0L && !local(today, c).isAfter(now)) 1 else 0)
+                ?: if (local(today, c).isAfter(now)) today else today.plusDays(1)
+            val day = dayOf(t.start)
+            val start = local(day, t.start)
+            val end = t.end?.let { var e = local(day, it); if (!e.isAfter(start)) e = e.plusDays(1); e } ?: duration?.let { start.plus(it) }
+            // An unmarked hour's other half of the day, on its own day, for an alarm that reads it so ("tomorrow at 4:15").
+            if (sClock.mer == null && !sClock.h24 && !sClock.midnight && period == null && endClock == null) {
+                val o = t.start.plusHours(12)
+                f?.other = local(dayOf(o), o)
+            }
             return Read.Ok(WhenSpan(start, end, false))
         }
         val p = period
@@ -392,7 +472,7 @@ object WhenParser {
         val s = normalize(text, lexicon)
         if (s.isBlank()) return days(today, today.plusDays(1))
         val nextMonday = today.with(TemporalAdjusters.next(DayOfWeek.MONDAY))
-        Regex("""^(?:the )?(?:(this|next|following|coming) )?weekend( after next)?$""").find(s)?.let { m ->
+        WEEKEND.find(s)?.let { m ->
             val saturday = if (today.dayOfWeek == DayOfWeek.SATURDAY || today.dayOfWeek == DayOfWeek.SUNDAY) today
             else today.with(TemporalAdjusters.next(DayOfWeek.SATURDAY))
             val from = when {
@@ -402,7 +482,7 @@ object WhenParser {
             }
             return days(from, from.with(TemporalAdjusters.next(DayOfWeek.MONDAY)))
         }
-        Regex("""^(?:the )?(?:(this|next|following|coming) )?week( after next)?$""").find(s)?.let { m ->
+        WEEK.find(s)?.let { m ->
             return when {
                 m.groupValues[2].isNotEmpty() -> days(nextMonday.plusWeeks(1), nextMonday.plusWeeks(2))
                 m.groupValues[1] == "next" || m.groupValues[1] == "following" -> days(nextMonday, nextMonday.plusWeeks(1))
@@ -434,13 +514,13 @@ object WhenParser {
      * of [text] (the answer to "What time?").
      */
     fun find(text: String, now: ZonedDateTime, lang: Lang): List<Mention> {
-        val words = text.split(Regex("""\s+""")).map { it.trim(',', ';', '.', '!', '?', ':', '…', '"', '“', '”', '(', ')') }.filter { it.isNotEmpty() }
+        val words = text.split(Spaces.RUN).map { it.trim(',', ';', '.', '!', '?', ':', '…', '"', '“', '”', '(', ')') }.filter { it.isNotEmpty() }
         val first = Lexicon.of(lang)
         val other = if (lang == Lang.FR) Lexicon.EN else Lexicon.FR
         val out = mutableListOf<Mention>()
         // Only stretches that end on a word a date or time can end on, with one starting within its first 4 words: a long
         // note or message is read in a few milliseconds, not one parse per word and length.
-        val anchor = words.map(::anchors)
+        val anchor = words.map { anchors(it, first) }
         val ends = words.indices.map { anchor[it] || plainWord(words[it]) in END_WORDS }
         var i = 0
         while (i < words.size) {
@@ -451,8 +531,11 @@ object WhenParser {
                 val said = words.subList(i, i + n).joinToString(" ")
                 // In an English turn the English article "a" is never French's « à » without its accent ("a 5 minute timer").
                 val lexicons = if (lang != Lang.FR && words.subList(i, i + n).any { it.equals("a", ignoreCase = true) }) listOf(first) else listOf(first, other)
-                val m = lexicons.firstNotNullOfOrNull { lex -> mention(said, now, lex) } ?: continue
-                if (m.bare && n < words.size && !(leads(words.subList(maxOf(0, i - 1), i + n)) && !unitAfter(words.getOrNull(i + n)))) continue
+                // After "make it" or « plutôt » the words read as after "at" ("no, make it ten to seven").
+                val made = saysAt(words, i)
+                val m = lexicons.firstNotNullOfOrNull { lex -> (if (made) mention("at $said", now, lex)?.copy(said = said) else null) ?: mention(said, now, lex) } ?: continue // l10n: not text (a lead word)
+                val led = made || leads(words.subList(maxOf(0, i - 1), i + n))
+                if ((m.bare || (made && m.clock)) && n < words.size && !(led && !unitAfter(words.getOrNull(i + n)))) continue
                 out += m
                 took = n
                 break
@@ -471,15 +554,16 @@ object WhenParser {
         val f = Flags()
         val r = read(said, now, lex, f) as? Read.Ok ?: return null
         if (!f.dated && !f.clock && !f.relative) return null
-        return Mention(r.value, said, dated = f.dated, clock = f.clock, marked = f.marked, relative = f.relative, bare = f.bare)
+        return Mention(r.value, said, dated = f.dated, clock = f.clock, marked = f.marked, relative = f.relative, bare = f.bare, part = f.part,
+            other = f.other, period = f.period)
     }
 
-    private fun plainWord(w: String) = Normalizer.normalize(w, Normalizer.Form.NFD).replace(Regex("""\p{Mn}+"""), "").lowercase(Locale.ROOT).replace('’', '\'')
+    private fun plainWord(w: String) = Fold.plain(w).replace('’', '\'')
 
-    /** Words a date or time is made of ([find]): any with a digit, or one of [ANCHOR_WORDS] (parts of "l'après-midi" too). */
-    private fun anchors(w: String): Boolean {
+    /** Words a date or time is made of ([find]): any with a digit, or one of [ANCHOR_WORDS] in [lex]'s words (parts of "l'après-midi" too). */
+    private fun anchors(w: String, lex: Lexicon): Boolean {
         val p = plainWord(w)
-        return p.any(Char::isDigit) || p.split('-', '\'').any { it in ANCHOR_WORDS || Lexicon.EN.canonical(it) in ANCHOR_WORDS }
+        return p.any(Char::isDigit) || p.split('-', '\'').any { it in ANCHOR_WORDS || lex.canonical(it) in ANCHOR_WORDS }
     }
 
     private val ANCHOR_WORDS: Set<String> by lazy {
@@ -498,6 +582,12 @@ object WhenParser {
     private val LEADS = setOf("at", "for", "to", "until", "till", "by", "around", "about", "from", "à", "a", "pour", "vers", "avant", "après", "apres") // l10n: not text (the words a time is found by)
 
     private fun leads(ws: List<String>): Boolean = ws.any { it.lowercase(Locale.ROOT) in LEADS }
+
+    /** The words before [ws]' word [i] say a time as "at" does: "make it 7", « plutôt 7 » (the main session's call, 21 Nov). */
+    private fun saysAt(ws: List<String>, i: Int): Boolean {
+        fun w(k: Int) = ws.getOrNull(k)?.let { plainWord(it).lowercase(Locale.ROOT) }
+        return w(i - 1) == "plutot" || (w(i - 2) == "make" && w(i - 1) == "it") // l10n: not text (the words a time is found by)
+    }
 
     /** A unit or a thing counted after a number: then it is not a time ("5 minutes", "2 people", « 3 fois »). */
     private val UNITS = Regex("""^(?:sec|secs|second|seconds|seconde|secondes|min|mins|minute|minutes|mn|hr|hrs|hour|hours|heure|heures|day|days|jour|jours|week|weeks|semaine|semaines|month|months|mois|year|years|an|ans|times|fois|people|persons|personnes|%)$""") // l10n: not text (the words a time is found by)
@@ -519,22 +609,22 @@ object WhenParser {
     /** The text the regexes see: lower case, "p.m." as "pm", no punctuation but what times and dates use, the lexicon's words. */
     private fun normalize(text: String, lexicon: Lexicon): String {
         var s = text.lowercase(Locale.ROOT).replace('’', '\'').replace('–', '-').replace('—', '-')
-        s = s.replace(Regex("""\b([ap])\.\s?m\b\.?"""), "$1m")
-        s = s.replace(Regex("""o'?clock"""), " ").replace("@", " at ")
+        s = s.replace(AM_PM_DOTS, "$1m")
+        s = s.replace(OCLOCK, " ").replace("@", " at ")
         // "12 midnight" and "12 noon" are one time each.
-        s = s.replace(Regex("""\b12 ?(?:am|pm)? ?(midnight|noon)\b"""), "$1")
-        s = s.replace(Regex("""[,;!?()"\[\]]"""), " ").replace(Regex("""(?<=[a-z])\.(?=\s|$)"""), " ")
+        s = s.replace(TWELVE_NOON, "$1")
+        s = s.replace(PUNCT, " ").replace(WORD_DOT, " ")
         s = lexicon.rewrite(s)
-        s = s.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ") { if (it.all(Char::isLetter)) lexicon.canonical(it) else it }
+        s = s.split(Spaces.RUN).filter { it.isNotEmpty() }.joinToString(" ") { if (it.all(Char::isLetter)) lexicon.canonical(it) else it }
         // "3pm" and "3 pm" read the same; "15h30" stays one token.
-        s = s.replace(Regex("""(\d)(am|pm)\b"""), "$1 $2")
+        s = s.replace(DIGIT_AM_PM, "$1 $2")
         return s.trim()
     }
 
     private class Scan(var s: String) {
         fun take(re: Regex): MatchResult? {
             val m = re.find(s) ?: return null
-            s = (s.substring(0, m.range.first) + " " + s.substring(m.range.last + 1)).replace(Regex("\\s+"), " ").trim()
+            s = (s.substring(0, m.range.first) + " " + s.substring(m.range.last + 1)).replace(Spaces.RUN, " ").trim()
             return m
         }
 
@@ -547,7 +637,7 @@ object WhenParser {
         val t = token.trim()
         if (t == "noon") return Clock(12, 0, "pm", true)
         if (t == "midnight") return Clock(0, 0, null, true, midnight = true)
-        Regex("""^(\d{1,2})(?:([:.h])(\d{2}))?(?: ?(am|pm|h))?$""").find(t)?.let { m ->
+        CLOCK_DIGITS.find(t)?.let { m ->
             val h = m.groupValues[1].toInt()
             val min = m.groupValues[3].toIntOrNull() ?: 0
             val mer = m.groupValues[4].takeIf { it == "am" || it == "pm" }
@@ -558,7 +648,7 @@ object WhenParser {
             val h24 = hMark || h >= 13 || h == 0 || (m.groupValues[1].length == 2 && m.groupValues[1].startsWith("0"))
             return Clock(h, min, null, h24)
         }
-        Regex("""^(${HOUR_WORDS.joinToString("|")})(?: (fifteen|thirty|forty five))?(?: ?(am|pm))?$""").find(t)?.let { m ->
+        CLOCK_WORDS.find(t)?.let { m ->
             val min = when (m.groupValues[2]) { "fifteen" -> 15; "thirty" -> 30; "forty five" -> 45; else -> 0 }
             return Clock(HOUR_WORDS.indexOf(m.groupValues[1]) + 1, min, m.groupValues[3].ifEmpty { null }, false)
         }
@@ -634,7 +724,7 @@ object WhenParser {
     /** "z", "+02:00", "-0400": an offset from -12:00 to +14:00 (the ones in use), else null. */
     private fun offset(s: String): ZoneOffset? {
         if (s == "z") return ZoneOffset.UTC
-        val m = Regex("""^([+-])(\d{2}):?(\d{2})$""").find(s) ?: return null
+        val m = OFFSET.find(s) ?: return null
         val minutes = (m.groupValues[2].toInt() * 60 + m.groupValues[3].toInt()) * if (m.groupValues[1] == "-") -1 else 1
         if (m.groupValues[3].toInt() > 59 || minutes !in -12 * 60..14 * 60) return null
         return ZoneOffset.ofTotalSeconds(minutes * 60)
@@ -674,6 +764,8 @@ private object EnglishWhen {
         """\b($MONTH) the (\d{1,2}(?:st|nd|rd|th))\b""" to { g: List<String> -> "${g[1]} ${g[2]}" },
     ).map { (re, by) -> Regex(re) to by }
 
+    private val TENS_DASH = Regex("""\b(twenty|thirty)-(?=(?:${UNITS.joinToString("|")})\b)""")
+
     private fun nth(w: String): String {
         val n = ORDINALS.getValue(w)
         val suffix = if (n in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" } // l10n: not text (the parser's words)
@@ -681,7 +773,7 @@ private object EnglishWhen {
     }
 
     fun rewrite(text: String): String {
-        var s = text.replace(Regex("""\b(twenty|thirty)-(?=(?:${UNITS.joinToString("|")})\b)"""), "$1 ")
+        var s = text.replace(TENS_DASH, "$1 ")
         for ((re, by) in RULES) s = re.replace(s) { by(it.groupValues) }
         return s
     }
@@ -811,7 +903,9 @@ private object FrenchWhen {
         """\b(?:ce|cette) weekend\b""" to "this weekend", // l10n: not text (the parser's words)
         """\b(?:en|la|le) weekend\b""" to "the weekend", // l10n: not text (the parser's words)
         """\bce ($DAY)\b""" to "this $1",
-        """\ba partir de\b""" to "from",
+        // fix-calendar-fr-start: « à partir d'aujourd'hui », « à compter de demain », « dès demain » start it as "from" does.
+        """\b(?:a partir|a compter) de?\b""" to "from", // l10n: not text (the parser's words)
+        """\bdes (?=aujourd|demain|apres demain|(?:$DAY)\b)""" to "from ", // l10n: not text (the parser's words)
         """\bde ($CLK) (?:a|jusqu a) ($CLK)(?=\s|$)""" to "from $1 to $2",
         """\bentre ($CLK) et ($CLK)(?=\s|$)""" to "between $1 and $2",
         """(?<![\d:])($CLKH) (?:a|jusqu a) ($CLK)(?=\s|$)""" to "$1 to $2", // l10n: not text (the parser's words)
@@ -823,62 +917,82 @@ private object FrenchWhen {
         """\b($DAY) (?:le )?(\d{1,2})(?=\s|$)(?! (?:to|and|until)\b)""" to "$1 the $2th", // l10n: not text (the parser's words)
     ).map { (re, by) -> Regex(re) to by }
 
+    private val ODD_SPACES = Regex("""[   «»]""")
+    private val HYPHEN_WORD = Regex("""(?<=[a-z])-(?=[a-z])""")
+    private val WORD_DOT = Regex("""(?<=[a-z])\.(?=\s|$)""")
+    private val FOR_H_MIN = Regex("""\b(dans|d ici|pendant|durant|pour) (\d{1,2})$HU (?:et )?(\d{1,2}) ?(?:minutes?|min|mn)\b""")
+    private val NOON_LESS_QUARTER = Regex("""\b(midi|minuit) moins (?:le )?quart\b""")
+    private val NOON_LESS = Regex("""\b(midi|minuit) moins (\d{1,2})\b$NOT_UNIT""")
+    private val NOON_AND = Regex("""\b(midi|minuit) et (quart|demie?)\b""")
+    private val NOON_PLUS = Regex("""\b(midi|minuit) (\d{1,2})\b$NOT_UNIT""")
+    private val H_LESS_QUARTER = Regex("""$H(?:$HU)? moins (?:le )?quart\b""")
+    private val H_LESS = Regex("""$H$HU moins (\d{1,2})\b$NOT_UNIT""")
+    private val H_AND = Regex("""$H(?:$HU)? et (quart|demie?)\b""")
+    private val H_MIN = Regex("""$H(?: ?h ?| heures? )(\d{1,2})\b$NOT_UNIT""")
+    private val H_ONLY = Regex("""$H$HU\b""")
+    private val MIDI = Regex("""\bmidi\b""")
+    private val MINUIT = Regex("""\bminuit\b""")
+    private val FOR_CLOCK = Regex("""\b(dans|d ici|pendant|durant) (\d{1,2}):(\d{2})(?! ?[ap]m)(?=\s|$)""")
+    private val STARTED = Regex("""(?:^|\s)(?:\d{1,2}:\d{2}|noon|midnight)(?=\s|$)""")
+    private val POUR_CLOCK = Regex("""\bpour (\d{1,2}):(\d{2})(?! ?[ap]m)(?=\s|$)""")
+    private val POUR_NOON = Regex("""\bpour (noon|midnight)\b""")
+
     private fun hm(h: Int, m: Int) = "$h:${m.toString().padStart(2, '0')}"
 
     /** The hour before [h] for « moins »: « 1 h moins le quart » is 12:45 as "quarter to 1" is. */
     private fun before(h: Int) = when (h) { 0 -> 23; 1 -> 12; else -> h - 1 }
 
-    private fun String.sub(re: String, by: (List<String>) -> String?): String = Regex(re).replace(this) { m -> by(m.groupValues) ?: m.value }
+    private fun String.sub(re: Regex, by: (List<String>) -> String?): String = re.replace(this) { m -> by(m.groupValues) ?: m.value }
 
     fun rewrite(text: String): String {
-        var s = Normalizer.normalize(text, Normalizer.Form.NFD).replace(Regex("""\p{Mn}+"""), "")
-        s = s.replace(Regex("""[   «»]"""), " ").replace('\'', ' ').replace(Regex("""(?<=[a-z])-(?=[a-z])"""), " ")
-            .replace(Regex("""(?<=[a-z])\.(?=\s|$)"""), " ").replace(Regex("""\s+"""), " ").trim()
+        var s = Fold.marks(text)
+        s = s.replace(ODD_SPACES, " ").replace('\'', ' ').replace(HYPHEN_WORD, " ")
+            .replace(WORD_DOT, " ").replace(Spaces.RUN, " ").trim()
         for ((re, by) in WHOLE) s = s.replace(re, by)
         for ((re, by) in ORDINAL_RULES) s = re.replace(s) { by(it.groupValues) }
         s = s.replace(NUMBER_RE) { NUMBERS.getValue(it.value).toString() }
         // A length in hours and minutes (« dans 1 heure 20 minutes »), before the clock times take its hours.
-        s = s.sub("""\b(dans|d ici|pendant|durant|pour) (\d{1,2})$HU (?:et )?(\d{1,2}) ?(?:minutes?|min|mn)\b""") { g ->
+        s = s.sub(FOR_H_MIN) { g ->
             g[3].toInt().takeIf { it < 60 }?.let { "${g[1]} ${g[2].toInt() * 60 + it} minutes" } // l10n: not text (the parser's words)
         }
         // Clock times: noon and midnight with their minutes, then « 9 h moins le quart », « 9 h et demie », « 9 h 30 », « 9 h ».
-        s = s.sub("""\b(midi|minuit) moins (?:le )?quart\b""") { g -> if (g[1] == "midi") "11:45 am" else "23:45" } // l10n: not text (the parser's words)
-        s = s.sub("""\b(midi|minuit) moins (\d{1,2})\b$NOT_UNIT""") { g ->
+        s = s.sub(NOON_LESS_QUARTER) { g -> if (g[1] == "midi") "11:45 am" else "23:45" } // l10n: not text (the parser's words)
+        s = s.sub(NOON_LESS) { g ->
             g[2].toInt().takeIf { it in 1..59 }?.let { if (g[1] == "midi") hm(11, 60 - it) + " am" else hm(23, 60 - it) }
         }
-        s = s.sub("""\b(midi|minuit) et (quart|demie?)\b""") { g ->
+        s = s.sub(NOON_AND) { g ->
             val m = if (g[2] == "quart") 15 else 30
             if (g[1] == "midi") hm(12, m) + " pm" else "00:$m"
         }
-        s = s.sub("""\b(midi|minuit) (\d{1,2})\b$NOT_UNIT""") { g ->
+        s = s.sub(NOON_PLUS) { g ->
             g[2].toInt().takeIf { it < 60 }?.let { if (g[1] == "midi") hm(12, it) + " pm" else "00:" + it.toString().padStart(2, '0') }
         }
-        s = s.sub("""$H(?:$HU)? moins (?:le )?quart\b""") { g -> g[1].toInt().takeIf { it < 24 }?.let { hm(before(it), 45) } }
-        s = s.sub("""$H$HU moins (\d{1,2})\b$NOT_UNIT""") { g ->
+        s = s.sub(H_LESS_QUARTER) { g -> g[1].toInt().takeIf { it < 24 }?.let { hm(before(it), 45) } }
+        s = s.sub(H_LESS) { g ->
             val h = g[1].toInt()
             g[2].toInt().takeIf { h < 24 && it in 1..59 }?.let { hm(before(h), 60 - it) }
         }
-        s = s.sub("""$H(?:$HU)? et (quart|demie?)\b""") { g -> g[1].toInt().takeIf { it < 24 }?.let { hm(it, if (g[2] == "quart") 15 else 30) } }
-        s = s.sub("""$H(?: ?h ?| heures? )(\d{1,2})\b$NOT_UNIT""") { g ->
+        s = s.sub(H_AND) { g -> g[1].toInt().takeIf { it < 24 }?.let { hm(it, if (g[2] == "quart") 15 else 30) } }
+        s = s.sub(H_MIN) { g ->
             val h = g[1].toInt()
             g[2].toInt().takeIf { h < 24 && it < 60 }?.let { hm(h, it) }
         }
-        s = s.sub("""$H$HU\b""") { g -> g[1].takeIf { it.toInt() < 24 }?.let { "$it:00" } }
-        s = s.replace(Regex("""\bmidi\b"""), "noon").replace(Regex("""\bminuit\b"""), "midnight")
+        s = s.sub(H_ONLY) { g -> g[1].takeIf { it.toInt() < 24 }?.let { "$it:00" } }
+        s = s.replace(MIDI, "noon").replace(MINUIT, "midnight")
         // A length after the clock times made it one (« dans 2 heures » is « dans 2:00 » here): minutes again.
-        s = s.sub("""\b(dans|d ici|pendant|durant) (\d{1,2}):(\d{2})(?! ?[ap]m)(?=\s|$)""") { g ->
+        s = s.sub(FOR_CLOCK) { g ->
             val word = if (g[1] == "pendant" || g[1] == "durant") "for" else "in"
             "$word ${g[2].toInt() * 60 + g[3].toInt()} minutes" // l10n: not text (the parser's words)
         }
         // « pour une heure » is a length after a start (« à 9 h pour une heure »), else the time (« pour 15 h »).
-        val started = Regex("""(?:^|\s)(?:\d{1,2}:\d{2}|noon|midnight)(?=\s|$)""")
-        s = Regex("""\bpour (\d{1,2}):(\d{2})(?! ?[ap]m)(?=\s|$)""").replace(s) { m ->
+        val started = STARTED
+        s = POUR_CLOCK.replace(s) { m ->
             val (h, min) = m.groupValues[1].toInt() to m.groupValues[2].toInt()
             val length = started.containsMatchIn(s.substring(0, m.range.first))
             if (length) "for ${h * 60 + min} minutes" else "at ${m.groupValues[1]}:${m.groupValues[2]}" // l10n: not text (the parser's words)
         }
-        s = s.replace(Regex("""\bpour (noon|midnight)\b"""), "at $1")
+        s = s.replace(POUR_NOON, "at $1")
         for ((re, by) in AFTER) s = s.replace(re, by)
-        return s.replace(Regex("""\s+"""), " ").trim()
+        return Spaces.oneLine(s)
     }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.lock
 
+import app.heyrobot.Repo
 import app.heyrobot.Flat
 import app.heyrobot.Source
 import app.heyrobot.assertHas
@@ -10,7 +11,7 @@ import java.io.File
 
 /** What needs a phone's window events and threads, read from the source; LockCoverServiceTest runs the cover's start, and the gate's part is core LockGateTest. */
 class LockCoverWatchTest {
-    private val root = File(System.getProperty("robot.rootDir"), "app/src/main/java/app/heyrobot")
+    private val root = File(Repo.root, "app/src/main/java/app/heyrobot")
     private fun flat(p: String) = Flat(Source.strip(File(root, p).readText(), keepStrings = true))
     private val service get() = flat("lock/LockAccessibilityService.kt")
 
@@ -90,8 +91,8 @@ class LockCoverWatchTest {
 
     @Test fun aNoticesActionDuringALockKeepsTheNotice() {
         assertInOrder(flat("assistant/FilingNotices.kt").body("fun act("), "RobotFiles.locked(ctx)", "held.remove(")
-        // The token is spent in tap, and only by an answer that went (FB4), after act's lock check (F99).
-        assertInOrder(flat("assistant/LinkNotices.kt").body("fun act("), "Assistant.locked(ctx)", "tap(ctx, token)")
-        assertHas(flat("assistant/LinkNotices.kt").body("fun tap("), "if (answer(h.card, h.choice)) { synchronized(held) { held.remove(token) }")
+        // The token is spent in tapHow, and only by an answer that went (FB4), after act's lock check (F99).
+        assertInOrder(flat("assistant/LinkNotices.kt").body("fun act("), "Assistant.locked(ctx)", "tapHow(ctx, token)")
+        assertHas(flat("assistant/LinkNotices.kt").body("fun tapHow("), "if (how != DeskAnswer.NOT) { synchronized(held) { held.remove(token) }")
     }
 }

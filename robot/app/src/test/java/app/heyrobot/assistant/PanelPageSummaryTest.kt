@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant
 
+import app.heyrobot.Repo
 import app.heyrobot.Source
 import app.heyrobot.assistant.ask.SharedItem
 import app.heyrobot.core.ActionStatus
@@ -99,7 +100,7 @@ class PanelPageSummaryTest {
 
     /** M2: Stop ends the page read at once: it runs through OnlineRun, which cancels it, not after the blocking read returns. */
     @Test fun stopCancelsTheRead() {
-        val src = java.io.File("src/main/java/app/heyrobot/assistant/PanelPageSummary.kt").readText()
+        val src = java.io.File(Repo.root, "app/src/main/java/app/heyrobot/assistant/PanelPageSummary.kt").readText()
         assertTrue(src.contains("OnlineRun.run(abort, READ_MS) { a -> PageGet.get("))
         assertFalse(src.contains("invokeOnCompletion"))
     }
@@ -190,11 +191,14 @@ class PanelPageSummaryTest {
 
     /** summarize-page-c L3: the reply is marked a page (ChatTurn.page), not the copy's content; W-18: the skills' host carries the helper card. */
     @Test fun pageFlagAndHelperCard() {
-        val ctl = java.io.File("src/main/java/app/heyrobot/assistant/PanelController.kt").readText()
-        assertTrue(ctl.contains("PanelPageSummary.handle(replyId, pageAsk, skillHost, pagePick) { _state.update { s -> s.copy(turns = s.turns.map { if (it.id == replyId) it.copy(page = true) else it }) } }"))
+        val ctl = java.io.File(Repo.root, "app/src/main/java/app/heyrobot/assistant/PanelController.kt").readText()
+        assertTrue(ctl.contains("PanelPageSummary.handle(replyId, pageAsk, skillHost, pagePick) { replies.markPage(replyId) }"))
+        // panel-split-gaps: the flag is written by PanelReplies.markPage, on that reply only.
+        assertTrue(java.io.File(Repo.root, "app/src/main/java/app/heyrobot/assistant/PanelReplies.kt").readText()
+            .contains("fun markPage(replyId: String) = state.update { s -> s.copy(turns = s.turns.map { if (it.id == replyId) it.copy(page = true) else it }) }"))
         assertTrue(ctl.contains("page = ui?.page == true"))
         assertFalse(UiTurn("x", TurnRole.ASSISTANT, "").page)
-        val src = java.io.File("src/main/java/app/heyrobot/assistant/PanelPageSummary.kt").readText()
+        val src = java.io.File(Repo.root, "app/src/main/java/app/heyrobot/assistant/PanelPageSummary.kt").readText()
         assertTrue(src.contains("PanelHelp.send(replyId, host, h, PageHelp.request(domain, content.text, lang), l)"))
         assertTrue(src.contains("PanelHelp.offered(replyId, host) ?: return false"))
         assertFalse(src.contains("val app = "))
@@ -204,7 +208,7 @@ class PanelPageSummaryTest {
      *  asked for. Robot has no parked signal, so the panel hands the router Car mode itself, unchanged, in both calls: a
      *  value worked out from it (asked again, a time, a count) would let a second ask lift the wait. */
     @Test fun carModeReachesTheScreenLinkRouterUnchanged() {
-        val root = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+        val root = Repo.root
         val f = File(root, "app/src/main/java/app/heyrobot/assistant/PanelPageSummary.kt")
         val code = Source.strip(f.readText(), keepStrings = false)
         fun args(call: String): List<List<String>> {

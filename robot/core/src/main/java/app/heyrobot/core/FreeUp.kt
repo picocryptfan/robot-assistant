@@ -5,11 +5,9 @@ import app.heyrobot.core.i18n.InfoStrings
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.i18n.Langs
 import app.heyrobot.core.i18n.Phrase
-import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Locale
 
 // Pure. free_memory and free_storage (0.4.0): what Robot can really do about memory and storage on Android 14 and later,
 // and the words for it. Memory: Robot unloads its own model (about 2 GB; 4 GB for an E4B, 0.4.1) once the answer that asked for it has ended;
@@ -78,7 +76,7 @@ object FreeUp {
     fun appOrNull(text: String?): String? {
         val t = plain(text.orEmpty())
         if (t.isEmpty() || t in OWN) return null
-        return text?.replace(Regex("\\s+"), " ")?.trim()
+        return text?.replace(Spaces.RUN, " ")?.trim()
     }
 
     private val OWN = setOf("robots model", "robot model", "robots memory", "robot memory", "the model", "model", "gemma", "your model",
@@ -90,7 +88,7 @@ object FreeUp {
 
     /** [fileChoice] in words without a language yet (a button: the menus' language). */
     fun fileChoiceText(f: MediaFile, zone: ZoneId): Phrase {
-        val name = NoteSearch.cut(f.name.replace(Regex("\\s+"), " ").trim(), 40).takeIf { it.isNotEmpty() }?.let(Phrase::plain)
+        val name = NoteSearch.cut(Spaces.oneLine(f.name), 40).takeIf { it.isNotEmpty() }?.let(Phrase::plain)
             ?: if (f.video) InfoStrings.aVideo() else InfoStrings.aPhoto()
         return Phrase.Join(listOfNotNull(name, PhoneStatus.sizeText(f.bytes), f.date?.let { day(it, zone) }), " · ")
     }
@@ -237,7 +235,7 @@ object FreeUp {
 
     /** [appChoice] in words without a language yet. */
     fun appChoiceText(a: RecentApp, now: Long): Phrase {
-        val name = NoteSearch.cut(a.label.replace(Regex("\\s+"), " ").trim(), 30)
+        val name = NoteSearch.cut(Spaces.oneLine(a.label), 30)
         val on = (a.foregroundMs / 60_000L).toInt()
         val ago = agoText(now - a.lastUsed)
         return if (on >= 1) InfoStrings.recentAppOnScreen("appName" to name, "ago" to ago, "n" to on.toString()) else InfoStrings.recentApp("appName" to name, "ago" to ago)
@@ -288,6 +286,7 @@ object FreeUp {
         return InfoStrings.date("month" to EventText.monthText(d.monthValue), "day" to EventText.dayOfMonth(d), "year" to d.year.toString())
     }
 
-    fun plain(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
-        .replace("'", "").replace("’", "").replace(Regex("[^a-z0-9]+"), " ").trim()
+    fun plain(s: String) = HelperRouter.plain(s).replace(NON_WORD, " ").trim()
+
+    private val NON_WORD = Regex("[^a-z0-9]+")
 }

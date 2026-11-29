@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
@@ -38,10 +39,14 @@ class ReadingService : Service() {
 
     private val watch = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            when (i.action) {
-                AudioManager.ACTION_AUDIO_BECOMING_NOISY -> ReadingVoice.noisy()
-                Intent.ACTION_SCREEN_OFF -> ReadingVoice.lockedNow()
-            }
+            if (i.action == Intent.ACTION_SCREEN_OFF) ReadingVoice.lockedNow()
+        }
+    }
+    // fix-read-aloud-143: the headset going isn't a protected broadcast, so it can't go through ProtectedBroadcasts (whose
+    // receivers are exported): it has its own receiver, not exported, as HandsFreeHub hears it.
+    private val noisyWatch = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (i.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) ReadingVoice.noisy()
         }
     }
     private val modes = AudioManager.OnModeChangedListener { VoiceHub.main.post { ReadingVoice.modeChanged() } }
@@ -59,7 +64,8 @@ class ReadingService : Service() {
         val am = getSystemService(AudioManager::class.java)
         // Each watcher on its own: a reading that can't hear the headset going, a call or a new output doesn't go on.
         val ok = listOf(
-            { ProtectedBroadcasts.register(this, watch, ProtectedBroadcasts.filter(AudioManager.ACTION_AUDIO_BECOMING_NOISY, Intent.ACTION_SCREEN_OFF)) },
+            { registerReceiver(noisyWatch, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), null, null, Context.RECEIVER_NOT_EXPORTED) },
+            { ProtectedBroadcasts.register(this, watch, ProtectedBroadcasts.filter(Intent.ACTION_SCREEN_OFF)) },
             { am.addOnModeChangedListener(Executor { it.run() }, modes) },
             { am.registerAudioDeviceCallback(devices, VoiceHub.main) },
         ).map { w -> try { w(); true } catch (t: Throwable) { RLog.w("read_watch", t); false } }
@@ -68,6 +74,7 @@ class ReadingService : Service() {
 
     override fun onDestroy() {
         try { unregisterReceiver(watch) } catch (_: Throwable) {}
+        try { unregisterReceiver(noisyWatch) } catch (_: Throwable) {}
         val am = getSystemService(AudioManager::class.java)
         try { am.removeOnModeChangedListener(modes) } catch (_: Throwable) {}
         try { am.unregisterAudioDeviceCallback(devices) } catch (_: Throwable) {}

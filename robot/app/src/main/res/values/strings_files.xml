@@ -38,6 +38,8 @@
     <string name="files_not_started_over">Nothing changed. Try again.</string>
 
     <!-- %s: the page's title, Back up and restore. -->
+    <string name="files_from_robots">Files from other Robots</string>
+    <string name="files_from_robots_detail">Each person\'s page in Robot to Robot says whether their Robot can send you files, and lists what came.</string>
     <string name="files_backup">Backup reminder</string>
     <string name="files_backup_detail">%s can remind you every month</string>
     <string name="files_footer">Your files never show on the lock screen, and Android\'s own backup never takes them. Medical files and IDs never go to a helper.</string>

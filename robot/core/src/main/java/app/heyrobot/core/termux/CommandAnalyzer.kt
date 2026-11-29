@@ -43,6 +43,8 @@ enum class CommandWarning(val label: Msg, val what: Msg?, /** The card's red lin
     PRIVATE_FILES(TermuxStrings.warnPrivateFiles, TermuxStrings.warnPrivateFilesWhat),
     SECRET(TermuxStrings.warnSecret, TermuxStrings.warnSecretWhat),
     NEEDS_TERMINAL(TermuxStrings.warnNeedsTerminal, TermuxStrings.warnNeedsTerminalWhat),
+    /** An unquoted {a,b} or {1..3}: bash turns it into words after Robot checked the command (find ~ {-delete,-print}). */
+    BRACE_WORDS(TermuxStrings.warnBraceWords, TermuxStrings.warnBraceWordsWhat),
     ;
 
     val text: Phrase get() = label()
@@ -200,6 +202,8 @@ object CommandAnalyzer {
             if (c.name?.value == f) local += if (c.stages > 1 || c.background) CommandWarning.FORK_BOMB else CommandWarning.RUNS_FOREVER
         }
         if (ShellFeature.BACKGROUND in parse.features) local += CommandWarning.KEEPS_RUNNING
+        // In scan, so a nested shell's text (sh -c '…{a,b}…') gets the chip too (security-14 -h-b).
+        if (parse.commands.any { c -> (c.words + c.redirects.mapNotNull { it.target }).any { it.brace } }) local += CommandWarning.BRACE_WORDS
         acc.warnings += local.warnings
         acc.api += local.api
         acc.programs += local.programs
@@ -250,7 +254,51 @@ object CommandAnalyzer {
             acc.complex = true
             return
         }
-        invoke(name.value, c.args, c, parse, acc, depth)
+        invoke(name.value, braceWords(c.args), c, parse, acc, depth)
+    }
+
+    /**
+     * [args] as bash makes them: a brace list is several words ({-delete,-print} is -delete and -print), each read as an
+     * argument of its own (security-14 -h-b). A range ({1..3}) or a list past the budget stays one word, still marked brace.
+     */
+    private fun braceWords(args: List<ShellWord>): List<ShellWord> {
+        if (args.none { it.brace }) return args
+        val budget = intArrayOf(BRACE_BUDGET)
+        return args.flatMap { w ->
+            if (!w.brace) listOf(w)
+            else braceParts(w.value, budget).map { ShellWord(w.raw, it, w.quoted, w.params, w.substitutes, w.glob, w.tilde, w.ansiC, brace = true) }
+        }
+    }
+
+    private const val BRACE_BUDGET = 64
+
+    private fun braceParts(s: String, budget: IntArray): List<String> {
+        if (budget[0] <= 0) return listOf(s)
+        budget[0]--
+        val parts = braceSplit(s) ?: return listOf(s)
+        return parts.flatMap { braceParts(it, budget) }
+    }
+
+    /** The first {a,b,…} in [s] with a comma at its own level, as prefix + each part + suffix; null if none. */
+    private fun braceSplit(s: String): List<String>? {
+        for (open in s.indices) {
+            if (s[open] != '{') continue
+            var depth = 0
+            val cuts = arrayListOf(open)
+            for (k in open until s.length) {
+                when (s[k]) {
+                    '{' -> depth++
+                    ',' -> if (depth == 1) cuts += k
+                    '}' -> if (--depth == 0) {
+                        if (cuts.size == 1) break
+                        cuts += k
+                        return cuts.zipWithNext { a, b -> s.substring(0, open) + s.substring(a + 1, b) + s.substring(k + 1) }
+                    }
+                }
+                if (depth == 0) break
+            }
+        }
+        return null
     }
 
     private fun redirect(r: ShellRedirect, acc: Acc) {

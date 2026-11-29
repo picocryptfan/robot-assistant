@@ -62,7 +62,7 @@ class ReadSession(
         if (state != ReadState.PLAYING) return emptyList()
         if (lockedNow != false) locked()
         if (lockAtEnd) return pause(ReadPause.LOCK) + ReadAction.Say(HandsFreeStrings.readUnlockRest)
-        if (cursor.done) return end() + ReadAction.Say(HandsFreeStrings.readEnd)
+        if (cursor.done) return end() + ReadAction.Say(if (cursor.text.cut) HandsFreeStrings.readCut else HandsFreeStrings.readEnd)
         return next()
     }
 

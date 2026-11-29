@@ -26,7 +26,7 @@ import app.heyrobot.sys.LookStore
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.setShotContent
 import app.heyrobot.ui.testing.shot
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.theme.RobotTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -49,13 +49,12 @@ import org.robolectric.annotation.GraphicsMode
 class PanelLookTest {
     @get:Rule val rule = createComposeRule()
 
-    private fun noProblems() = assertEquals(emptyList<String>(), rule.touchTargetProblems())
 
     @Test fun theOrbTheBubblesAndEveryControlNamed() {
         rule.showPanel(PanelFixtures.answerWithCard)
         rule.onAllNodesWithTag("classic-orb").assertCountEquals(1)
         assertTrue(rule.onAllNodes(hasTestTag("classic-bubble")).fetchSemanticsNodes().size >= 2)
-        noProblems()
+        rule.assertNoTouchProblems()
         // 0.6.0's words: the round mic is "Talk to Robot" (its TalkBack action "Talk").
         for (label in listOf("Talk to Robot", "Close", "New conversation", "More options", "Speak replies")) rule.onNode(hasContentDescription(label)).assertExists()
         rule.onNodeWithText("Do it").assertExists()
@@ -143,7 +142,7 @@ class PanelLookTest {
         rule.onNodeWithContentDescription("Remove photo").assertExists()
         show(PanelFixtures.idle.copy(draft = Draft(app.heyrobot.core.Attachment.SCREEN, null)))
         rule.onNodeWithContentDescription("Remove screen").assertExists()
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 
     /** look.json from before 1.0 with the Classic look off (the standard panel then): it loads, and the panel is the classic one. */
@@ -164,24 +163,24 @@ class PanelLookTest {
 
     // ------------------------------------------------------------------ screenshots
 
-    @Test fun classicIdle() { rule.showPanel(PanelFixtures.idle); noProblems(); rule.shot("panel_classic_idle") }
-    @Test fun classicListening() { rule.showPanel(PanelFixtures.listening); noProblems(); rule.shot("panel_classic_listening") }
-    @Test fun classicAnswerWithCard() { rule.showPanel(PanelFixtures.choices); noProblems(); rule.shot("panel_classic_answer_card") }
+    @Test fun classicIdle() { rule.showPanel(PanelFixtures.idle); rule.assertNoTouchProblems(); rule.shot("panel_classic_idle") }
+    @Test fun classicListening() { rule.showPanel(PanelFixtures.listening); rule.assertNoTouchProblems(); rule.shot("panel_classic_listening") }
+    @Test fun classicAnswerWithCard() { rule.showPanel(PanelFixtures.choices); rule.assertNoTouchProblems(); rule.shot("panel_classic_answer_card") }
 
     /** 1.4 F6: "file this": filed, with the file's card, Move and Undo (a tap on each asks the panel for it). */
     @Test fun filedWithMoveAndUndo() {
         val a = RecordingActions()
         rule.showPanel(PanelFixtures.filed(), a)
-        noProblems()
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("2026-08-14 Costco 84.12 CAD").assertExists()
         rule.shot("panel_files_filed")
         rule.onNodeWithText("Move").performClick()
         rule.onNodeWithText("Undo").performClick()
         assertEquals(listOf("openHandOff files-1", "undo files-1"), a.calls)
     }
-    @Test fun classicHelperOffer() { rule.showPanel(PanelFixtures.helperOffer); noProblems(); rule.shot("panel_classic_helper_offer") }
+    @Test fun classicHelperOffer() { rule.showPanel(PanelFixtures.helperOffer); rule.assertNoTouchProblems(); rule.shot("panel_classic_helper_offer") }
     @Test fun classicDark() { rule.showPanel(PanelFixtures.choices, dark = true); rule.shot("panel_classic_dark") }
 
     @Test @Config(fontScale = 2f)
-    fun classicAtTwiceTheTextSize() { rule.showPanel(PanelFixtures.answerWithCard); noProblems(); rule.shot("panel_classic_font200") }
+    fun classicAtTwiceTheTextSize() { rule.showPanel(PanelFixtures.answerWithCard); rule.assertNoTouchProblems(); rule.shot("panel_classic_font200") }
 }

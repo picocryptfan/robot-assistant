@@ -29,7 +29,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
-import java.io.File
 import java.time.DayOfWeek
 import java.time.Duration
 import java.time.LocalTime
@@ -80,20 +79,13 @@ class CoverFollowsTest {
     @After fun tearDown() {
         cover.pause().stop().destroy()
         LockCoverActivity.wallClock = System::currentTimeMillis
-        File(LockStore.dir(ctx), LockStore.STATE).delete()
-        File(LockStore.dir(ctx), LockStore.LOCKS).delete()
-        LockEngine.refresh(ctx)
+        ctx.clearLocks()
         settle()
     }
 
     /** The cover's own thread done (onResume's refresh), and what it and the engine posted run. */
     private fun settle() {
-        repeat(3) {
-            shadowOf(Looper.getMainLooper()).idle()
-            val until = System.currentTimeMillis() + 5_000
-            while (Thread.getAllStackTraces().keys.any { it.name == "robot-lock" && it.isAlive } && System.currentTimeMillis() < until) Thread.sleep(20)
-        }
-        shadowOf(Looper.getMainLooper()).idle()
+        settleLock(setOf("robot-lock"))
         compose.waitForIdle()
     }
 

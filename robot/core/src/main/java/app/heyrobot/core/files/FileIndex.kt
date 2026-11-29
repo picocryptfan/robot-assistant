@@ -2,6 +2,7 @@
 package app.heyrobot.core.files
 
 import app.heyrobot.core.StrictJson
+import app.heyrobot.core.lists.JsonOut
 
 // Pure. Robot Files' catalogue (files-1.4-plan.md §2.2, §4.4): every file's entry, kept as JSON sealed in index.enc
 // (FileStore) and carried in plain inside a backup's own encryption (§2.8, F11). The index holds names, fields and text,
@@ -174,6 +175,14 @@ data class FileEntry(
  * and words reading a view know those drawers aren't there.
  */
 data class FileIndex(val entries: List<FileEntry> = emptyList(), val extra: Map<String, Any?> = emptyMap(), val outOfSight: Set<String> = emptySet()) {
+    /** This index with [id]'s entry replaced by [change]'s; null when there is no such entry or [change] gives null. */
+    internal fun replace(id: FileId, change: (FileEntry) -> FileEntry?): FileIndex? {
+        val i = entries.indexOfFirst { it.id == id }
+        if (i < 0) return null
+        val next = change(entries[i]) ?: return null
+        return copy(entries = entries.toMutableList().also { it[i] = next })
+    }
+
     fun entry(id: FileId): FileEntry? = entries.firstOrNull { it.id == id }
     val ids: Set<FileId> get() = entries.mapTo(LinkedHashSet()) { it.id }
 
@@ -294,15 +303,15 @@ object FileIndexCodec {
         index.entries.forEachIndexed { i, e ->
             if (i > 0) out.append(',')
             val one = entry(e)
-            require(utf8Size(one) <= FileLimits.MAX_ENTRY)
+            require(JsonOut.utf8Size(one) <= FileLimits.MAX_ENTRY)
             out.append(one)
         }
         out.append(']')
         for ((k, v) in index.extra) if (k != "v" && k != "entries") {
             out.append(',')
-            value(out, k)
+            JsonOut.value(out, k)
             out.append(':')
-            value(out, v)
+            JsonOut.value(out, v)
         }
         out.append('}')
         val bytes = out.toString().toByteArray(Charsets.UTF_8)
@@ -333,7 +342,7 @@ object FileIndexCodec {
 
     /** Whether [e] fits within an entry's cap (its fields within theirs). */
     fun fits(e: FileEntry): Boolean = try {
-        utf8Size(entry(e)) <= FileLimits.MAX_ENTRY
+        JsonOut.utf8Size(entry(e)) <= FileLimits.MAX_ENTRY
     } catch (_: IllegalArgumentException) {
         false
     }
@@ -367,7 +376,7 @@ object FileIndexCodec {
             w.put(k, one.done())
         }
         val s = w.done()
-        require(utf8Size(s) <= FileLimits.MAX_FIELDS)
+        require(JsonOut.utf8Size(s) <= FileLimits.MAX_FIELDS)
         return s
     }
 
@@ -411,78 +420,17 @@ object FileIndexCodec {
         private fun key(k: String) {
             if (!first) b.append(',')
             first = false
-            value(b, k)
+            JsonOut.value(b, k)
             b.append(':')
         }
 
-        fun str(k: String, v: String) { key(k); value(b, v) }
+        fun str(k: String, v: String) { key(k); JsonOut.value(b, v) }
         fun long(k: String, v: Long) { key(k); b.append(v) }
         fun bool(k: String, v: Boolean) { key(k); b.append(v) }
         /** [v] is JSON already (a nested object this codec wrote). */
         fun put(k: String, v: String) { key(k); b.append(v) }
-        fun field(k: String, v: Any?) { key(k); value(b, v) }
+        fun field(k: String, v: Any?) { key(k); JsonOut.value(b, v) }
         fun done(): String = b.append('}').toString()
-    }
-
-    /** [v] (a value StrictJson gives) as JSON. Strings keep their characters as UTF-8; only quotes, backslashes and controls are escaped. */
-    private fun value(b: StringBuilder, v: Any?) {
-        when (v) {
-            null -> b.append("null")
-            is Boolean -> b.append(v)
-            is Long -> b.append(v)
-            is Int -> b.append(v)
-            is Double -> b.append(if (v.isFinite()) v.toString() else "null")
-            is String -> {
-                b.append('"')
-                for (c in v) when {
-                    c == '"' -> b.append("\\\"")
-                    c == '\\' -> b.append("\\\\")
-                    c == '\n' -> b.append("\\n")
-                    c == '\r' -> b.append("\\r")
-                    c == '\t' -> b.append("\\t")
-                    c < ' ' || c == '\u2028' || c == '\u2029' -> b.append(String.format(java.util.Locale.ROOT, "\\u%04x", c.code))
-                    else -> b.append(c)
-                }
-                b.append('"')
-            }
-            is Map<*, *> -> {
-                b.append('{')
-                var first = true
-                for ((k, x) in v) {
-                    if (!first) b.append(',')
-                    first = false
-                    value(b, k as String)
-                    b.append(':')
-                    value(b, x)
-                }
-                b.append('}')
-            }
-            is List<*> -> {
-                b.append('[')
-                v.forEachIndexed { i, x ->
-                    if (i > 0) b.append(',')
-                    value(b, x)
-                }
-                b.append(']')
-            }
-            else -> throw IllegalArgumentException()
-        }
-    }
-
-    private fun utf8Size(s: String): Int {
-        var n = 0
-        var i = 0
-        while (i < s.length) {
-            val c = s[i]
-            n += when {
-                c.code < 0x80 -> 1
-                c.code < 0x800 -> 2
-                Character.isHighSurrogate(c) && i + 1 < s.length && Character.isLowSurrogate(s[i + 1]) -> { i++; 4 }
-                else -> 3
-            }
-            i++
-        }
-        return n
     }
 
     // Reading.

@@ -125,6 +125,20 @@ object SkillStrings : Strings("skill", area = "skills") {
     val continueAny = s("continue_any", "Continue a skill", "Continuer une compétence")
     val expired = s("expired", "That skill's next step has expired. Say its name to run it again.",
         "La prochaine étape de cette compétence a expiré. Dis son nom pour la relancer.")
+    // Skills 1.2: a home-screen shortcut (SkillShortcut).
+    val shortcutAny = s("shortcut_any", "A skill's shortcut", "Raccourci d'une compétence")
+    val shortcutGone = s("shortcut_gone", "This shortcut's skill was deleted. You can remove the shortcut from your home screen.",
+        "La compétence de ce raccourci a été supprimée. Tu peux enlever le raccourci de ton écran d'accueil.")
+    val shortcutRenamed = s("shortcut_renamed", "This skill is now called “{name}”. Add it to your home screen again from its page in {page}.",
+        "Cette compétence s'appelle maintenant « {name} ». Ajoute-la de nouveau à ton écran d'accueil depuis sa page dans {page}.")
+    val shortcutWrong = s("shortcut_wrong", "This shortcut doesn't open a skill anymore. Add the skill to your home screen again from its page in {page}.",
+        "Ce raccourci n'ouvre plus de compétence. Ajoute de nouveau la compétence à ton écran d'accueil depuis sa page dans {page}.")
+    val shortcutUnreadable = s("shortcut_unreadable", "Robot couldn't read your skills, so this shortcut can't open one. Check {page}.",
+        "Robot n'a pas pu lire tes compétences, alors ce raccourci ne peut pas en ouvrir une. Vérifie {page}.")
+    val shortcutSkipped = s("shortcut_skipped", "Robot couldn't read some of your skills, and this shortcut's skill may be one of them. Check {page}.",
+        "Robot n'a pas pu lire certaines de tes compétences, et celle de ce raccourci en fait peut-être partie. Vérifie {page}.")
+    val shortcutExpired = s("shortcut_expired", "That tap didn't reach Robot in time. Tap the shortcut again.",
+        "Ce toucher n'a pas rejoint Robot à temps. Touche de nouveau le raccourci.")
     val noNotifications = s("no_notifications", "Step {n} can't wait for you: Robot's notifications are off.",
         "L'étape {n} ne peut pas t'attendre : les notifications de Robot sont désactivées.")
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.link
 
+import app.heyrobot.ui.testing.waitForText
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
@@ -31,7 +32,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -55,14 +56,11 @@ class LinkScreensFrenchTest {
     private val sam = Person(UUID.randomUUID().toString(), "Sam Tremblay")
 
     private fun view(id: String = LinkIds.newId(), phase: PairingPhase = PairingPhase.ACTIVE, verified: Verified = Verified.NO, person: String? = sam.id,
-        mode: LinkMode = LinkMode.PRIVATE, preset: LinkPreset? = null) =
-        PairingView(id, phase, mode, 1_790_000_000L, "Sam", person, verified, if (verified == Verified.NO) 0 else 1_790_000_100L, preset,
-            LinkLevels.of(preset ?: LinkPreset.SOMEONE_ELSE), false, false, 0, if (phase == PairingPhase.MOVED) "Sam" else "", if (phase == PairingPhase.ACTIVE) 0 else 1_790_000_500L)
+        mode: LinkMode = LinkMode.PRIVATE, preset: LinkPreset? = null) = LinkScreensTest.view(id, phase, verified, person, mode = mode, preset = preset)
 
     private fun port(vararg views: PairingView) = LinkScreensTest.FakePort(LinkSettings(on = true, name = "Matt")).apply { ready = true; people = listOf(sam); this.views = views.toList() }
-    private fun waitFor(text: String) = rule.waitUntil(5_000) { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String) = rule.waitForText(text, substring = true)
     private fun summary(text: String) = rule.onNode(SemanticsMatcher("summary has '$text'") { it.config.getOrNull(SemanticsProperties.StateDescription)?.contains(text) == true })
-    private fun noProblems() = assertEquals(emptyList<String>(), rule.touchTargetProblems())
 
     @Test fun theSettingsPage() {
         rule.show { LinkSettingsScreen(port(view(verified = Verified.IN_PERSON)), log.actions, SnackbarHostState()) {} }
@@ -71,7 +69,7 @@ class LinkScreensFrenchTest {
         rule.onNodeWithText("sans serveur Robot entre les deux", substring = true).assertExists()
         rule.shot("link_settings_fr")
         rule.scrollToText("Sam Tremblay")
-        noProblems()
+        rule.assertNoTouchProblems()
         rule.scrollToText("Se jumeler avec quelqu’un")
         rule.scrollToText("Ponts Tor")
         rule.scrollToText("Seulement à partir de")
@@ -85,7 +83,7 @@ class LinkScreensFrenchTest {
         rule.onNodeWithText("le jumelage utilise le mode anonyme", substring = true).assertExists()
         rule.onNodeWithText("un serveur push voit que les deux téléphones se parlent", substring = true).assertExists()
         rule.shot("link_pair_fr")
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 
     @Test fun theSafetyNumbersWarning() {
@@ -95,7 +93,7 @@ class LinkScreensFrenchTest {
         rule.onNodeWithText("personne n’est entre les deux", substring = true).assertExists()
         rule.onNodeWithText("ne continue pas", substring = true).assertExists()
         rule.shot("link_safety_fr")
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 
     @Test fun aMoveWaitsForYourAnswerAndBlockingSaysWhatItDoes() {
@@ -105,7 +103,7 @@ class LinkScreensFrenchTest {
         rule.onNodeWithText("Compare-le avant d’accepter", substring = true).assertExists()
         rule.onNodeWithText("rien ne passe, dans un sens comme dans l’autre", substring = true).assertExists()
         rule.shot("link_moved_fr")
-        noProblems()
+        rule.assertNoTouchProblems()
         rule.scrollToText("Bloquer")
         rule.onRow("Bloquer").performClick()
         rule.onNodeWithText("sans te le demander", substring = true).assertExists()
@@ -129,7 +127,7 @@ class LinkScreensFrenchTest {
         // A row's summary is its state in TalkBack, not its text: Preferences.kt.
         summary("moments occupés seulement, jamais les titres, les lieux ni les personnes").assertExists()
         summary("seulement de 9\u00A0h à 21\u00A0h, quand tu es libre").assertExists()
-        noProblems()
+        rule.assertNoTouchProblems()
         // L16: splitting costs isn't in this release.
         rule.onNodeWithText("Partage des coûts").assertDoesNotExist()
     }
@@ -139,7 +137,7 @@ class LinkScreensFrenchTest {
         waitFor("Ponts Tor")
         rule.onNodeWithText("Ton réseau peut voir que tu utilises Tor", substring = true).assertExists()
         rule.shot("link_bridges_fr")
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 
     @Test fun requestsCardAndProposal() {
@@ -155,6 +153,6 @@ class LinkScreensFrenchTest {
         rule.onNodeWithText("Seuls les moments occupés lui seraient renvoyés", substring = true).assertExists()
         rule.onNodeWithText("Envoyer les moments occupés").assertExists()
         rule.shot("link_requests_fr")
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 }

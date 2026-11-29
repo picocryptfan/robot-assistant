@@ -193,4 +193,61 @@ class StepsTest {
         assertEquals(listOf(StepAct.Say(HandsFreeStrings.stepsPageSilent())), s.ask("How much salt?", 3))
         assertNull(StepAsk.answer(recipe, "how much"))
     }
+
+    // fix-cr-14-rem-3 (m27-2): a fraction before the unit offers its value or no timer, never the digit after the slash;
+    // fails on the base, where "1/2 hour" offers 2 hours, "1 1/2 hours" 2 and "3/4 hour" 4.
+    @Test fun aFractionOfAnHourIsNeverReadAsItsLastDigit() {
+        val cases = listOf("Simmer for 1/2 hour." to 1800L, "Bake 1 1/2 hours." to 5400L, "Bake 1-1/2 hours." to 5400L, "Rest 3/4 hour." to 2700L,
+            "Simmer for 1/4 hour" to 900L, "Simmer 1/2hour" to 1800L, "Roast for 2 1/2 hrs." to 9000L, "Simmer 1⁄2 hour." to 1800L,
+            "Bake 1½ hours." to 5400L, "Simmer ½ hour." to 1800L, "Microwave 1/2 minute." to 30L, "Laisse mijoter 1/2 heure." to 1800L,
+            "Cuire 1 1/2 heure." to 5400L, "Laisse reposer 3/4 d'heure." to 2700L, "Faire cuire 1/2 h." to 1800L)
+        val wrong = cases.mapNotNull { (t, want) -> StepTime.seconds(t).takeIf { it != null && it != want }?.let { "$t → $it" } }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    // fix-cr-14-rem-3 (m27-2), guard: a fraction of something else before a real time still offers that time. Passes on the base.
+    @Test fun aFractionOfACupLeavesTheStepsTime() {
+        assertEquals(20 * 60L, StepTime.seconds("Add 1/2 cup milk, then simmer 20 minutes."))
+        assertEquals(10 * 60L, StepTime.seconds("Ajoute 1/2 tasse de lait et laisse mijoter 10 minutes."))
+    }
+
+    // fix-cr-14-rem-3 (m27-2): the check's repro, a note walked through: the offer and a yes are 1 h 30 (or nothing), never
+    // the 2 hours the base offers and sets; « 1/2 heure » likewise.
+    @Test fun aYesToAFractionStepNeverSetsTheWrongTimer() {
+        val wrong = mutableListOf<String>()
+        for ((note, want) in listOf("1. Brown the meat.\n2. Simmer for 1 1/2 hours." to 5400L, "1. Fais revenir la viande.\n2. Laisse mijoter 1/2 heure." to 1800L)) {
+            val s = StepSession(StepSplit.split(note), note, now = 0)
+            s.start(0)
+            val offered = (s.word(StepWord.NEXT, 1).first() as StepAct.Show).offerS
+            if (offered != null && offered != want) wrong += "offered $offered for $want"
+            val set = s.word(StepWord.YES, 2).filterIsInstance<StepAct.SetTimer>()
+            if (set.isNotEmpty() && set != listOf(StepAct.SetTimer(want))) wrong += "set $set for $want"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    // fix-cr-14-rem-3-b break 2 (check-fix-cr-14-rem-3): « 1 h 1/2 », an hour then a half, is 1 h 30, « 2 heures 1/2 » 2 h 30. Fails
+    // on c3cb44ad9, where the half's 1 is read as the minutes after the hour: 1 h 01 (3660 s), 2 h 01 (7260 s). Guards in the list
+    // (pass on the base): "1/2 to 3/4 hour" stays 45 minutes, "1 1/2 hours" 1 h 30, and minutes after an hour still count.
+    @Test fun anHourThenAHalfIsAnHourAndAHalf() {
+        val cases = listOf("Cuire 1 h 1/2." to 5400L, "Cuire 1 h ½." to 5400L, "Cuire 2 heures 1/2." to 9000L, "Laisse mijoter 2 h ½." to 9000L,
+            "Cuire 1 heure ½ à 180 °C." to 5400L, "Simmer 1 hour 1/2." to 5400L, "Braise 2 hrs ½." to 9000L,
+            "Simmer 1/2 to 3/4 hour." to 2700L, "Simmer 1 1/2 hours." to 5400L, "Cuire 1 h 30." to 5400L, "Laisse mijoter 1 heure 15." to 4500L,
+            "Bake 2 hours 15." to 8100L)
+        val wrong = cases.mapNotNull { (t, want) -> StepTime.seconds(t).let { if (it == want) null else "$t → $it" } }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    // fix-cr-14-rem-3-b break 3 (check-fix-cr-14-rem-3): "1 and 1/2 hours", « 1 et 1/2 heure », offers 1 h 30 or no timer. Fails on
+    // c3cb44ad9, where a fraction's whole part takes only a space or a hyphen: "1 and" is dropped and the half alone offers 30 minutes.
+    // Guards (exact, pass on the base): "and" before the minutes, or a cup's whole and fraction before the time, still read the time.
+    @Test fun aWholeAndAFractionIsTheirSumOrNoTimer() {
+        val cases = listOf("Simmer 1 and 1/2 hours." to 5400L, "Simmer 1 and ½ hours." to 5400L, "Roast 2 and 1/2 hours." to 9000L,
+            "Bake 2 and ½ hrs." to 9000L, "Cuire 1 et 1/2 heure." to 5400L, "Laisse mijoter 2 et ½ heures." to 9000L)
+        val guards = listOf("Bake 1 hour and 15 minutes." to 4500L, "Cuire 1 heure et 15 minutes." to 4500L,
+            "Add 1 and 1/2 cups flour, then bake 20 minutes." to 1200L)
+        val wrong = cases.mapNotNull { (t, want) -> StepTime.seconds(t)?.takeIf { it != want }?.let { "$t → $it" } } +
+            guards.mapNotNull { (t, want) -> StepTime.seconds(t).let { if (it == want) null else "$t → $it" } }
+        assertEquals(emptyList<String>(), wrong)
+    }
 }

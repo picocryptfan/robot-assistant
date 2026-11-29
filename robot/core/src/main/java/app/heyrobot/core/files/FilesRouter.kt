@@ -402,6 +402,10 @@ object FilesRouter {
         return Query(kind, terms, month, year)
     }
 
+    /** files-1.5-link.md job 2: the search "send Sam the dinner receipt" makes of its [what] ("dinner receipt"), or null. */
+    fun sendQuery(what: String): Query? = clean(what)?.let { (_, f) -> found(stripInFiles(f), inFiles = true, one = false) }
+            ?.takeIf { it.kind != null || it.terms.isNotBlank() }
+
     private fun stripInFiles(what: String): String = IN_FILES.find(" $what")?.let { (" $what").removeRange(it.range).trim() } ?: what
 
     /** [said] tidied (whitespace, quotes, "please" and "Robot" around it), and the same text folded for matching (as long). */
@@ -466,9 +470,10 @@ object FileFind {
     /** Files [q] names in [idx], best first ([hidden]: files waiting for a delete's Undo, left out). */
     fun find(idx: FileIndex, q: Query, hidden: Set<FileId> = emptySet(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): List<FileEntry> {
         val pool = idx.entries.filter { e ->
-            e.id !in hidden && !e.damaged && (q.kind == null || e.kind == q.kind) &&
-                (q.month == null || FileViews.day(e, zone).monthValue == q.month) && (q.year == null || FileViews.day(e, zone).year == q.year)
-        }.sortedByDescending { FileViews.day(it, zone) }
+            e.id !in hidden && !e.damaged && (q.kind == null || e.kind == q.kind)
+        }.map { it to FileViews.day(it, zone) }.filter { (_, d) ->
+            (q.month == null || d.monthValue == q.month) && (q.year == null || d.year == q.year)
+        }.sortedByDescending { it.second }.map { it.first }
         if (q.terms.isBlank()) return pool
         val byId = pool.associateBy { it.id.hex }
         return app.heyrobot.core.memory.Bm25Index.build(pool.map { it.id.hex to FileViews.searchText(it) }).search(q.terms, FileViews.MAX_FOUND).mapNotNull { byId[it.id] }

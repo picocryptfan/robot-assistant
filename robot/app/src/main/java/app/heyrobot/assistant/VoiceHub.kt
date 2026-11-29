@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant
 
+import app.heyrobot.sys.BatteryLog
+import app.heyrobot.sys.WakePause
+import app.heyrobot.sys.PhoneInfo
+import app.heyrobot.core.BatteryHours
+import app.heyrobot.core.i18n.InfoStrings
 import app.heyrobot.assistant.skills.PanelSkills
+import app.heyrobot.assistant.steps.StepVoice
 import app.heyrobot.assistant.backup.RestoreSession
 import app.heyrobot.assistant.handsfree.HandsFreeMessages
 import app.heyrobot.assistant.handsfree.HandsFreeHub
+import app.heyrobot.assistant.handsfree.PanelHandsFree
 import android.Manifest
 import android.app.ActivityManager
 import android.app.ApplicationExitInfo
@@ -186,7 +193,9 @@ object VoiceHub {
 
     @Synchronized
     fun init(ctx: Context) {
-        if (::app.isInitialized) return
+        // One Application per process on a phone, so this is a no-op there; a test JVM makes a new one per test, and the
+        // car screen and the rest must start on the current one, not the first test's (polish-car-1-e).
+        if (::app.isInitialized) { (ctx.applicationContext as? android.app.Application)?.let { if (it !== app) app = it }; return }
         app = ctx.applicationContext
         VoiceLog.init(Paths.voiceLog(app))
         worker = Handler(HandlerThread("robot-voice").apply { start() }.looper)
@@ -287,6 +296,9 @@ object VoiceHub {
             VoiceLog.add(VoiceEvent.TTS_STOP, why, (SystemClock.elapsedRealtime() - speakStartE).toInt())
         }
         tts.stop()
+        // polish-car-3 C-3.1: an answer you stopped leaves nothing to say after it, and its car or headset session ends.
+        // Round b: the panel closing or spoken replies turned off aren't you stopping the answer; the session goes on.
+        if (PanelKeepListening.byYou(why) && why != TtsStop.CLOSED && why != TtsStop.MUTED) PanelHandsFree.replyStopped()
     }
 
     /** The capture mode for "hear me while Robot talks" (CapturePolicy); the listener applies it between questions. */
@@ -328,12 +340,21 @@ object VoiceHub {
         }, IntentFilter(Cmd.ACTION), Cmd.PERMISSION)
         // "Listen only while charging".
         register(object : BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) = applyListening(ListenWhy.POWER)
+            override fun onReceive(c: Context, i: Intent) {
+                // Idea 28: a charge ends the low-battery pause (WakePause).
+                if (i.action == Intent.ACTION_POWER_CONNECTED && lowPause != null) { lowPause = null; worker.post { WakePause.clear(app) } }
+                applyListening(ListenWhy.POWER)
+            }
         }, IntentFilter().apply { addAction(Intent.ACTION_POWER_CONNECTED); addAction(Intent.ACTION_POWER_DISCONNECTED) }, null)
         // week-fixes: Battery Saver pauses the wake word, and it says so (WakeNotices).
         register(object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) = applyListening(ListenWhy.POWER)
         }, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), null)
+        // Idea 28: the level's change points, for "how long will my battery last?" (BatteryLog).
+        register(object : BroadcastReceiver() {
+            // review-lows-sweep-dev14 M: a pause past its 48 h, or one a missed charge ended, ends here too, as Home and Settings see it.
+            override fun onReceive(c: Context, i: Intent) { worker.post { BatteryLog.record(app, i); if (lowPause != null) { loadLowPause(); if (lowPause == null) applyListening(ListenWhy.POWER) } } }
+        }, IntentFilter(Intent.ACTION_BATTERY_CHANGED), null)
         // For the voice log only: "she didn't answer" may go with the screen being off.
         register(object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
@@ -343,7 +364,8 @@ object VoiceHub {
                 if (!on) wakeTestUntil = 0L
             }
         }, IntentFilter().apply { addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_SCREEN_OFF) }, null)
-        applyListening(ListenWhy.READY)
+        // Idea 28: the pause file is read on the worker, and READY with it, so the mic doesn't open for a moment first.
+        worker.post { loadLowPause(); applyListening(ListenWhy.READY) }
         worker.postDelayed(retry, 60_000)
         // Robot is the running assistant: keep the speech recognizer setting that keeps it so after a restart.
         worker.post { try { RecognizerKeeper.check(app, RepairWhen.ASSISTANT_READY) } catch (t: Throwable) { RLog.w("recognizer", t) } }
@@ -384,30 +406,51 @@ object VoiceHub {
     // ------------------------------------------------------------------ listening
 
     private fun charging(): Boolean = try {
-        (app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0
+        BatteryLog.plugged(app.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED)))
     } catch (_: Exception) { false }
+
+    /** Idea 28: the level Home's card paused the wake word at, until the next charge (WakePause); null: no pause. */
+    @Volatile private var lowPause: Int? = null
+
+    /** On the worker only (a file read, maybe a delete). Reads the pause; one a charge already ended (plugged now, or the level rose since: a charge missed) is dropped. */
+    private fun loadLowPause() {
+        val p = WakePause.level(app)
+        lowPause = if (p != null && !BatteryHours.pauseHolds(p, PhoneInfo.battery(app).percent, charging())) { WakePause.clear(app); null } else p
+    }
 
     private fun batterySaver(): Boolean = try { app.getSystemService(PowerManager::class.java).isPowerSaveMode } catch (_: Exception) { false }
 
+    /** The wake word listens now, or will once conversation mode lets it go (fix-conversation-idle-stop, M1). */
+    fun wakeListens(): Boolean = try { wantListening() } catch (_: Throwable) { false }
+
     /** Only while Robot is the active assistant (its service between onReady and onShutdown). */
     private fun wantListening(): Boolean = active && RobotVoiceService.instance != null && settings.wakeWord && wakeDisabledReason == null &&
-        Assistant.granted(app, Manifest.permission.RECORD_AUDIO) && (!settings.wakeOnlyWhileCharging || charging()) && !batterySaver()
+        Assistant.granted(app, Manifest.permission.RECORD_AUDIO) && (!settings.wakeOnlyWhileCharging || charging()) && !batterySaver() &&
+        !(lowPause != null && !charging())
+
+    /** polish-car-6 (C-6.3): why the wake word doesn't listen now; null while it listens (or would). */
+    fun wakePause(): ListenWhy? = try { if (wantListening()) null else pauseReason() } catch (_: Throwable) { null }
+
+    private fun pauseReason(): ListenWhy = when {
+        !active || RobotVoiceService.instance == null -> ListenWhy.NOT_ASSISTANT
+        !settings.wakeWord -> ListenWhy.OFF
+        wakeDisabledReason != null -> ListenWhy.CRASHES
+        !Assistant.granted(app, Manifest.permission.RECORD_AUDIO) -> ListenWhy.NO_PERMISSION
+        lowPause != null && !charging() -> ListenWhy.PAUSED_LOW
+        settings.wakeOnlyWhileCharging && !charging() -> ListenWhy.NOT_CHARGING
+        else -> ListenWhy.BATTERY_SAVER
+    }
 
     @Synchronized
     fun applyListening(why: ListenWhy) {
         val want = wantListening()
         val cur = listener
-        if (want) WakeNotices.batterySaver(app, false)
+        // polish-car-6 (C-6.3): car mode hears each change (CarWakeLine says a pause once per drive and cause).
+        if (want) { WakeNotices.batterySaver(app, false); main.post { CarModeController.wakeChanged(null) } }
         if (want && cur != null && cur.running) return writeStatus(true, null)
         if (!want) {
-            val reason = when {
-                !active || RobotVoiceService.instance == null -> ListenWhy.NOT_ASSISTANT
-                !settings.wakeWord -> ListenWhy.OFF
-                wakeDisabledReason != null -> ListenWhy.CRASHES
-                !Assistant.granted(app, Manifest.permission.RECORD_AUDIO) -> ListenWhy.NO_PERMISSION
-                settings.wakeOnlyWhileCharging && !charging() -> ListenWhy.NOT_CHARGING
-                else -> ListenWhy.BATTERY_SAVER
-            }
+            val reason = pauseReason()
+            main.post { CarModeController.wakeChanged(reason) }
             WakeNotices.batterySaver(app, reason == ListenWhy.BATTERY_SAVER && why != ListenWhy.SHUTDOWN)
             stopListening(if (why == ListenWhy.SHUTDOWN) why else reason)
             writeStatus(false, when (reason) {
@@ -416,6 +459,7 @@ object VoiceHub {
                 ListenWhy.CRASHES -> wakeDisabledReason
                 ListenWhy.NO_PERMISSION -> PanelStrings.needsMic()
                 ListenWhy.BATTERY_SAVER -> PanelStrings.batterySaver()
+                ListenWhy.PAUSED_LOW -> InfoStrings.wakePausedLow()
                 else -> PanelStrings.onlyCharging()
             })
             return
@@ -596,6 +640,8 @@ object VoiceHub {
                 tts.setPlayback(settings.playback)
                 tts.setWakeWords(WakePhrases.echoWords(settings.wakePhrases))
                 listenTuning()
+                // Idea 28: the pause file (Resume, or the card's pause) read on the worker, then listening applied again.
+                worker.post { loadLowPause(); applyListening(ListenWhy.SETTINGS) }
                 // New wake phrases (or interrupt sensitivity) go to the running listener: no restart.
                 if (old.wakePhrases != settings.wakePhrases || old.interrupt != settings.interrupt) worker.post { buildWakeLines() }
                 // "Hey robot works during a conversation" changed while one runs.
@@ -630,7 +676,7 @@ object VoiceHub {
             Cmd.EVERYDAY -> EverydaySettingsStore.forget()
             // 1.5 L6: :link's desk changed (nothing in the broadcast), and a card notification's Yes or Decline.
             Cmd.LINK_DESK -> LinkNotices.kick()
-            Cmd.PHONE_LOCK -> { ReadingVoice.lockStarted(); PanelController.lockStarted() }
+            Cmd.PHONE_LOCK -> { ReadingVoice.lockStarted(); StepVoice.lockStarted(); PanelController.lockStarted() }
             Cmd.LINK_ANSWER -> LinkNotices.act(i.getStringExtra(Cmd.EXTRA_KEY))
             Cmd.SPEAK_TEST -> {
                 stopVoice(TtsStop.TEST)

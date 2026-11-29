@@ -8,6 +8,7 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.SystemClock
 import app.heyrobot.core.RLog
+import app.heyrobot.sys.AppPages
 
 // All processes. How the main process (Settings › Phone lock) and :voice reach :lock: explicit intents to its receiver and
 // its two windows, named by class (as RoutineIntents names :voice's), none of them exported, so no other app can send
@@ -45,6 +46,10 @@ object LockSignals {
     const val EXTRA_WINDOW = "window"
     /** Robot's own app: Home and Settings (an event names an activity-alias's window by this class too). */
     const val MAIN = "app.heyrobot.ui.MainActivity"
+
+    /** Settings › Phone lock in Robot's app. */
+    fun phoneLockPage(ctx: Context): Intent =
+        Intent().setClassName(ctx.packageName, MAIN).putExtra(AppPages.EXTRA, AppPages.PHONE_LOCK).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     /** Phase B (LockRouter's card): a lock by voice until [EXTRA_END] (wall-clock ms). */
     const val ACTION_START_VOICE = "app.heyrobot.lock.START_VOICE"
     const val EXTRA_END = "end"

@@ -1,0 +1,55 @@
+# Notes bank, first edition (test-depth-plan, 14 Nov 2026). Format: docs/plans/test-depth.md §3.
+# clock 2026-11-14T10:00-04:00[America/Halifax]. Text is compared ignoring case and a final full stop; a title exactly, case too (test-bank-b2).
+# given (default) notes=0
+id | lang | given | said | call | expect | tags
+not-01 | en | - | Take a note: the car is parked on level 3 | add_note(text="The car is parked on level 3") | do:add_note text="The car is parked on level 3" | phone
+not-02 | en | - | Note that the car is parked on level 3 | add_note(text="The car is parked on level 3") | do:add_note text="The car is parked on level 3" |
+not-03 | en | - | Write down the car is parked on level 3 | add_note(text="The car is parked on level 3") | do:add_note text="The car is parked on level 3" |
+not-04 | en | - | tak a note the car is parked on level 3 | add_note(text="The car is parked on level 3") | do:add_note text="The car is parked on level 3" | typo
+not-05 | en | - | Make a note to call the plumber on Monday | add_note(text="Call the plumber on Monday") | do:add_note text="Call the plumber on Monday" | phone
+not-06 | en | - | Take a note called Wi-Fi: the guest network is on the fridge | add_note(title="Wi-Fi", text="The guest network is on the fridge") | do:add_note title="Wi-Fi" text="The guest network is on the fridge" | phone
+not-06f | fr | - | Fais une note intitulée Wi-Fi : le réseau des invités est sur le frigo | add_note(title="Wi-Fi", text="Le réseau des invités est sur le frigo") | do:add_note title="Wi-Fi" text="Le réseau des invités est sur le frigo" |
+not-06g | en | - | Make a note named Wi-Fi: the guest network is on the fridge | add_note(title="Wi-Fi", text="The guest network is on the fridge") | do:add_note title="Wi-Fi" text="The guest network is on the fridge" |
+not-07 | en | - | Note: buy a birthday card | add_note(text="Buy a birthday card") | do:add_note text="Buy a birthday card" |
+not-08 | en | - | Note this down: meeting moved to Thursday | add_note(text="Meeting moved to Thursday") | do:add_note text="Meeting moved to Thursday" |
+not-09 | en | - | Jot down that the recipe needs 2 cups of flour | add_note(text="The recipe needs 2 cups of flour") | do:add_note text="The recipe needs 2 cups of flour" |
+not-10 | en | - | Save a note saying tomorrow is garbage day | add_note(text="Tomorrow is garbage day") | do:add_note text="Tomorrow is garbage day" |
+not-11 | en | - | Add to my notes: winter tires booked | add_note(text="Winter tires booked") | do:add_note text="Winter tires booked" |
+not-12 | en | - | Can you note that the dog had its shot today | add_note(text="The dog had its shot today") | do:add_note text="The dog had its shot today" |
+not-13 | en | - | Note down the parking spot is B12 | add_note(text="The parking spot is B12") | do:add_note text="The parking spot is B12" |
+not-14 | en | - | Take a note | - | ask:text |
+not-15 | en | notes=3 | Find my note about the car | find_notes(query="car") | do:find_notes query=car |
+not-16 | en | notes=3 | What did I note about Wi-Fi | find_notes(query="Wi-Fi") | do:find_notes query=Wi-Fi |
+not-17 | en | notes=3 | Read my last note | - | do:read_note which=last |
+not-18 | en | notes=3 | Delete my last note | - | ask:confirm |
+not-19 | en | notes=0 | Read my last note | - | say:no-notes |
+not-20 | en | notes=3 | Show my notes | - | do:open_notes |
+not-21 | en | - | Remember that the spare key is with the neighbour | - | do:remember text="The spare key is with the neighbour" |
+not-22 | en | - | Add a note to buy milk | add_note(text="Buy milk") | do:add_note text="Buy milk" |
+not-23 | en | - | Note to self, call the garage about the brakes | add_note(text="Call the garage about the brakes") | do:add_note text="Call the garage about the brakes" |
+not-30 | fr | - | Prends une note : l'auto est stationnée au niveau 3 | add_note(text="L'auto est stationnée au niveau 3") | do:add_note text="L'auto est stationnée au niveau 3" | phone
+not-31 | fr | - | Note que l'auto est stationnée au niveau 3 | add_note(text="L'auto est stationnée au niveau 3") | do:add_note text="L'auto est stationnée au niveau 3" |
+not-32 | fr | - | Écris que l'auto est stationnée au niveau 3 | add_note(text="L'auto est stationnée au niveau 3") | do:add_note text="L'auto est stationnée au niveau 3" |
+not-33 | fr | - | prend une note l'auto est stationnee au niveau 3 | add_note(text="L'auto est stationnée au niveau 3") | do:add_note text="L'auto est stationnée au niveau 3" | typo
+not-34 | fr | - | Prends une note d'appeler le plombier lundi | add_note(text="Appeler le plombier lundi") | do:add_note text="Appeler le plombier lundi" |
+not-35 | fr | - | Prends une note qui s'appelle Wi-Fi : le réseau invité est sur le frigo | add_note(title="Wi-Fi", text="Le réseau invité est sur le frigo") | do:add_note title="Wi-Fi" text="Le réseau invité est sur le frigo" |
+not-36 | fr | - | Note : acheter une carte de fête | add_note(text="Acheter une carte de fête") | do:add_note text="Acheter une carte de fête" |
+not-37 | fr | - | Note ça : la réunion est déplacée à jeudi | add_note(text="La réunion est déplacée à jeudi") | do:add_note text="La réunion est déplacée à jeudi" |
+not-38 | fr | - | Ajoute à mes notes : pneus d'hiver réservés | add_note(text="Pneus d'hiver réservés") | do:add_note text="Pneus d'hiver réservés" |
+not-39 | fr | - | Mets une note pour acheter du lait | add_note(text="Acheter du lait") | do:add_note text="Acheter du lait" |
+not-40 | fr | - | Prends une note | - | ask:text |
+not-41 | fr | notes=3 | Trouve ma note sur l'auto | find_notes(query="auto") | do:find_notes query=auto |
+not-42 | fr | notes=3 | Lis ma dernière note | - | do:read_note which=last |
+not-43 | fr | notes=3 | Efface ma dernière note | - | ask:confirm |
+not-44 | fr | notes=0 | Lis ma dernière note | - | say:no-notes |
+not-45 | fr | notes=3 | Montre mes notes | - | do:open_notes |
+not-46 | fr | - | Souviens-toi que la clé de rechange est chez le voisin | - | do:remember text="La clé de rechange est chez le voisin" |
+
+# From docs/plans/test-depth/added-143.tsv (tester-143-rc1), folded by test-bank-b2.
+# Note titles (fix-everyday-143 item 3, fix-followups-143 item 3): your words in sentence case, never a made-up title.
+not-143-01 | en | - | note: Robot test buy stamps | add_note(text="Robot test buy stamps") | do:add_note text="Robot test buy stamps" title="Robot test" | phone
+not-143-02 | fr | - | note : Robot test acheter des timbres | add_note(text="Robot test acheter des timbres") | do:add_note text="Robot test acheter des timbres" title="Robot test" | phone
+not-143-03 | en | - | Take a note: Robot test the spare key is under the mat | add_note(title="Bank Test Note", text="Robot test the spare key is under the mat") | do:add_note text="Robot test the spare key is under the mat" title="Robot test" | phone
+# A reminder worded as a note (fix-followups-143's report): the title is the phone's to check (FU-9).
+not-143-04 | en | - | Remind me in a note to call the bank about the test | add_note(title="Bank Reminder", text="Call the bank about the test") | do:add_note text="Call the bank about the test" | phone
+not-143-05 | fr | - | Rappelle-moi dans une note d'appeler la banque pour le test | add_note(title="Rappel banque", text="Appeler la banque pour le test") | do:add_note text="Appeler la banque pour le test" |

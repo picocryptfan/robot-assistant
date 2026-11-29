@@ -51,7 +51,7 @@ import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
 import app.heyrobot.ui.testing.showSettings
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -122,7 +122,7 @@ class ModelPagesTest {
 
     @Test fun robotUsesIsRadioRowsWithADetailsButtonEach() {
         tab()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("Fast").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).assertIsSelected()
         rule.onRow("Smarter, slower").assertIsNotEnabled().assert(hasText("Not downloaded", substring = true))
         // Your own file is checked but a TPU build waits for you to allow the TPU.
@@ -145,12 +145,12 @@ class ModelPagesTest {
         rule.onRow(VoiceBundle.KOKORO.title).performClick()
         assertEquals("openPage ${Page.Settings(ModelRoutes.voice(VoiceBundle.KOKORO))}", log.last())
         rule.scrollToText("About the downloads", substring = true)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun aModelPageDownloads() {
         page(ModelRoutes.model(BrainModel.SMARTER))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("Download ${ModelLogic.gb(BrainModel.SMARTER.bytes)}").performClick()
         rule.onRow("Import a file").performClick()
         assertEquals(listOf("download ${BrainModel.SMARTER}", "import ${BrainModel.SMARTER}"), log)
@@ -250,7 +250,7 @@ class ModelPagesTest {
 
     @Test fun aPixel9aRunsTheGeneralFastOnTheGpuAndCanTurnItOff() {
         val host = tab(snap = nineA)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("Fast").assert(hasText("Gemma 4 E2B · Ready")).assertIsSelected()
         rule.onAllNodes(hasText("Fast") and hasClickAction()).assertCountEquals(1)
         // An E4B model on an 8 GB phone, and the own TPU build that can't run here.
@@ -265,7 +265,7 @@ class ModelPagesTest {
         assertEquals(false, host.last.modelGpu)
         rule.scrollToText("Fast on the CPU (now)")
         rule.onNodeWithText("Try the GPU again").assertDoesNotExist()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun aGpuFailureRunsFastOnTheCpuUntilYouTryTheGpuAgain() {
@@ -276,7 +276,7 @@ class ModelPagesTest {
         rule.scrollToText("Try the GPU again")
         rule.onRow("Try the GPU again").performClick()
         assertEquals(listOf("tryGpuAgain"), log)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     /** 1.2 (design Step 2): the GPU failed Robot's self-test: the row says what the check found; Try the GPU again checks again. */
@@ -336,7 +336,7 @@ class ModelPagesTest {
         rule.onRow("Share report").performClick()
         rule.onRow("Dismiss").performClick()
         assertEquals(listOf("copyReport REPORT for e2b", "shareReport REPORT for e2b", "dismissProblem ${problem.time}"), log)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     /** 0.7: the open problem goes to Send feedback as a bug report, its report ticked. */
@@ -369,7 +369,7 @@ class ModelPagesTest {
         rule.onRow("Delete").performClick()
         assertEquals(listOf("shareReport REPORT for own", "openPage ${Page.Settings("about/feedback?e=problem&k=bug&p=${older.time}")}",
             "deleteProblem ${older.time}"), log)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun aDismissedProblemStaysInTheListAtTheEnd() {
@@ -469,7 +469,7 @@ class ModelPagesTest {
         rule.scrollToText("Try the TPU again")
         rule.onRow("Try the TPU again").performClick()
         assertEquals(listOf("tryTpuAgain"), log)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun yourOwnTpuBuildCantRunOnAPixel9a() {
@@ -517,7 +517,7 @@ class ModelPagesTest {
         rule.scrollToText("Use the GPU")
         rule.onRow("Use the GPU").assertIsOn()
         rule.scrollToText("No figure for this phone's GPU", substring = true)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Config(qualifiers = "fr-rCA-w411dp-h891dp-xhdpi")
@@ -531,7 +531,7 @@ class ModelPagesTest {
         rule.onNodeWithText("QTI · SM8750").assertExists()
         rule.shot("model_s25_fr")
         rule.scrollToText("Utiliser le GPU")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     /** 1.2: three answers Robot measured on this Galaxy S25's GPU, on its Android build (core SpeedLog). */
@@ -654,7 +654,7 @@ class ModelPagesTest {
         rule.scrollToText("Reconnaissance vocale")
         rule.onRow("Reconnaissance vocale").assert(hasText("Prêt · 670\u00A0Mo"))
         rule.scrollToText("Les modèles fonctionnent sur ce téléphone.", substring = true)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     /** 1.1: a model problem, the GPU's failure and Fast's speeds on a Pixel 9a, with French menus. */

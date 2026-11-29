@@ -11,7 +11,7 @@ import java.io.File
  * before the outside copy goes (never while it is loaded), and both engines hash a file still outside before each load.
  */
 class ModelPlaceTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private fun code(path: String) = Source.strip(File(root, path).readText(), keepStrings = true, kotlin = true)
     private val store = code("app/src/main/java/app/heyrobot/sys/ModelStore.kt")
     private fun fn(src: String, name: String) = src.substringAfter("fun $name(").substringBefore("\n    }\n")

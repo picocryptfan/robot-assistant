@@ -9,6 +9,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.unit.dp
+import org.junit.Assert.assertEquals
 
 /**
  * What TalkBack and a finger need from every node that can be tapped or toggled, on each window shown (a dialog is a
@@ -51,3 +52,6 @@ fun ComposeContentTestRule.touchTargetProblems(): List<String> {
     }
     return out
 }
+
+/** No touch-target problems on screen; [message] heads the failure, as assertEquals's does. */
+fun ComposeContentTestRule.assertNoTouchProblems(message: String? = null) = assertEquals(message, emptyList<String>(), touchTargetProblems())

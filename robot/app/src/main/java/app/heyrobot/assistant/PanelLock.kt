@@ -22,6 +22,7 @@ import app.heyrobot.core.lock.LockSchedule
 import app.heyrobot.core.lock.LockState
 import app.heyrobot.lock.LockSignals
 import app.heyrobot.lock.PhoneLockNow
+import app.heyrobot.sys.AppLabels
 import app.heyrobot.sys.Assistant
 import java.time.Duration
 import java.time.ZonedDateTime
@@ -157,7 +158,5 @@ object PanelLock {
         }
     }
 
-    private fun label(pkg: String): String = try {
-        app.packageManager.getApplicationLabel(app.packageManager.getApplicationInfo(pkg, 0)).toString()
-    } catch (_: Throwable) { pkg }
+    private fun label(pkg: String): String = AppLabels.of(app, pkg) ?: pkg
 }

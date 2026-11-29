@@ -1,0 +1,106 @@
+# "It" follow-ups and conversations, first edition (test-depth-plan, 14 Nov 2026). Format: docs/plans/test-depth.md §3-4.
+# clock 2026-11-14T10:00-04:00[America/Halifax]. last= is what the turn before did; + is after the previous row.
+# given (default) -
+id | lang | given | said | call | expect | tags
+fu-01 | en | timers=#1@600 ; last=do:set_timer seconds=600 | Cancel it | - | do:cancel_timer which=#1 | user-14nov phone
+fu-02 | en | timers=#1@600 ; last=do:set_timer seconds=600 | Never mind, cancel that | - | do:cancel_timer which=#1 | user-14nov
+fu-03 | en | timers=#1@600 ; last=do:set_timer seconds=600 | Make it 15 minutes | - | do:change_timer which=#1 seconds=900 |
+fu-04 | en | timers=#1@600 ; last=do:set_timer seconds=600 | How long is left on it | - | say:time-left which=#1 |
+fu-05 | en | timers=#1@600 ; last=do:add_event title="Dentist" start=2026-11-16T14:00 | Cancel it | - | ask:confirm about=event | user-14nov
+fu-06 | en | last=do:add_event title="Dentist" start=2026-11-16T14:00 | Move it to 3 | - | do:change_event title="Dentist" start=2026-11-16T15:00 | user-14nov phone
+fu-07 | en | last=do:add_event title="Dentist" start=2026-11-16T14:00 | Make it Tuesday instead | - | do:change_event title="Dentist" start=2026-11-17T14:00 | user-14nov
+fu-08 | en | last=do:add_event title="Dentist" start=2026-11-16T14:00 | Actually make it 4 pm | - | do:change_event title="Dentist" start=2026-11-16T16:00 |
+fu-09 | en | last=do:add_event title="Dentist" start=2026-11-16T14:00 | Make it every week | - | do:change_event title="Dentist" rrule=FREQ=WEEKLY;BYDAY=MO |
+fu-10 | en | last=do:add_event title="Dentist" start=2026-11-16T14:00 | Delete it | - | ask:confirm about=event |
+fu-11 | en | last=do:add_event title="Team meeting" start=2026-11-13T09:00 rrule=FREQ=WEEKLY;INTERVAL=2;BYDAY=FR | Make it 10 instead | - | do:change_event title="Team meeting" start=2026-11-13T10:00 rrule=FREQ=WEEKLY;INTERVAL=2;BYDAY=FR | user-14nov
+fu-12 | en | lists=shopping*:milk ; last=do:list_add list=shopping items=milk | Remove it | - | do:list_delete list=shopping items=milk |
+fu-13 | en | notes=1 ; last=do:add_note text="The car is parked on level 3" | Read it back | - | do:read_note which=last |
+fu-14 | en | notes=1 ; last=do:add_note text="The car is parked on level 3" | Delete it | - | ask:confirm about=note |
+fu-15 | en | light=on ; last=do:flashlight on=true | Turn it off | - | do:flashlight on=false |
+fu-16 | en | - | Cancel it | - | say:nothing-to-cancel | user-14nov phone
+fu-17 | en | - | Turn it off | - | ask:what | default
+fu-20 | fr | timers=#1@600 ; last=do:set_timer seconds=600 | Annule-la | - | do:cancel_timer which=#1 | user-14nov phone
+fu-21 | fr | timers=#1@600 ; last=do:set_timer seconds=600 | Laisse faire, annule ça | - | do:cancel_timer which=#1 | user-14nov
+fu-22 | fr | timers=#1@600 ; last=do:set_timer seconds=600 | Mets-la à 15 minutes | - | do:change_timer which=#1 seconds=900 |
+fu-23 | fr | last=do:add_event title="Dentiste" start=2026-11-16T14:00 | Déplace-le à 15 h | - | do:change_event title="Dentiste" start=2026-11-16T15:00 | user-14nov
+fu-24 | fr | last=do:add_event title="Dentiste" start=2026-11-16T14:00 | Mets-le mardi à la place | - | do:change_event title="Dentiste" start=2026-11-17T14:00 |
+fu-25 | fr | last=do:add_event title="Dentiste" start=2026-11-16T14:00 | Efface-le | - | ask:confirm about=event |
+fu-26 | fr | lists=épicerie*:lait ; last=do:list_add list=épicerie items=lait | Enlève-le | - | do:list_delete list=épicerie items=lait |
+fu-27 | fr | notes=1 ; last=do:add_note text="L'auto est stationnée au niveau 3" | Relis-la | - | do:read_note which=last |
+fu-28 | fr | light=on ; last=do:flashlight on=true | Éteins-la | - | do:flashlight on=false |
+fu-29 | fr | light=on ; last=do:flashlight on=true | Ferme-la | - | do:flashlight on=false | default
+fu-30 | fr | - | Annule-la | - | say:nothing-to-cancel | user-14nov
+fu-31 | fr | timers=#1@600 ; last=do:set_timer seconds=600 | Il reste combien de temps dessus | - | say:time-left which=#1 |
+# Conversations: each turn is checked; a turn sees only what the turns before it did.
+cv-cal1.1 | en | - | Add team meeting every second Friday starting yesterday at 9 | add_event(title="Team meeting", when="every second Friday starting yesterday at 9") | do:add_event title="Team meeting" start=2026-11-13T09:00 rrule=FREQ=WEEKLY;INTERVAL=2;BYDAY=FR | user-14nov phone
+cv-cal1.2 | en | + | Make it 10 instead | - | do:change_event title="Team meeting" start=2026-11-13T10:00 rrule=FREQ=WEEKLY;INTERVAL=2;BYDAY=FR | user-14nov phone
+cv-cal1.3 | en | + | And put it in the big room | - | do:change_event title="Team meeting" location="big room" |
+cv-cal1.4 | en | + | What's on my calendar on the 27th | read_calendar(day="the 27th") | do:read_calendar day=2026-11-27 |
+cv-tim1.1 | en | timers= | Set a timer for 10 minutes | set_timer(minutes=10) | do:set_timer seconds=600 | phone
+cv-tim1.2 | en | + | Set another for 4 minutes for the eggs | set_timer(minutes=4, name="eggs") | do:set_timer seconds=240 name=eggs | phone
+cv-tim1.3 | en | + | Cancel it | - | do:cancel_timer which=eggs | user-14nov phone
+cv-tim1.4 | en | + | How much time is left | - | say:time-left which=#1 |
+cv-tim3.1 | en | timers= | Set a timer for 10 minutes | set_timer(minutes=10) | do:set_timer seconds=600 |
+cv-tim3.2 | en | + | Set another for 4 minutes for the eggs | set_timer(minutes=4, name="eggs") | do:set_timer seconds=240 name=eggs |
+cv-tim3.3 | en | + | Cancel the eggs timer | - | do:cancel_timer which=eggs |
+cv-tim4.1 | fr | timers= | Mets une minuterie de 10 minutes | set_timer(minutes=10) | do:set_timer seconds=600 |
+cv-tim4.2 | fr | + | Mets-en une autre de 4 minutes pour les œufs | set_timer(minutes=4, name="œufs") | do:set_timer seconds=240 name=œufs |
+cv-tim4.3 | fr | + | Annule la minuterie des œufs | - | do:cancel_timer which=œufs |
+cv-lst1.1 | en | lists=shopping*: | Add milk and eggs to the shopping list | - | do:list_add list=shopping items=milk+eggs |
+cv-lst1.2 | en | + | Also bread | - | do:list_add list=shopping items=bread |
+cv-lst1.3 | en | + | Actually remove the eggs | - | do:list_delete list=shopping items=eggs |
+cv-lst1.4 | en | + | What's on it now | - | do:list_read list=shopping |
+cv-not1.1 | en | notes=0 | Take a note: the car is parked on level 3 | add_note(text="The car is parked on level 3") | do:add_note text="The car is parked on level 3" |
+cv-not1.2 | en | + | Add near the elevator to it | - | do:change_note which=last append="near the elevator" |
+cv-not1.3 | en | + | Read it back | - | do:read_note which=last |
+cv-fl1.1 | en | light=off ; timers= | Turn on the flashlight | flashlight(on=true) | do:flashlight on=true |
+cv-fl1.2 | en | + | Set a timer for 2 minutes | set_timer(minutes=2) | do:set_timer seconds=120 |
+cv-fl1.3 | en | + | Turn it off | - | ask:what | default
+cv-fl1.4 | en | + | The light | - | do:flashlight on=false |
+cv-cal2.1 | fr | - | Ajoute dentiste lundi à 14 h | add_event(title="Dentiste", when="lundi à 14 h") | do:add_event title="Dentiste" start=2026-11-16T14:00 |
+cv-cal2.2 | fr | + | Déplace-le à 15 h | - | do:change_event title="Dentiste" start=2026-11-16T15:00 | user-14nov
+cv-cal2.3 | fr | + | Finalement mets-le mardi | - | do:change_event title="Dentiste" start=2026-11-17T15:00 |
+cv-cal2.4 | fr | + | Annule-le | - | ask:confirm about=event |
+cv-cal2.5 | fr | + | Oui | - | do:delete_event title="Dentiste" |
+cv-tim2.1 | fr | timers= | Mets une minuterie de 10 minutes | set_timer(minutes=10) | do:set_timer seconds=600 |
+cv-tim2.2 | fr | + | Annule-la | - | do:cancel_timer which=#1 | user-14nov
+cv-tim2.3 | fr | + | Il reste combien de temps | - | say:no-timer |
+cv-lst2.1 | fr | lists=épicerie*: | Ajoute du lait à l'épicerie | - | do:list_add list=épicerie items=lait |
+cv-lst2.2 | fr | + | Pis des œufs aussi | - | do:list_add list=épicerie items=œufs |
+cv-lst2.3 | fr | + | Enlève le lait | - | do:list_delete list=épicerie items=lait |
+cv-lst2.4 | fr | + | Qu'est-ce qu'il y a dessus | - | do:list_read list=épicerie |
+
+# From docs/plans/test-depth/added-143.tsv (tester-143-rc1), folded by test-bank-b2.
+# Follow-ups (fix-everyday-143, fix-followups-143): "it" after the turn before.
+fu-143-01 | fr | light=on ; last=do:flashlight on=true | Éteins-le | - | do:flashlight on=false | phone
+fu-143-02 | fr | light=on ; last=do:flashlight on=true | Ferme-la | - | do:flashlight on=false | default phone
+fu-143-03 | fr | - | Éteins-la | - | ask:what | default phone
+fu-143-04 | en | light=on ; last=do:flashlight on=true | Shut it off | - | do:flashlight on=false |
+fu-143-05 | en | light=on ; last=do:flashlight on=true | turn it of | - | do:flashlight on=false | typo
+fu-143-06 | en | timers= ; light=on ; last=do:flashlight on=true | Cancel it | - | not:cancel_timer | phone
+fu-143-07 | en | lists=shopping*:oat milk ; last=do:list_add list=shopping items=oat milk | Actually remove it | - | do:list_remove list=shopping items="oat milk" | phone
+fu-143-08 | fr | lists=épicerie*:lait d'avoine ; last=do:list_add list=épicerie items=lait d'avoine | En fait, enlève-le | - | do:list_remove list=épicerie items="lait d'avoine" | phone
+fu-143-09 | en | lists=shopping*:oat milk ; last=do:list_add list=shopping items=oat milk | Never mind, take it off | - | do:list_remove list=shopping items="oat milk |"
+fu-143-10 | en | lists=shopping*:oat milk ; last=do:list_add list=shopping items=oat milk | actualy remove that | - | do:list_remove list=shopping items="oat milk" | typo
+fu-143-11 | fr | lists=épicerie*:lait d'avoine ; last=do:list_add list=épicerie items=lait d'avoine | Finalement, ôte-le de la liste | - | do:list_remove list=épicerie items="lait d'avoine |"
+fu-143-12 | en | lists=shopping*:eggs+bread ; last=do:list_add list=shopping items=eggs+bread | Remove it | - | ask:which-item | default phone
+fu-143-13 | en | lists=shopping*:eggs+bread ; last=do:list_add list=shopping items=eggs+bread | Remove them | - | do:list_remove list=shopping items="eggs+bread |"
+fu-143-14 | en | lists=shopping*:oat milk | Remove it | - | ask:what | default phone
+fu-143-15 | en | notes=1 ; last=do:add_note text="The spare key is under the mat" | Read that back to me | - | do:read_note which=last |
+fu-143-16 | en | notes=1 ; last=do:add_note text="The spare key is under the mat" | What did I just write down? | - | do:read_note which=last |
+fu-143-17 | en | notes=1 ; last=do:add_note text="The spare key is under the mat" | red it back | - | do:read_note which=last | typo
+fu-143-18 | fr | notes=1 ; last=do:add_note text="La clé est sous le tapis" | Relis-moi ça | - | do:read_note which=last |
+fu-143-19 | en | notes=2 | Read it back | - | ask:which-note | default phone
+fu-143-20 | en | last=say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" | How old was she when it came out? | - | say:wiki-age subject="Lucy Maud Montgomery" age=33 | phone
+fu-143-21 | en | last=say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" | How old was the author then? | - | say:wiki-age subject="Lucy Maud Montgomery" age=33 |
+fu-143-22 | en | last=say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" | When was it published? | - | say:wiki-fact subject="Anne of Green Gables" answer=1908 |
+fu-143-23 | fr | last=say:wiki-fact subject="Anne… la maison aux pignons verts" answer="Lucy Maud Montgomery" | Quel âge avait-elle à sa parution ? | - | say:wiki-age subject="Lucy Maud Montgomery" age=33 | phone
+fu-143-24 | fr | last=say:wiki-fact subject="Anne… la maison aux pignons verts" answer="Lucy Maud Montgomery" | Elle avait quel âge quand il est sorti ? | - | say:wiki-age subject="Lucy Maud Montgomery" age=33 |
+cv-fu143a.1 | en | lists=shopping*: ; notes=0 | Add oat milk to my shopping list | - | do:list_add list=shopping items="oat milk" | phone
+cv-fu143a.2 | en | + | Actually remove it | - | do:list_remove list=shopping items="oat milk" | phone
+cv-fu143a.3 | en | + | Take a note: the spare key is under the mat | add_note(text="The spare key is under the mat") | do:add_note text="The spare key is under the mat" | phone
+cv-fu143a.4 | en | + | Read it back | - | do:read_note which=last | phone
+cv-fu143b.1 | fr | lists=épicerie*: ; notes=0 | Ajoute du lait d'avoine à ma liste d'épicerie | - | do:list_add list=épicerie items="lait d'avoine" | phone
+cv-fu143b.2 | fr | + | En fait, enlève-le | - | do:list_remove list=épicerie items="lait d'avoine" | phone
+cv-fu143b.3 | fr | + | Prends une note : la clé est sous le tapis | add_note(text="La clé est sous le tapis") | do:add_note text="La clé est sous le tapis" | phone
+cv-fu143b.4 | fr | + | Relis-la | - | do:read_note which=last | phone

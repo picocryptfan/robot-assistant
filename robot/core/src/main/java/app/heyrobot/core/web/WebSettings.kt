@@ -392,6 +392,7 @@ object WebConsent {
 
 /** The User-Agents (A2.2, A7; open questions 1 and 2). */
 object WebUserAgent {
+    private val LANG_TAG = Regex("[a-z]{2,3}")
     /**
      * The contact (an email or a URL) Robot publishes in its API User-Agent, the same for every Robot user (open
      * question 1). 1.0: Robot's published address, so Wikipedia (whose User-Agent policy requires one) is offered: the
@@ -418,7 +419,7 @@ object WebUserAgent {
     fun pageHeaders(lang: String?): List<Pair<String, String>> = listOfNotNull(
         "User-Agent" to PAGE,
         "Accept" to "text/html,application/xhtml+xml,text/plain;q=0.8", // l10n: not text (an HTTP header)
-        lang?.takeIf { it.matches(Regex("[a-z]{2,3}")) }?.let { "Accept-Language" to it },
+        lang?.takeIf { it.matches(LANG_TAG) }?.let { "Accept-Language" to it },
     )
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core
 
+import app.heyrobot.core.i18n.Lang
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -299,7 +300,7 @@ class WhenParserTest {
         assertEquals(Read.Unreadable(Events.PASSED), times("tonight", evening))
         assertEquals(Read.Unreadable(Events.PASSED), times("this evening", evening))
         assertEquals(Read.Unreadable(Events.PASSED), times("yesterday"))
-        assertEquals("that time has passed", Events.PASSED)
+        assertEquals("That time has passed.", Events.PASSED) // fix-calendar-start-143: one true sentence
         // Today all day, and later today, are fine; read_calendar may still read past days.
         assertTrue(times("today") is Read.Ok)
         assertTrue(times("tonight at 11", evening) is Read.Ok)
@@ -338,5 +339,146 @@ class WhenParserTest {
         assertEquals(Read.Unreadable(WhenParser.SAY_DATE), WhenParser.range("my weekend plans", now))
         assertEquals(Read.Unreadable(WhenParser.SAY_MONTH), WhenParser.range("10/11", now))
         assertEquals(Read.Unreadable(WhenParser.SAY_DATE), WhenParser.range("my birthday", now))
+    }
+
+    // m18-3: "<n> to <hour>" after "at", "by" or "around" is one time, n minutes before the hour. Fails on the base:
+    // CLOCK_RANGE (When.kt:150) takes "at ten to seven" as a range from 10:00 to 19:00.
+    @Test fun tenToSevenIsATime() {
+        val wrong = listOf("set an alarm at ten to seven" to (6 to 50), "wake me up at 10 to 7" to (6 to 50), "at five to six" to (5 to 55),
+            "around twenty to eight" to (7 to 40), "by twenty-five to nine" to (8 to 35), "meet me around ten to three" to (2 to 50))
+            .filter { (w, t) -> WhenParser.find(w, now, Lang.EN).let { ms -> ms.any { it.span.end != null } || ms.none { it.clock && it.sameTime(t.first, t.second) } } }
+        assertEquals(emptyList<Any>(), wrong)
+        val tomorrow = ok("tomorrow at 10 to 7 pm")
+        assertEquals(at(10, 11, 18, 50), tomorrow.start)
+        assertEquals(null, tomorrow.end)
+    }
+
+    // Guard (passes on the base): "from X to Y" and "between" stay ranges.
+    @Test fun fromTenToSevenStaysARange() {
+        timed("from 10 to 7", at(10, 10, 10), at(10, 10, 19))
+        timed("from ten to seven", at(10, 10, 10), at(10, 10, 19))
+        timed("between 10 and 7", at(10, 10, 10), at(10, 10, 19))
+    }
+
+    // m14-1, s01-1, s02-2 (code-review-14 question 1, answered 21 Nov: reminders too): "tomorrow" said before 05:00 is the
+    // coming day, so a reminder "tomorrow at 9" said at 00:30 is 9:00 that morning. The guards first (pass on the base): at
+    // 05:30 and before midnight it is the next day. Then fails on the base: When.kt:303 always adds a day.
+    @Test fun tomorrowSaidAfterMidnightIsTheComingDay() {
+        timed("tomorrow at 9", at(10, 11, 9), n = at(10, 10, 5, 30))
+        timed("tomorrow at 9", at(10, 10, 9), n = at(10, 9, 23, 50))
+        val late = at(10, 10, 0, 30)
+        timed("tomorrow at 9", at(10, 10, 9), n = late)
+        timed("tomorrow at 9am", at(10, 10, 9), n = at(10, 10, 4, 0))
+        timed("tomorrow 2pm to 3pm", at(10, 10, 14), at(10, 10, 15), n = at(10, 10, 1, 10))
+        day("tomorrow", 10, 10, n = late)
+        day("tmrw", 10, 10, n = late)
+    }
+
+    // ------------------------------------------------------------------ fix-cr-14-rem-1-c, written before the fix
+
+    // Break 1: before 05:00 "tomorrow" is the coming day, so "the day after tomorrow" and "a week from tomorrow" count from
+    // it. The guards first (pass on the base): at 05:30 and at 23:50 nothing changes. Then fails on the base: When.kt:255
+    // (DAY_AFTER_TOMORROW) and WEEKS_FROM still add to the calendar date, a day after the new "tomorrow".
+    @Test fun dayAfterTomorrowSaidAfterMidnightCountsFromTheComingDay() {
+        timed("day after tomorrow at 10am", at(10, 12, 10), n = at(10, 10, 5, 30))
+        timed("day after tomorrow at 10am", at(10, 11, 10), n = at(10, 9, 23, 50))
+        val late = at(10, 10, 0, 30)
+        timed("the day after tomorrow at 9", at(10, 11, 9), n = late)
+        timed("day after tomorrow at 10am", at(10, 11, 10), n = at(10, 10, 4, 0))
+        day("day after tomorrow", 10, 11, n = late)
+        timed("a week from tomorrow at 9am", at(10, 17, 9), n = late)
+        day("two weeks from tomorrow", 10, 24, n = late)
+        // 1 Nov 2026, 01:30 comes twice (EDT, then EST): both are before 05:00.
+        timed("day after tomorrow at 10am", at(11, 2, 10), n = at(11, 1, 1, 30))
+        timed("day after tomorrow at 10am", at(11, 2, 10), n = at(11, 1, 1, 30).withLaterOffsetAtOverlap())
+    }
+
+    // Break 2: "tomorrow" before 05:00 is today only while the time is still to come; a time already past stays on the next
+    // day. The guard first (passes on the base): 7am at 04:30 is this morning. Then fails on the base: When.kt:310 makes
+    // "tomorrow" today whatever the time, so 4:15am said at 04:30 lands 15 minutes in the past.
+    @Test fun tomorrowAtATimeAlreadyPastBeforeFiveIsTheNextDay() {
+        val n = at(10, 10, 4, 30)
+        timed("tomorrow at 7am", at(10, 10, 7), n = n)
+        timed("tomorrow at 4:15am", at(10, 11, 4, 15), n = n)
+        timed("tomorrow at 2am", at(10, 11, 2), n = n)
+        timed("tomorrow at 4am", at(10, 11, 4), n = at(10, 10, 4, 59))
+    }
+
+    // Break 3: "make it" followed by a time leads it, as "at" does (the main session's call, 21 Nov). Fails on the base: the
+    // number is bare (When.kt:383) and "it" isn't in LEADS (:552), so find() skips it; "ten to seven" needs "at" before it
+    // (TO_HOUR) and reads as the range 10:00 to 19:00 (CLOCK_RANGE).
+    @Test fun makeItLeadsATime() {
+        val n = at(10, 10, 22, 0)
+        val miss = listOf("no, make it 7" to (7 to 0), "make it seven" to (7 to 0), "no, make it 7 tomorrow instead" to (7 to 0),
+            "make it 6.30 tomorrow" to (6 to 30), "no, make it ten to seven" to (6 to 50), "Make It 10 To 7" to (6 to 50))
+            .filterNot { (w, t) -> WhenParser.find(w, n, Lang.EN).any { it.clock && it.span.end == null && it.sameTime(t.first, t.second) } }
+            .map { (w, _) -> "$w: " + WhenParser.find(w, n, Lang.EN) }
+        assertEquals("", miss.joinToString("\n"))
+    }
+
+    // Guard for break 3 (passes on the base): a count after "make it" is still no time.
+    @Test fun makeItWithAUnitIsNoTime() {
+        val n = at(10, 10, 22, 0)
+        for (w in listOf("no, make it 7 minutes", "make it 5 people", "make it 2 hours")) {
+            assertTrue(w, WhenParser.find(w, n, Lang.EN).none { it.clock })
+        }
+    }
+
+    // Break 4: "five to twelve pm" is 11:55 am: at 12 the am/pm flips. The guards first (pass on the base). Then fails on the
+    // base: TO_HOUR (When.kt:365) keeps the meridiem on the hour before, so "five to twelve pm" reads 23:55.
+    @Test fun toTwelveFlipsTheHalfOfTheDay() {
+        timed("at five to twelve", at(10, 10, 11, 55))
+        timed("at ten to seven pm", at(10, 10, 18, 50))
+        timed("at five to one pm", at(10, 10, 12, 55))
+        timed("at five to twelve pm", at(10, 10, 11, 55))
+        timed("at 10 to 12 pm", at(10, 10, 11, 50))
+        timed("at five to twelve am", at(10, 10, 23, 55))
+    }
+
+    // ------------------------------------------------------------------ fix-cr-14-rem-1-d, written before the fix
+
+    // Break 1, a regression from 70e3b72b9: before 05:00 an hour from 1 to 4 with no am or pm reads as the afternoon, and that
+    // one reading decides the day as well as the time, so every hour lands on the coming day, as "at 5" does, for a reminder
+    // and an event alike. Fails on the base at 02:00 and 04:30: When.kt:428-429 checks the morning hour (4:00 has gone at
+    // 04:30) but keeps the afternoon reading, so "tomorrow at 4" lands on Sunday 16:00, a day late. Each miss: the words,
+    // when they were said, where they landed.
+    @Test fun anUnmarkedHourBeforeFiveLandsOnTheComingDay() {
+        val said = listOf("tomorrow at 1" to (13 to 0), "tomorrow at 1:30" to (13 to 30), "tomorrow at 2" to (14 to 0),
+            "tomorrow at 3" to (15 to 0), "tomorrow at 4" to (16 to 0), "Tomorrow At 4:15" to (16 to 15), "tomorrow at 5" to (17 to 0))
+        val miss = mutableListOf<String>()
+        for (n in listOf(at(10, 10, 0, 30), at(10, 10, 2, 0), at(10, 10, 4, 30))) for ((w, t) in said) {
+            val want = at(10, 10, t.first, t.second)
+            val reminder = (WhenParser.parse(w, n, Lang.EN) as? Read.Ok)?.value?.start
+            if (reminder != want) miss += "$w (${n.toLocalTime()}): $reminder"
+            val event = WhenParser.find("add a meeting $w", n, Lang.EN).firstOrNull { it.clock }?.span?.start
+            if (event != want) miss += "add a meeting $w (${n.toLocalTime()}): $event"
+        }
+        val range = WhenParser.find("add a meeting tomorrow from 2 to 3", at(10, 10, 4, 30), Lang.EN).firstOrNull { it.clock }?.span
+        if (range?.start != at(10, 10, 14) || range?.end != at(10, 10, 15)) miss += "add a meeting tomorrow from 2 to 3 (04:30): $range"
+        assertEquals("", miss.joinToString("\n"))
+    }
+
+    // Guards for break 1 (pass on the base): "at 5" keeps the coming day before 05:00; with am or pm said, that half of the
+    // day decides (4am already gone at 04:30 is the next morning, 4pm is this afternoon); from 05:00 "tomorrow" is the
+    // calendar's.
+    @Test fun anHourWithItsHalfOfTheDayKeepsItsDay() {
+        for (n in listOf(at(10, 10, 0, 30), at(10, 10, 2, 0), at(10, 10, 4, 30))) timed("tomorrow at 5", at(10, 10, 17), n = n)
+        timed("tomorrow at 4 am", at(10, 11, 4), n = at(10, 10, 4, 30))
+        timed("tomorrow at 4 pm", at(10, 10, 16), n = at(10, 10, 4, 30))
+        timed("tomorrow at 1:30 am", at(10, 11, 1, 30), n = at(10, 10, 2, 0))
+        timed("tomorrow at 4", at(10, 11, 16), n = at(10, 10, 5, 30))
+    }
+
+    // Break 2, a regression from round c (When.kt:429): on 1 Nov 2026 in Halifax 01:30 comes twice, and in the second pass
+    // (UTC-4) "tomorrow at 1:45 am" is 15 minutes away, this morning, at the offset in force then. The guards first (pass on
+    // the base): in the first pass it is 15 minutes away too, and in the second 1:15 has gone, so it is 2 Nov. Then fails on
+    // the base: the past check builds 01:45 at the first pass's offset (UTC-3), 45 minutes ago, so it lands on 2 Nov.
+    @Test fun inTheHourThatComesTwiceAMorningTimeStillToComeIsToday() {
+        val first = ZonedDateTime.of(2026, 11, 1, 1, 30, 0, 0, ZoneId.of("America/Halifax"))
+        val second = first.withLaterOffsetAtOverlap()
+        fun lands(w: String, n: ZonedDateTime) = (WhenParser.parse(w, n, Lang.EN) as? Read.Ok)?.value?.start
+        assertEquals(first.plusMinutes(15).toInstant(), lands("tomorrow at 1:45 am", first)?.toInstant())
+        assertEquals("2026-11-02T01:15", lands("tomorrow at 1:15 am", second)?.toLocalDateTime().toString())
+        assertEquals(second.plusMinutes(15).toInstant(), lands("tomorrow at 1:45 am", second)?.toInstant())
     }
 }

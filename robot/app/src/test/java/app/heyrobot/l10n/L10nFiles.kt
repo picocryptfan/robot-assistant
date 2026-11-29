@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.l10n
 
+import app.heyrobot.Repo
 import org.json.JSONObject
 import org.w3c.dom.Element
 import java.io.File
@@ -12,7 +13,7 @@ import javax.xml.parsers.DocumentBuilderFactory
  * in both languages, the rules (area names, resource prefixes, brands).
  */
 internal object L10nFiles {
-    val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    val root: File = Repo.root
     val res = File(root, "app/src/main/res")
     val rules = JSONObject(File(root, "l10n/scan_rules.json").readText())
 

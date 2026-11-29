@@ -18,4 +18,14 @@ object WikiStrings : Strings("wiki", area = "wiki") {
     val cardMonth = s("card_month", "From Wikipedia on this phone, {month}", "Selon Wikipédia sur ce téléphone, {month}")
     /** P4b: the card's licence line, a link to the licence. */
     val licence = s("licence", "Text under {licence}", "Texte sous licence {licence}")
+
+    // fix-wiki-followups-143: follow-ups on the copy's last answer (core wiki/WikiFollow), ages and spans counted from its dates.
+    val which = s("which", "Which article should I look up?", "Quel article je cherche ?")
+    val diedAt = s("died_at", "{person} died on {date}, at {age}.", "Décès de {person} le {date}, à {age} ans.")
+    val notAlive = s("not_alive", "No. {person} died on {date}, at {age}.", "Non. Décès de {person} le {date}, à {age} ans.")
+    val noDeath = s("no_death", "Wikipedia on this phone gives no date of death for {person}.", "Wikipédia sur ce téléphone ne donne pas de date de décès pour {person}.")
+    val ageNow = s("age_now", "{person} is {age}, born on {date}.", "{person} a {age} ans (naissance le {date}).")
+    val ageOut = s("age_out", "{person} was {age} when {work} came out, in {date}.", "{person} avait {age} ans à la parution ({work}, {date}).")
+    val ago = s("ago", "That was {years} years ago ({date}).", "C'était il y a {years} ans ({date}).")
+    val noDates = s("no_dates", "Wikipedia on this phone doesn't give the dates I need for {subject}, so I can't tell.", "Wikipédia sur ce téléphone ne donne pas les dates qu'il me faut pour {subject}, alors je ne peux pas le dire.")
 }

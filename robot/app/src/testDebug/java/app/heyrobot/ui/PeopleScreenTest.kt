@@ -30,7 +30,7 @@ import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
 import app.heyrobot.ui.testing.showSettings
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -86,11 +86,11 @@ class PeopleScreenTest {
 
     @Test fun everyTargetIsLabelled() {
         open()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.scrollToText("Add person")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.scrollToText("Bob Tremblay")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Bob Tremblay").assert(hasText("Also called dad", substring = true)).performClick()
         assertEquals(listOf<String?>("bob"), opened)
     }
@@ -148,7 +148,7 @@ class PeopleScreenTest {
         rule.show { NotificationAccessScreen(null, onBack = {}) }
         rule.onNodeWithText("restricted setting for apps installed from a file", substring = true).assertExists()
         rule.onNodeWithText("App info").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun light() {
@@ -165,7 +165,7 @@ class PeopleScreenTest {
         rule.waitUntil(5_000) { runCatching { rule.scrollToText("Pas encore confirmés (1)") }.isSuccess }
         rule.scrollToText("Ajouter une personne")
         rule.onNodeWithText("Ajouter depuis les contacts du téléphone").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Config(qualifiers = "fr-rCA-w411dp-h891dp-xhdpi")
@@ -173,6 +173,6 @@ class PeopleScreenTest {
         rule.show { NotificationAccessScreen(null, onBack = {}) }
         rule.onNodeWithText("paramètre restreint pour les applis installées", substring = true).assertExists()
         rule.onNodeWithText("Infos sur l’appli").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 }

@@ -16,7 +16,7 @@ import app.heyrobot.core.LookSettings
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.setShotContent
 import app.heyrobot.ui.testing.shot
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.theme.RobotTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -49,7 +49,7 @@ class ConversationButtonTest {
         show(PanelFixtures.idle)
         rule.onNode(hasContentDescription(label)).assertIsEnabled().performClick()
         assertEquals(listOf("send $label"), actions.calls)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun english() { tapsAndRoutes("Transcribe this conversation"); rule.shot("panel_conversation_button") }

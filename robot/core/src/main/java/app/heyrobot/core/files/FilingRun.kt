@@ -422,11 +422,8 @@ class FilingRun(private val ports: FilingPorts) {
         }
     }
 
-    private fun filed(e: FileEntry, p: Placement, tries: Int): FileEntry = e.copy(
-        state = FileState.FILED, kind = p.kind, drawer = p.drawer, name = p.name, tags = p.tags, fields = merge(e.fields, p.fields),
-        filing = Filing(FilingStep.FILED, null, tries, wasName = e.name, wasTags = e.tags),
-        from = e.from.copy(filedBy = p.by, filedAt = ports.now()),
-    )
+    private fun filed(e: FileEntry, p: Placement, tries: Int): FileEntry =
+        filedAs(e, p, p.kind, tries, p.by, ports.now()).copy(fields = merge(e.fields, p.fields))
 
     /** Fields you set stay as you set them; Robot's are replaced by its new reading. */
     private fun merge(old: Map<String, FileField>, new: Map<String, FileField>): Map<String, FileField> {
@@ -440,15 +437,8 @@ class FilingRun(private val ports: FilingPorts) {
      * [idx] with [id]'s entry changed by [change], only while it is still Robot's to file: in Inbox, not damaged, and not
      * settled (you may have filed, moved, asked about or put it back meanwhile). Otherwise [idx] unchanged.
      */
-    private fun apply(idx: FileIndex, id: FileId, change: (FileEntry) -> FileEntry): FileIndex {
-        val i = idx.entries.indexOfFirst { it.id == id }
-        if (i < 0) return idx
-        val e = idx.entries[i]
-        if (!filable(e)) return idx
-        val list = idx.entries.toMutableList()
-        list[i] = change(e)
-        return idx.copy(entries = list)
-    }
+    private fun apply(idx: FileIndex, id: FileId, change: (FileEntry) -> FileEntry): FileIndex =
+        idx.replace(id) { e -> if (filable(e)) change(e) else null } ?: idx
 
     private fun setTries(id: FileId, tries: Int): Boolean {
         var done = false
@@ -491,6 +481,13 @@ class FilingRun(private val ports: FilingPorts) {
          */
         const val RETHUMB = "rethumb"
 
+        /** [e] filed as [p] places it, as a [kind], by [by] at [now], with the name and tags it had kept for an Undo. */
+        private fun filedAs(e: FileEntry, p: Placement, kind: FileKind, tries: Int, by: FiledBy, now: Long): FileEntry = e.copy(
+            state = FileState.FILED, kind = kind, drawer = p.drawer, name = p.name, tags = p.tags,
+            filing = Filing(FilingStep.FILED, null, tries, wasName = e.name, wasTags = e.tags),
+            from = e.from.copy(filedBy = by, filedAt = now),
+        )
+
         /** The ids [RETHUMB] lists; anything that isn't an id is ignored. */
         fun rethumbIds(index: FileIndex): List<FileId> = (index.extra[RETHUMB] as? List<*>).orEmpty().mapNotNull { FileId.of(it as? String) }.distinct()
 
@@ -498,14 +495,10 @@ class FilingRun(private val ports: FilingPorts) {
          * Undo of Robot's filing (or a rule's): back in Inbox with the name and tags it had, its kind and fields kept, and
          * marked KEPT so Robot never files it on its own again. Null when [id] isn't a file Robot or a rule filed.
          */
-        fun undo(idx: FileIndex, id: FileId): FileIndex? {
-            val i = idx.entries.indexOfFirst { it.id == id }
-            if (i < 0) return null
-            val e = idx.entries[i]
-            if (e.state != FileState.FILED || e.from.filedBy == FiledBy.YOU || e.filing?.step != FilingStep.FILED) return null
-            val back = e.copy(state = FileState.INBOX, drawer = null, name = e.filing.wasName ?: e.name, tags = e.filing.wasTags ?: e.tags,
+        fun undo(idx: FileIndex, id: FileId): FileIndex? = idx.replace(id) { e ->
+            if (e.state != FileState.FILED || e.from.filedBy == FiledBy.YOU || e.filing?.step != FilingStep.FILED) return@replace null
+            e.copy(state = FileState.INBOX, drawer = null, name = e.filing.wasName ?: e.name, tags = e.filing.wasTags ?: e.tags,
                 filing = Filing(FilingStep.KEPT, null, e.filing.tries), from = e.from.copy(filedBy = null, filedAt = null))
-            return idx.copy(entries = idx.entries.toMutableList().also { it[i] = back })
         }
 
         /**
@@ -514,29 +507,22 @@ class FilingRun(private val ports: FilingPorts) {
          */
         fun move(idx: FileIndex, id: FileId, drawer: String, now: Long): FileIndex? {
             if (!FileIndexCodec.label(drawer)) return null
-            val i = idx.entries.indexOfFirst { it.id == id }
-            if (i < 0) return null
-            val e = idx.entries[i]
-            if (e.kind == FileKind.DANGEROUS || e.damaged) return null
-            val moved = e.copy(state = FileState.FILED, drawer = drawer, filing = (e.filing ?: Filing(FilingStep.FILED)).copy(step = FilingStep.FILED, why = null),
-                from = e.from.copy(filedBy = FiledBy.YOU, filedAt = now))
-            return idx.copy(entries = idx.entries.toMutableList().also { it[i] = moved })
+            return idx.replace(id) { e ->
+                if (e.kind == FileKind.DANGEROUS || e.damaged) return@replace null
+                e.copy(state = FileState.FILED, drawer = drawer, filing = (e.filing ?: Filing(FilingStep.FILED)).copy(step = FilingStep.FILED, why = null),
+                    from = e.from.copy(filedBy = FiledBy.YOU, filedAt = now))
+            }
         }
 
         /**
          * "File them" on Ask me first's card: [id], waiting with Robot's reading, filed as Robot would have (Filer.place
          * over its kind and the fields it read). Null when it isn't waiting for that any more.
          */
-        fun fileThem(idx: FileIndex, id: FileId, settings: FilesSettings, rules: List<FilingRule>, words: NameWords, now: Long): FileIndex? {
-            val i = idx.entries.indexOfFirst { it.id == id }
-            if (i < 0) return null
-            val e = idx.entries[i]
-            if (e.state != FileState.INBOX || e.filing?.step != FilingStep.ASK || e.filing.why != FilingWhy.FILE_THEM) return null
-            if (Filer.level(e.kind, settings) == FileLevel.OFF || Drawers.of(e.kind) == null) return null
+        fun fileThem(idx: FileIndex, id: FileId, settings: FilesSettings, rules: List<FilingRule>, words: NameWords, now: Long): FileIndex? = idx.replace(id) { e ->
+            if (e.state != FileState.INBOX || e.filing?.step != FilingStep.ASK || e.filing.why != FilingWhy.FILE_THEM) return@replace null
+            if (Filer.level(e.kind, settings) == FileLevel.OFF || Drawers.of(e.kind) == null) return@replace null
             val p = Filer.place(e, e.kind, Filer.valuesOf(e.fields), e.fields, rules, words, e.text)
-            val filed = e.copy(state = FileState.FILED, kind = p.kind, drawer = p.drawer, name = p.name, tags = p.tags,
-                filing = Filing(FilingStep.FILED, null, e.filing.tries, wasName = e.name, wasTags = e.tags), from = e.from.copy(filedBy = p.by, filedAt = now))
-            return idx.copy(entries = idx.entries.toMutableList().also { it[i] = filed })
+            filedAs(e, p, p.kind, e.filing.tries, p.by, now)
         }
 
         /**
@@ -544,29 +530,20 @@ class FilingRun(private val ports: FilingPorts) {
          * would file one of those, with the fields it read (a total still needing checking stays asked); null when [id]
          * isn't waiting for an answer, or [kind] can't be filed.
          */
-        fun answer(idx: FileIndex, id: FileId, kind: FileKind, settings: FilesSettings, rules: List<FilingRule>, words: NameWords, now: Long): FileIndex? {
-            val i = idx.entries.indexOfFirst { it.id == id }
-            if (i < 0) return null
-            val e = idx.entries[i]
-            if (e.state != FileState.INBOX || e.filing?.step != FilingStep.ASK || e.filing.why != FilingWhy.KIND) return null
-            if (Drawers.of(kind) == null) return null
+        fun answer(idx: FileIndex, id: FileId, kind: FileKind, settings: FilesSettings, rules: List<FilingRule>, words: NameWords, now: Long): FileIndex? = idx.replace(id) { e ->
+            if (e.state != FileState.INBOX || e.filing?.step != FilingStep.ASK || e.filing.why != FilingWhy.KIND) return@replace null
+            if (Drawers.of(kind) == null) return@replace null
             val v = Filer.valuesOf(e.fields)
-            val next = when (val d = Filer.decide(e, kind, v, settings, rules, yourWords = true, words = words, text = e.text)) {
-                is FilingDecision.File -> e.copy(state = FileState.FILED, kind = kind, drawer = d.placement.drawer, name = d.placement.name, tags = d.placement.tags,
-                    filing = Filing(FilingStep.FILED, null, e.filing.tries, wasName = e.name, wasTags = e.tags), from = e.from.copy(filedBy = FiledBy.YOU, filedAt = now))
+            when (val d = Filer.decide(e, kind, v, settings, rules, yourWords = true, words = words, text = e.text)) {
+                is FilingDecision.File -> filedAs(e, d.placement, kind, e.filing.tries, FiledBy.YOU, now)
                 is FilingDecision.Ask -> e.copy(kind = kind, filing = Filing(FilingStep.ASK, d.why, e.filing.tries))
                 is FilingDecision.Held -> e.copy(kind = kind, filing = Filing(FilingStep.HELD, d.why, e.filing.tries))
             }
-            return idx.copy(entries = idx.entries.toMutableList().also { it[i] = next })
         }
 
         /** [id] put back as [was] (a move undone): its state, drawer and filing as they were. */
-        fun restore(idx: FileIndex, id: FileId, was: FileEntry): FileIndex? {
-            val i = idx.entries.indexOfFirst { it.id == id }
-            if (i < 0) return null
-            val e = idx.entries[i]
-            val back = e.copy(state = was.state, drawer = was.drawer, filing = was.filing, from = e.from.copy(filedBy = was.from.filedBy, filedAt = was.from.filedAt))
-            return idx.copy(entries = idx.entries.toMutableList().also { it[i] = back })
+        fun restore(idx: FileIndex, id: FileId, was: FileEntry): FileIndex? = idx.replace(id) { e ->
+            e.copy(state = was.state, drawer = was.drawer, filing = was.filing, from = e.from.copy(filedBy = was.from.filedBy, filedAt = was.from.filedAt))
         }
     }
 }

@@ -142,6 +142,8 @@
     <string name="conn_mark_security">It locks, unlocks or opens something</string>
     <string name="conn_mark_tells">It tells people</string>
     <string name="conn_mark_deletes">It deletes something</string>
+    <string name="conn_op_spoken_yes">A spoken yes may approve this</string>
+    <string name="conn_op_spoken_yes_summary">Only for something safe to turn on or off by voice, like a lamp. Never a door, a gate or a lock.</string>
     <string name="conn_field_bad">Robot can\'t use this as written.</string>
     <!-- A hand-off's app and what it opens (C7's picker). -->
     <string name="conn_hand_off_title">App hand-off</string>

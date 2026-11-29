@@ -17,6 +17,8 @@ import java.util.Locale
 // whole, as given in People. Every [gateway] below is that setting; the default is cheogram.com's.
 
 object MessagePeople {
+    private val NUMBER = Regex("^\\+?[0-9 ()./-]{7,}$")
+
     /**
      * [p] can write from [key] (a JID, a phone number, or a JMP address "+15145550101@cheogram.com" at [gateway]), case
      * aside.
@@ -90,7 +92,10 @@ object MessagePeople {
         val q = MessagesRouter.nameKey(name)
         if (q.isEmpty()) return emptyList()
         val who = people.filter { p -> p.confirmed && (listOf(p.name) + p.aliases + p.nicknames).any { MessagesRouter.nameKey(it) == q } }
-        val byPerson = threads.filter { t -> t.incoming.any { m -> who.any { p -> matchesKey(p, m.senderKey, gateway) || personFor(m.senderKey, m.senderName, people, gateway) == p } } }
+        val byPerson = threads.filter { t -> t.incoming.any { m ->
+            val owner by lazy(LazyThreadSafetyMode.NONE) { personFor(m.senderKey, m.senderName, people, gateway) }
+            who.any { p -> matchesKey(p, m.senderKey, gateway) || owner == p }
+        } }
         val byName = ReplyPlanner.candidates(name, threads)
         return (byPerson + byName).distinctBy { it.key }.let { found -> threads.filter { t -> found.any { it.key == t.key } } }
     }
@@ -115,6 +120,42 @@ object MessagePeople {
     }
 
     /**
+     * The names "reply to Mom I'm on my way" splits on ([MessagesRouter.split]), fix-sec-14-f: the names, aliases and
+     * nicknames of people you confirmed, as PanelTexting's. Never a conversation's title, a sender's name or a name learned
+     * from a notification: whoever sent the message chose those, so they never decide where your words start.
+     */
+    fun splitNames(people: List<Person>): List<String> =
+        people.filter { it.confirmed }.flatMap { listOf(it.name) + it.aliases + it.nicknames }.filter { it.isNotBlank() }.distinct()
+
+    /**
+     * "[name]" means [t] for sure: a one-to-one conversation whose last sender writes from an address of a confirmed person
+     * you call that ([withoutCard]'s rule). A match by a name alone (a title, a sender's name, a word inside one, Signal's
+     * names) is not sure: the sender chose it.
+     */
+    fun sure(name: String, t: MessageThread, people: List<Person>, gateway: String = PhoneNumbers.DEFAULT_GATEWAY): Boolean {
+        if (t.isGroup) return false
+        val q = MessagesRouter.nameKey(name).takeIf { it.isNotEmpty() } ?: return false
+        val key = t.incoming.lastOrNull()?.senderKey ?: return false
+        return people.any { p ->
+            p.confirmed && (listOf(p.name) + p.aliases + p.nicknames).any { MessagesRouter.nameKey(it) == q } && matchesKey(p, key, gateway)
+        }
+    }
+
+    /**
+     * fix-sec-14-f-b: the confirmed person a one-to-one conversation's last sender is by a name alone, on an app that gives
+     * no address Robot can check (Signal's Pierre); null otherwise. Never sure: anyone can choose that name.
+     */
+    fun byNameOnly(t: MessageThread, people: List<Person>): Person? {
+        val m = t.incoming.lastOrNull() ?: return null
+        if (t.isGroup || address(m.senderKey)) return null
+        val n = m.senderName?.let(MessagesRouter::nameKey)?.takeIf { it.isNotEmpty() } ?: return null
+        return people.firstOrNull { it.confirmed && (MessagesRouter.nameKey(it.name) == n || MessagesRouter.nameKey(callName(it)) == n) }
+    }
+
+    /** Who a reply not [sure] goes to: the last sender's number or address as the app gives it, or null (say "not in People"). */
+    fun shownAddress(t: MessageThread): String? = t.incoming.lastOrNull()?.senderKey?.trim()?.takeIf { address(it) }
+
+    /**
      * The digits of a phone number, or of a number's address at the SMS gateway [gateway] ("+15145550101@cheogram.com",
      * a JMP number); null otherwise. On any other server a JID is only itself, whatever its local part looks like: there
      * "+15145550101" is a name anyone can register.
@@ -127,7 +168,7 @@ object MessagePeople {
             if (domain != PhoneNumbers.gateway(gateway)) return null
             t.substringBefore('@')
         } else t
-        if (!Regex("^\\+?[0-9 ()./-]{7,}$").matches(local)) return null
+        if (!NUMBER.matches(local)) return null
         return local.filter(Char::isDigit).takeIf { it.length >= 7 }
     }
 }

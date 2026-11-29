@@ -26,7 +26,7 @@ import app.heyrobot.ui.classic.ClassicActionCard
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -89,7 +89,7 @@ class ActionCardTest {
 
     @Test fun choicesAreButtonsAndTheButtonsAnswer() {
         rule.show(classic = true) { Column(Modifier.padding(16.dp)) { ClassicActionCard(text, confirm, more); ClassicActionCard(pick, confirm, more) } }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         for (c in listOf("Mom · mobile", "Mom · work")) {
             rule.onNodeWithText(c).assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)).assertHeightIsAtLeast(48.dp)
         }
@@ -134,14 +134,14 @@ class ActionCardTest {
 
     @Test fun light() {
         rule.show(classic = true) { Cards(all = false) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("action_cards_light")
     }
 
     @Test @Config(fontScale = 2f)
     fun atTwiceTheTextSize() {
         rule.show(classic = true) { Column(Modifier.padding(16.dp)) { ClassicActionCard(pick, confirm, more); ClassicActionCard(text, confirm, more) } }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("action_cards_font200")
     }
 }

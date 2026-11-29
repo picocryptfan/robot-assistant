@@ -69,13 +69,13 @@ object SkillValues {
         return total to i
     }
 
-    /** "at 7", "7:30 pm", « à 7 h », « vers midi »: "HH:MM", and where it ends. */
+    /** "at 7", "7:30 pm", « à 7 h », « vers midi »: "HH:MM", and where it ends; set_alarm's slot, so a bare 5:30 is 05:30. */
     internal fun time(p: Words, from: Int, to: Int): Pair<String, Int>? {
         val lead = p.at(from, SkillWords.AT)
         val c = StepPhrases.clock(p, from + lead) ?: return null
         if (c.end > to) return null
         val (per, n) = StepPhrases.clockPeriod(p, c.end)
-        val t = StepPhrases.resolve(c, per, mutableListOf<Phrase>())
+        val t = StepPhrases.resolve(c, per, mutableListOf<Phrase>(), alarm = true)
         return "%02d:%02d".format(Locale.ROOT, t.hour, t.minute) to c.end + n // l10n: not text (a value in the skills file)
     }
 

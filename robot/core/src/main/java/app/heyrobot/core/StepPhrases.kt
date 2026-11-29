@@ -5,7 +5,6 @@ import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.i18n.RoutineStrings
 import app.heyrobot.core.i18n.UiLabel
 import app.heyrobot.core.i18n.UiStrings
-import java.text.Normalizer
 import java.time.LocalTime
 import java.util.Locale
 
@@ -25,8 +24,12 @@ object StepPhrases {
     /** French elisions split ("j'éteins" → j, eteins; "d'apporter"); English contractions stay one word ("what's" → whats). */
     private val ELISION = setOf("j", "l", "d", "qu", "c", "m", "t", "s", "n", "jusqu", "lorsqu", "puisqu")
 
-    internal fun plain(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+    internal fun plain(s: String): String = Fold.marks(s)
         .lowercase(Locale.ROOT).replace("'", "").replace("’", "")
+
+    /** A verb in the vous form as its tu form: « annulez » annule, « réglez » règle (-er verbs drop the z), « mettez » mets. */
+    private val VOUS = mapOf("mettez" to "mets", "eteignez" to "eteins") // l10n: not text (words a router reads)
+    internal fun tu(w: String?): String? = w?.let { VOUS[it] ?: if (it.length > 4 && it.endsWith("ez")) it.dropLast(1) else it } // l10n: not text (words a router reads)
 
     internal class Words(val text: String) {
         val t: List<Tok> = tokens(text)
@@ -40,6 +43,12 @@ object StepPhrases {
         } ?: 0
 
         fun at(i: Int, vararg phrases: String): Int = at(i, phrases.asList())
+
+        /** fix-cr-14-rem-3-b: [at], with the phrase's first word, its verb, also said in the vous form (« annulez », « mettez »). */
+        fun atVerb(i: Int, phrases: Collection<String>): Int = phrases.maxOfOrNull { ph ->
+            val ws = ph.split(' ')
+            if (ws.indices.all { (if (it == 0) tu(w(i)) else w(i + it)) == ws[it] }) ws.size else 0
+        } ?: 0
 
         /** What was said from word [from] to before [to], as said (with closing brackets right after the last word). */
         fun span(from: Int, to: Int): String {
@@ -78,7 +87,10 @@ object StepPhrases {
     /** A clock time as said: [h] already on 24 hours when [kind] is EXPLICIT (am/pm, noon). */
     internal class Clock(val h: Int, val m: Int, val kind: Kind, val end: Int, val said: String)
 
-    private val CLOCK_TOKEN = Regex("""^(\d{1,2})(?:[:.](\d{2}))?(am|pm|h)?(\d{2})?$""")
+    internal val CLOCK_TOKEN = Regex("""^(\d{1,2})(?:[:.](\d{2}))?(am|pm|h)?(\d{2})?$""")
+
+    private val TWO_DIGITS = Regex("""\d{2}""")
+    private val ONE_OR_TWO_DIGITS = Regex("""\d{1,2}""")
 
     internal fun clock(p: Words, i: Int): Clock? {
         val w = p.w(i) ?: return null
@@ -99,13 +111,13 @@ object StepPhrases {
         when (m.groupValues[3]) {
             "am", "pm" -> return amPm(h, min, m.groupValues[3], j, p.span(i, j))
             "h" -> {
-                if (m.groupValues[4].isEmpty() && p.w(j)?.matches(Regex("""\d{2}""")) == true) { min = p.w(j)!!.toInt(); j++ }
+                if (m.groupValues[4].isEmpty() && p.w(j)?.matches(TWO_DIGITS) == true) { min = p.w(j)!!.toInt(); j++ }
                 return valid(h, min, Kind.H24, j, p.span(i, j))
             }
         }
         if (p.at(j, "h", "heure", "heures") > 0) {
             j++
-            if (p.w(j)?.matches(Regex("""\d{1,2}""")) == true) { min = p.w(j)!!.toInt(); j++ }
+            if (p.w(j)?.matches(ONE_OR_TWO_DIGITS) == true) { min = p.w(j)!!.toInt(); j++ }
             return valid(h, min, Kind.H24, j, p.span(i, j))
         }
         if (p.w(j) == "oclock") j++
@@ -136,9 +148,10 @@ object StepPhrases {
     /**
      * The time [c] means. A bare 12-hour time ("at 7") takes the period said ("every morning", "in the evening"), else
      * 6 to 11 are morning hours, 12 is noon and 1 to 5 afternoon ones ("every Friday at 5" is 17:00); the card then says
-     * how it was read ([note]).
+     * how it was read ([note]). An [alarm]'s bare 1 to 5 stays as said: it rings the next time the clock shows it, as a spoken
+     * alarm does ("set an alarm for 5:30" is 05:30; fix-cr-14-rem-3).
      */
-    internal fun resolve(c: Clock, per: Period?, notes: MutableList<Phrase>, page: UiLabel = UiLabel(UiStrings.routines)): LocalTime {
+    internal fun resolve(c: Clock, per: Period?, notes: MutableList<Phrase>, page: UiLabel = UiLabel(UiStrings.routines), alarm: Boolean = false): LocalTime {
         var h = c.h
         when (c.kind) {
             Kind.EXPLICIT -> Unit
@@ -147,7 +160,7 @@ object StepPhrases {
                 Period.AM -> if (h == 12) h = 0
                 Period.PM -> if (h < 12) h += 12
                 null -> {
-                    if (h in 1..5) h += 12
+                    if (!alarm && h in 1..5) h += 12
                     notes += RoutineStrings.readAs("said" to c.said, "time" to EventText.clock(h, c.m), "page" to page)
                 }
             }
@@ -288,6 +301,9 @@ object StepPhrases {
     private val ROUTE_VERB = listOf("open up", "open", "show me", "show", "pull up", "start", "get", "give me", "ouvre", "ouvrir", "montre moi",
         "montre", "affiche", "lance", "demarre", "donne moi")
     private val ROUTE_DET = setOf("the", "my", "l", "la", "le", "mon")
+    private val APP_DET = ROUTE_DET + "ma"
+    private val APP_WORDS = setOf("app", "application", "appli")
+    private val TIMER_WORDS = TIMER_EN + TIMER_FR
     private val ROUTE_HOME = listOf("route home", "directions home", "way home", "route to home", "itineraire vers la maison",
         "itineraire vers chez nous", "itineraire vers chez moi", "itineraire pour la maison", "itineraire a la maison", "chemin de la maison")
     private val ROUTE_WORK = listOf("route to work", "directions to work", "way to work", "route to the office", "itineraire vers le travail",
@@ -326,11 +342,11 @@ object StepPhrases {
 
     /** A step that does something: an alarm, a timer, the flashlight, maps, a text, an app. */
     private fun action(p: Words, a: Int, to: Int, notes: MutableList<Phrase>, page: UiLabel): RoutineStep? {
-        p.at(a, ALARM_STEP).takeIf { it > 0 }?.let { n ->
+        p.atVerb(a, ALARM_STEP).takeIf { it > 0 }?.let { n ->
             val c = clock(p, a + n) ?: return null
             val (per, pn) = clockPeriod(p, c.end)
             if (c.end + pn != to) return null
-            val t = resolve(c, per, notes, page)
+            val t = resolve(c, per, notes, page, alarm = true)
             return tool("set_alarm", "hour" to t.hour, "minute" to t.minute)
         }
         timer(p, a, to)?.let { return it }
@@ -347,9 +363,9 @@ object StepPhrases {
         p.at(a, OPEN).takeIf { it > 0 && a + it < to }?.let { n ->
             if (p.at(a + n, "a timer", "the timer", "une minuterie", "un minuteur") > 0) return null
             var s = a + n
-            while (p.w(s) in setOf("the", "my", "l", "la", "le", "mon", "ma") && s + 1 < to) s++
+            while (p.w(s) in APP_DET && s + 1 < to) s++
             var e = to
-            if (p.w(e - 1) in setOf("app", "application", "appli") && e - 1 > s) e--
+            if (p.w(e - 1) in APP_WORDS && e - 1 > s) e--
             return tool("open_app", "name" to p.span(s, e))
         }
         return null
@@ -361,7 +377,7 @@ object StepPhrases {
             val unit = UNITS[p.w(at + 1)] ?: return null
             return n.toLong() * unit to at + 2
         }
-        val lead = p.at(a, TIMER_EN + TIMER_FR)
+        val lead = p.at(a, TIMER_WORDS)
         if (lead > 0) {
             val (s, end) = seconds(a + lead) ?: return null
             if (end != to) return null
@@ -419,9 +435,9 @@ object StepPhrases {
             if (d > 0 && rest + d == to) return tool("read_calendar", "day" to DAY_TAIL.getValue(key(p, rest, d)))
             return null
         }
-        if (p.at(a, "notes about", "notes on", "notes sur", "notes a propos de") > 0 && a + 2 < to) {
-            val n = p.at(a, "notes about", "notes on", "notes sur", "notes a propos de")
-            return tool("find_notes", "query" to p.span(a + n, to))
+        val notesAt = p.at(a, "notes about", "notes on", "notes sur", "notes a propos de")
+        if (notesAt > 0 && a + 2 < to) {
+            return tool("find_notes", "query" to p.span(a + notesAt, to))
         }
         return null
     }

@@ -2,7 +2,6 @@
 package app.heyrobot.sys
 
 import app.heyrobot.core.SealedOpen
-import android.app.KeyguardManager
 import android.content.Context
 import app.heyrobot.core.ConversationCodec
 import app.heyrobot.core.HistoryEnvelope
@@ -424,5 +423,5 @@ object HistoryFiles {
 
     /** The device is locked (the unlock-only key can't be used). Unknown counts as locked. */
     private fun deviceLocked(ctx: Context): Boolean =
-        try { ctx.getSystemService(KeyguardManager::class.java).isDeviceLocked } catch (_: Exception) { true }
+        Assistant.deviceLocked(ctx)
 }

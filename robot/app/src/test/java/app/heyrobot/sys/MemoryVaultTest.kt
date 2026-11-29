@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
+import app.heyrobot.Repo
 import app.heyrobot.core.memory.MemoryEdits
 import app.heyrobot.core.memory.MemoryEnvelope
 import app.heyrobot.core.memory.MemoryFile
@@ -124,11 +125,11 @@ class MemoryVaultTest {
 
     @Test fun nothingChangedWritesNothing() {
         add(julie)
-        val t = vault.file.lastModified()
+        // A write would set the time to now, whatever the clock's resolution: no sleep needed.
+        assertTrue(vault.file.setLastModified(1_000L))
         val stamp = vault.stamp()
-        Thread.sleep(20)
         assertTrue(vault.update { it } is MemoryLoad.Loaded)
-        assertEquals(t, vault.file.lastModified())
+        assertEquals(1_000L, vault.file.lastModified())
         assertEquals(stamp, vault.stamp())
         // Items that ended more than a day ago go with the next change.
         val ended = MemoryItem("m_fact00000009", "I parked on P3", createdAt = 1, expiresAt = -100_000_000L)
@@ -194,7 +195,7 @@ class MemoryVaultTest {
     }
 
     @Test fun memorySettingsLiveBesideSettingsJsonAndTheVaultInFilesMemory() {
-        val src = File(System.getProperty("robot.rootDir"), "app/src/main/java/app/heyrobot/sys/MemoryVault.kt").readText()
+        val src = File(Repo.root, "app/src/main/java/app/heyrobot/sys/MemoryVault.kt").readText()
         assertTrue(src.contains("File(Paths.dir(ctx), MemorySettings.FILE)"))
         assertTrue(src.contains("File(ctx.filesDir, \"memory\")"))
         // The unlock-only key needs the phone unlocked; the lock screen's is the only one without.

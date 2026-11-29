@@ -401,4 +401,17 @@ class SharedFoldersHarnessTest {
     private companion object {
         val PAIR = KeyPairGenerator.getInstance("RSA").apply { initialize(3072) }.generateKeyPair()
     }
+
+
+    // fix-cr-14-a, m31-1 (folders): Kim's yes to Sam's invite never reaches Sam, but Kim's first change does: it is the yes.
+    // Fails on the base: op() answers BUSY while the folder is INVITED, so Sam's folder never joins.
+    @Test fun theirFirstChangeJoinsAFolderWhoseYesWasntHeard() {
+        val x = two()
+        val fold = on(x.sam) { x.sam.f.invite(x.samP, "Trip", out(x.sam)) }!!
+        idle()
+        assertEquals(FolderState.INVITED, rec(x.sam, x.samP, fold)!!.state)
+        send(x.kim, x.kimP, FoldOp(fold, LinkIds.newId(), 1, FoldOpKind.ADD, LinkIds.newId())); idle()
+        assertEquals("Kim's change didn't join the folder", FolderState.JOINED, rec(x.sam, x.samP, fold)!!.state)
+        assertEquals("Kim's change wasn't applied", 1, rec(x.sam, x.samP, fold)!!.items.size)
+    }
 }

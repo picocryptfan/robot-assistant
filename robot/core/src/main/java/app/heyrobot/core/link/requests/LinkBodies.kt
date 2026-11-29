@@ -215,6 +215,21 @@ class ModeLower : LinkBody() {
     }
 }
 
+/**
+ * r2r-pair-walkthrough F5: the sender's [step] in the pairing's walkthrough and its compare [answer], nothing else
+ * (PairWalk's words). An older Robot never lists it in `caps`, so it is never sent one.
+ */
+data class WalkStep(val step: String, val answer: String?) : LinkBody() {
+    override val type get() = RequestType.PAIR_STEP
+    override fun json() = obj { put("step", step); put("ans", answer) }
+
+    companion object {
+        internal val SPEC = ObjS(mapOf("step" to OneOfS(*app.heyrobot.core.link.PairWalk.STEPS.toTypedArray())),
+            mapOf("ans" to OneOfS(*app.heyrobot.core.link.PairWalk.ANSWERS.toTypedArray())))
+        internal fun read(f: Fields) = WalkStep(f.s("step"), f.so("ans"))
+    }
+}
+
 /** The pairing ended on the sender's side (§2.6): best effort, never acknowledged. */
 class Unpair : LinkBody() {
     override val type get() = RequestType.UNPAIR
@@ -710,14 +725,30 @@ data class EtaTell(val minutes: Long, val place: String? = null) : LinkBody() {
     }
 }
 
-/** "Remind Sam to bring the charger": [text] (120) and [whenAt], for the other person's brief reminders, never their calendar. */
-data class RemOffer(val text: String, val whenAt: Long) : LinkBody() {
-    override val type get() = RequestType.REM_OFFER
-    override fun json() = obj { put("text", text); put("when", whenAt) }
+/**
+ * "Remind Sam to bring the charger": [text] (120) and [whenAt], for the other person's brief reminders, never their calendar.
+ * [day]: the date you said, as you said it, when it's for a day ("on Friday"): the same date wherever their phone is. Absent
+ * from older Robots, and for a reminder with no day; the sender's local date, so a timed reminder can carry it too.
+ *
+ * polish-r2r-1: [at], a clock time was said ("at 5"): it goes as rem.at, only to a peer that lists it, and their Yes adds
+ * it with an alert at [whenAt]; without it a reminder is for its day only.
+ */
+data class RemOffer(val text: String, val whenAt: Long, val day: LocalDate? = null, val at: Boolean = false) : LinkBody() {
+    // rem.offer stays d4d809364's body key for key, which 1.4.3's strict reader takes; a day goes as rem.day, sent only to a
+    // peer that lists it (LinkAsk.reminder picks the form from its caps), so an older Robot never gets a key it rejects.
+    override val type get() = if (at) RequestType.REM_AT else if (day != null) RequestType.REM_DAY else RequestType.REM_OFFER
+
+    /** Your side only, never on the wire nor in equals: no day or time was said, so your card says today (LinkAsk.reminder). */
+    var forToday: Boolean = false
+        internal set
+    override fun json() = obj { put("text", text); put("when", whenAt); day?.let { put("day", it.toString()) } }
 
     companion object {
         internal val SPEC = ObjS(mapOf("text" to TextS(RequestCaps.REMINDER), "when" to MINUTE))
+        internal val DAY_SPEC = ObjS(mapOf("text" to TextS(RequestCaps.REMINDER), "when" to MINUTE, "day" to DATE))
         internal fun read(f: Fields) = RemOffer(f.s("text"), f.n("when"))
+        internal fun readDay(f: Fields) = RemOffer(f.s("text"), f.n("when"), LocalDate.parse(f.s("day")))
+        internal fun readAt(f: Fields) = RemOffer(f.s("text"), f.n("when"), at = true)
     }
 }
 
@@ -830,6 +861,7 @@ internal object Bodies {
         RequestType.MODE_LOWER to c(ModeLower.SPEC) { ModeLower() },
         RequestType.UNPAIR to c(Unpair.SPEC) { Unpair() },
         RequestType.ACK to c(Ack.SPEC, Ack::read),
+        RequestType.PAIR_STEP to c(WalkStep.SPEC, WalkStep::read),
         RequestType.FB_ASK to c(FbAsk.SPEC, FbAsk::read),
         RequestType.FB_REPLY to c(FbReply.SPEC, FbReply::read),
         RequestType.EV_PROPOSE to c(EvPropose.SPEC, EvPropose::read),
@@ -853,6 +885,8 @@ internal object Bodies {
         RequestType.CARD_OFFER to c(CardOffer.SPEC, CardOffer::read),
         RequestType.ETA_TELL to c(EtaTell.SPEC, EtaTell::read),
         RequestType.REM_OFFER to c(RemOffer.SPEC, RemOffer::read),
+        RequestType.REM_DAY to c(RemOffer.DAY_SPEC, RemOffer::readDay),
+        RequestType.REM_AT to c(RemOffer.SPEC, RemOffer::readAt),
         RequestType.Q_ASK to c(QAsk.SPEC, QAsk::read),
         RequestType.Q_REPLY to c(QReply.SPEC, QReply::read),
         RequestType.LS_OFFER to c(LsOffer.SPEC, LsOffer::read),

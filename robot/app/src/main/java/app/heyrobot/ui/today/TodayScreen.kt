@@ -61,6 +61,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -69,6 +70,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.graphics.graphicsLayer
@@ -102,6 +104,7 @@ import app.heyrobot.ui.Page
 import app.heyrobot.ui.Snapshot
 import app.heyrobot.ui.Tab
 import app.heyrobot.ui.pref.SwitchPreference
+import app.heyrobot.ui.settings.RoutineRoutes
 import app.heyrobot.ui.settings.SettingsRoutes
 import app.heyrobot.ui.theme.LocalLangs
 import app.heyrobot.ui.common.RIcons
@@ -150,10 +153,30 @@ class TodayActions(
 /** The Home tab: Today when you turned it on, else the getting-started home (with the one offer, once). */
 @Composable
 fun HomeTab(snap: Snapshot, recent: List<StoredConversation>, a: AppActions, modifier: Modifier, guide: GuideState = GuideState()) {
-    val ctx = LocalContext.current
-    // H4: "put my calendar first" changes the file from :voice under the panel; the page follows it (TodayWatch).
+    // Idea 33: "Leave it out of the brief?" above whichever home page you chose, once you keep skipping a part.
+    val skip = rememberBriefSkip()
+    val item = skip.value ?: return HomeBody(snap, recent, a, modifier, guide)
+    Column(modifier) {
+        BriefSkipCard(item) { skip.value = null }
+        HomeBody(snap, recent, a, Modifier.weight(1f), guide)
+    }
+}
+
+@Composable
+private fun HomeBody(snap: Snapshot, recent: List<StoredConversation>, a: AppActions, modifier: Modifier, guide: GuideState) {
     val owner = LocalLifecycleOwner.current
     val resumed = owner.lifecycle.currentStateFlow.collectAsState().value.isAtLeast(Lifecycle.State.RESUMED)
+    // feat-home-time: away from home, its time above whichever page Home opens on (nothing at home).
+    Column(modifier) {
+        HomeTimeCard(resumed)
+        HomePage(snap, recent, a, Modifier.weight(1f), guide, resumed)
+    }
+}
+
+@Composable
+private fun HomePage(snap: Snapshot, recent: List<StoredConversation>, a: AppActions, modifier: Modifier, guide: GuideState, resumed: Boolean) {
+    val ctx = LocalContext.current
+    // H4: "put my calendar first" changes the file from :voice under the panel; the page follows it (TodayWatch).
     val changes = remember { app.heyrobot.ui.stampChanges({ HomeSettingsStore.stamp(ctx) }) }
     var home by rememberHomeSettings({ HomeSettingsStore.current(ctx) }, resumed, changes) { withContext(Dispatchers.IO) { HomeSettingsStore.current(ctx) } }
     var started by rememberSaveable { mutableStateOf(false) }
@@ -237,7 +260,7 @@ private fun TodayHome(home: HomeSettings, ready: Boolean, a: AppActions, modifie
         openTime = { ms -> app.heyrobot.ui.calendar.CalendarJump.at = ms; a.openTab(Tab.CALENDAR) },
         allowCalendar = a.askCalendar,
         openList = { a.openPage(Page.ListPage(it)) },
-        openReminders = { a.openPage(Page.Settings(SettingsRoutes.ROUTINES)) },
+        openReminders = { a.openPage(Page.Settings(RoutineRoutes.BRIEF)) },
         openFiles = { a.openTab(Tab.FILES) },
         openRobots = { a.openPage(Page.Settings(SettingsRoutes.LINK)) },
         openNote = a.openNote,
@@ -357,7 +380,7 @@ private fun WeatherPart(w: app.heyrobot.core.WeatherGlance, zone: ZoneId, lang: 
             }
             is app.heyrobot.core.WeatherGlance.Shown -> {
                 Text(w.line.str(), style = MaterialTheme.typography.bodyLarge)
-                val updated = stringResource(R.string.today_weather_updated, TodayPage.time(w.at, zone, lang))
+                val updated = stringResource(R.string.today_weather_updated, clockTime(w.at, zone, lang))
                 // today-fix-c 9: TalkBack hears that it is fetching, not "Get the forecast again", while it does.
                 val again = if (busy) stringResource(R.string.today_weather_fetching) else stringResource(R.string.today_weather_again, updated)
                 TextButton(onClick = t.fetchWeather, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = again }) {
@@ -376,7 +399,7 @@ private fun Header(v: TodayView, lang: Lang) {
     val p = v.day
     val now = Today.rightNow(p, lang).str()
     val tomorrow = p.tomorrow?.takeIf { p.doneForToday }?.let { e ->
-        stringResource(R.string.today_tomorrow, title(e), if (e.allDay) stringResource(R.string.today_all_day) else TodayPage.time(e.begin, p.now.zone, lang))
+        stringResource(R.string.today_tomorrow, title(e), if (e.allDay) stringResource(R.string.today_all_day) else clockTime(e.begin, p.now.zone, lang))
     }
     val date = p.now.format(DateTimeFormatter.ofPattern("EEEE d MMMM", locale(lang))) // l10n: not text (a date pattern; the words are the locale's)
     val said = listOfNotNull(now, tomorrow, date).joinToString(" ") // l10n: not text (TalkBack reads the line, then the date)
@@ -408,7 +431,7 @@ private fun Calendar(v: TodayView, lang: Lang, strip: androidx.compose.ui.unit.D
             val time = when {
                 e.allDay -> stringResource(R.string.today_all_day)
                 e.begin <= v.day.now.toInstant().toEpochMilli() -> stringResource(R.string.today_now)
-                else -> TodayPage.time(e.begin, zone, lang)
+                else -> clockTime(e.begin, zone, lang)
             }
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = open) { t.openTime(e.begin) }
                 .semantics(mergeDescendants = true) {}.padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
@@ -435,12 +458,16 @@ private fun Calendar(v: TodayView, lang: Lang, strip: androidx.compose.ui.unit.D
 private fun androidx.compose.foundation.layout.RowScope.Day(d: WeekDay, zone: ZoneId, lang: Lang, t: TodayActions) {
     val loc = locale(lang)
     val name = d.date.format(DateTimeFormatter.ofPattern("EEEE d MMMM", loc)) // l10n: not text (a date pattern; the words are the locale's)
-    val said = if (d.count == 0) stringResource(R.string.today_day_none, name) else pluralStringResource(R.plurals.today_day_events, d.count, name, d.count)
+    val day = if (d.today) stringResource(R.string.today_calendar_today_date, name) else name
+    val said = if (d.count == 0) stringResource(R.string.today_day_none, day) else pluralStringResource(R.plurals.today_day_events, d.count, day, d.count)
     val open = stringResource(R.string.today_open_calendar)
     Column(Modifier.weight(1f).heightIn(min = 56.dp).clickable(onClickLabel = open) { t.openTime(d.date.atStartOfDay(zone).toInstant().toEpochMilli()) }
         .clearAndSetSemantics { contentDescription = said }, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(d.date.dayOfWeek.getDisplayName(TextStyle.SHORT, loc).take(2), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Box(Modifier.size(32.dp).then(if (d.today) Modifier.background(MaterialTheme.colorScheme.primary, CircleShape) else Modifier), contentAlignment = Alignment.Center) {
+        // A square at least 32 dp a side, as big as the number needs, so today's circle stays round at large text.
+        Box(Modifier.then(if (d.today) Modifier.background(MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+            .layout { m, c -> val p = m.measure(c.copy(minWidth = 0, minHeight = 0)); val s = maxOf(p.width, p.height, 32.dp.roundToPx())
+                layout(s, s) { p.place((s - p.width) / 2, (s - p.height) / 2) } }, contentAlignment = Alignment.Center) {
             Text("${d.date.dayOfMonth}", style = MaterialTheme.typography.bodyLarge, // l10n: not text (a day's number)
                 color = if (d.today) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface)
         }
@@ -523,7 +550,7 @@ private fun Line(text: String, button: String, go: () -> Unit) {
 
 @Composable
 private fun Tap(text: String, go: () -> Unit) {
-    Text(text, Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = go).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyLarge)
+    Text(text, Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = go).padding(vertical = 12.dp), style = MaterialTheme.typography.bodyLarge)
 }
 
 /** HS1: Talk and Car mode side by side (2 to 1), or stacked when the screen is narrow or the text large. */

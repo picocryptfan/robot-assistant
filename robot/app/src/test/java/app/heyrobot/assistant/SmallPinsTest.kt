@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant
 
+import app.heyrobot.Repo
 import app.heyrobot.Source
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -9,9 +10,9 @@ import java.io.File
 
 /** Small rules read from the source (ls13-lows), where running the code would need a whole session or panel. */
 class SmallPinsTest {
-    private val roots = listOf(File("src/main/java"), File("../core/src/main/java"))
+    private val roots = listOf(File(Repo.root, "app/src/main/java"), File("../core/src/main/java"))
     private fun code(f: File) = Source.strip(f.readText(), keepStrings = false, kotlin = true)
-    private fun source(path: String) = code(File("src/main/java/app/heyrobot/$path"))
+    private fun source(path: String) = code(File(Repo.root, "app/src/main/java/app/heyrobot/$path"))
 
     /** From the opening bracket after [at] to its closing one. */
     private fun args(text: String, at: Int): String {
@@ -45,7 +46,7 @@ class SmallPinsTest {
     /** The panel's attach button opens Camera, Photos and File: a screen reader says so, in both languages. */
     @Test fun theAttachButtonSaysWhatItOpens() {
         assertTrue(source("ui/classic/ClassicPanel.kt").contains("R.string.panel_add_photo_or_file"))
-        fun label(dir: String) = Regex("""name="panel_add_photo_or_file">([^<]*)<""").find(File("src/main/res/$dir/strings_panel.xml").readText())?.groupValues?.get(1)
+        fun label(dir: String) = Regex("""name="panel_add_photo_or_file">([^<]*)<""").find(File(Repo.root, "app/src/main/res/$dir/strings_panel.xml").readText())?.groupValues?.get(1)
         assertEquals("Add a photo or a file", label("values"))
         assertEquals("Ajouter une photo ou un fichier", label("values-fr-rCA"))
     }

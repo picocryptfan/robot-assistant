@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant
 
+import app.heyrobot.Repo
 import android.content.Intent
 import app.heyrobot.Flat
 import app.heyrobot.Source
@@ -37,7 +38,7 @@ class CallPlacerTest {
     }
 
     @Test fun everyCallGoesThroughThePlacerAndChecksEmergencyFirst() {
-        val root = File(System.getProperty("robot.rootDir"), "app/src/main/java/app/heyrobot")
+        val root = File(Repo.root, "app/src/main/java/app/heyrobot")
         val placer = File(root, "assistant/car/CallPlacer.kt").readText()
         // run(): a direct call only when asked, not an emergency number, and with the permission at that moment.
         val run = placer.substringAfter("fun run(").substringBefore("\n\n")
@@ -86,7 +87,7 @@ class CallPlacerTest {
 
     /** What runs is in CallPlacerLockTest; this is where the action may be named. */
     @Test fun theEmergencyDialerIsNamedOnlyWhereItIsOpened() {
-        val root = File(System.getProperty("robot.rootDir"), "app/src/main/java/app/heyrobot")
+        val root = File(Repo.root, "app/src/main/java/app/heyrobot")
         fun flat(p: String) = Flat(Source.strip(File(root, p).readText(), keepStrings = true))
         // The cover's Emergency call opens the same one, a system app's only, never another app's. The action is named only where it
         // is opened (LockSignals, every process); the gate (LockEngine, :lock) asks LockSignals which app it is, so the two can't differ.

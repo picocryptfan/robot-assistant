@@ -29,6 +29,9 @@ class TurnFocusTest {
         override fun abandon() { asked += "give" }
         override fun later(r: Runnable, ms: Long) { timers[r] = now + ms }
         override fun cancel(r: Runnable) { timers.remove(r) }
+        /** What the voices were told: wait (true) or go on (false). */
+        val holds = mutableListOf<Boolean>()
+        override fun hold(on: Boolean) { holds += on }
         /** Another app's music plays (the everyday set's note, §3.3). */
         var playingNow = false
         override fun playing() = playingNow
@@ -498,5 +501,80 @@ class TurnFocusTest {
         port.mode = AudioManager.MODE_IN_CALL
         assertFalse(k.listen())
         assertEquals(null, k.playingNote)
+    }
+
+    // polish-car-5 round c (the check's "Tests' gaps"): a ring, both caps, the call re-arm, guideDone, the want-null clear.
+    private val answerVoice = Any()
+
+    /** Car mode: you asked, and Robot's answer is being said (it holds the focus). */
+    private fun answering() {
+        assertTrue(k.listen())
+        k.speaking(answerVoice, Playback.ASSISTANT, true)
+    }
+
+    @Test fun aRingWaitsPastTheCapUntilTheCallIsOver() {
+        answering()
+        val asked = port.asked.size
+        port.mode = AudioManager.MODE_RINGTONE
+        k.shortLoss() // the ringtone takes the focus for a moment (LOSS_TRANSIENT)
+        assertTrue(k.waiting)
+        port.pass(25_000) // it rings well past the 10 s cap
+        assertTrue("the answer doesn't come back over the ringtone", k.waiting)
+        assertEquals("nothing is asked while it rings", asked, port.asked.size)
+        port.mode = AudioManager.MODE_IN_CALL
+        port.pass(60_000) // you answered: a minute's call
+        assertTrue("nor during the call", k.waiting)
+        port.mode = AudioManager.MODE_NORMAL // hung up, and no focus comes back to Robot
+        port.pass(10_000)
+        assertFalse("the cap's next look after the call lets the answer go on", k.waiting)
+        assertEquals(listOf(true, false), port.holds)
+    }
+
+    @Test fun aShortLossWithNoCallEndsAtTheCap() {
+        answering()
+        k.shortLoss() // your maps app's instruction, and the focus never comes back
+        port.pass(9_000)
+        assertTrue("9 s on, the answer still waits", k.waiting)
+        port.pass(1_000)
+        assertFalse("10 s on, the answer goes on", k.waiting)
+        assertEquals(listOf(true, false), port.holds)
+    }
+
+    @Test fun aGuidanceWaitDuringARingLastsTheCall() {
+        answering()
+        port.mode = AudioManager.MODE_RINGTONE
+        k.guidance(true)
+        port.pass(25_000)
+        assertTrue("an instruction's wait past its cap still waits for the ringing call", k.waiting)
+        port.mode = AudioManager.MODE_NORMAL
+        port.pass(10_000)
+        assertFalse("the call is over: the answer goes on", k.waiting)
+    }
+
+    @Test fun oneInstructionHoldsTheAnswerOnceAndTheNextOneHoldsAgain() {
+        answering()
+        k.guidance(true)
+        port.pass(10_000) // the instruction's player is still listed at the cap
+        assertFalse("the cap lets the answer go on", k.waiting)
+        k.guidance(true) // the same instruction reported again
+        assertFalse("the same instruction doesn't hold the answer twice", k.waiting)
+        k.guidance(false) // it ends
+        k.guidance(true) // the next instruction
+        assertTrue("the next one holds the answer again", k.waiting)
+        k.guidance(false)
+        assertFalse(k.waiting)
+    }
+
+    @Test fun aQuestionClosedDuringAnInstructionLeavesNoWaitBehind() {
+        assertTrue(k.listen())
+        k.shortLoss() // your maps app speaks while Robot listens
+        assertTrue(k.waiting)
+        k.end(now = true) // you closed the panel
+        assertFalse("nothing waits once the turn is over", k.waiting)
+        assertEquals("give", port.asked.last())
+        assertEquals(false, port.holds.last())
+        assertTrue(k.listen()) // the next question
+        assertEquals("the next question takes the focus at once", "take exclusive", port.asked.last())
+        assertFalse(k.waiting)
     }
 }

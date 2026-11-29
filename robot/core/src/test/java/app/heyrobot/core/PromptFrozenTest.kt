@@ -42,6 +42,10 @@ import java.time.ZonedDateTime
  *   figures may be dated", and every estimate that holds it. Nothing else changed.
  * - app-pause (idea 2): phone_status's "about" names pickups (today's pickup count), and every estimate that holds that
  *   tool. Nothing else changed.
+ * - r2r-msg-1 (r2r-messages.md, Flows item 2): ask_robot's description and `request` name every kind it can send (eta,
+ *   reminder, question and contact too); its estimate stays 228. Nothing else changed.
+ * - r2r-msg-1-b (check-r2r-msg-1, finding 5): ask_robot's `details` names a question's words; its estimate stays 228.
+ *   Nothing else changed.
  */
 class PromptFrozenTest {
     private val now = ZonedDateTime.of(2026, 10, 20, 14, 5, 0, 0, ZoneId.of("America/Halifax"))

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.sums
 
+import app.heyrobot.core.Fold
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.i18n.Lang
 import java.math.BigDecimal
-import java.text.Normalizer
-import java.util.Locale
 
 // Pure. Sums' own words for numbers (docs/plans/everyday-set-plan.md §4.2, D6): digits as each language writes them ("1,500"
 // is fifteen hundred in English, « 1,5 » one and a half in French, « 1 500 » fifteen hundred), and numbers said in words,
@@ -26,11 +26,28 @@ object SumWords {
     /** Text this long or longer is never a sum (a sum fits in a sentence). */
     const val MAX_CHARS = 160
 
+    // The fixed patterns atoms, tokens and digits read.
+    private val PUNCT = Regex("[?!¿¡«»\"“”…;:]")
+    private val ELISION = Regex("\\b(qu|[cdjlmnst])'(?=\\p{L})")
+    private val INNER_HYPHEN = Regex("(?<=\\p{L})-(?=\\p{L})")
+    private val OPERATOR = Regex("([$%/^*×÷+()√=x])")
+    private val DEGREE_GAP = Regex("(?<=\\d)(?=°)")
+    private val UNIT_GAP = Regex("(?<=\\d)(?=[a-z])")
+    private val TIMES_GAP = Regex("(?<=\\d x)(?=\\d)")
+    private val LONE_POINT = Regex("(?<!\\d)[.,]|[.,](?!\\d)")
+    private val FR_GROUPS = Regex("\\d{1,3}(?: ?\\d{3})*")
+    private val THREE_DIGITS = Regex("\\d{3}")
+    private val EN_THOUSANDS = Regex("\\d{1,3}(,\\d{3})+(\\.\\d+)?")
+    private val DOTTED_THOUSANDS = Regex("[1-9]\\d{0,2}[.,]\\d{3}")
+    private val COMMA_DECIMAL = Regex("\\d+(,\\d+)?")
+    private val EN_COMMA_THOUSANDS = Regex("\\d+,\\d{3}")
+    private val DOT_DECIMAL = Regex("\\d+(\\.\\d+)?")
+
     /** A number of more digits than this isn't something anyone adds up aloud. */
     const val MAX_DIGITS = 24
 
     /** [s] in lower case, without accents, curly quotes made plain: how every Sums pattern reads words. */
-    fun plain(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+    fun plain(s: String): String = Fold.plain(s)
         .replace('’', '\'').replace('‘', '\'').replace(' ', ' ').replace(' ', ' ')
 
     /**
@@ -41,17 +58,17 @@ object SumWords {
     fun atoms(text: String): List<String>? {
         if (text.length >= MAX_CHARS) return null
         var s = plain(text).trim()
-        s = s.replace(Regex("[?!¿¡«»\"“”…;:]"), " ")
-        s = s.replace(Regex("\\b(qu|[cdjlmnst])'(?=\\p{L})"), "$1 ").replace("'", "")
+        s = s.replace(PUNCT, " ")
+        s = s.replace(ELISION, "$1 ").replace("'", "")
         s = s.replace("**", " ^ ").replace("−", "-").replace("–", "-").replace("—", "-")
         // A hyphen between letters joins a number's words (sixty-four, dix-huit); elsewhere it is a minus.
-        s = s.replace(Regex("(?<=\\p{L})-(?=\\p{L})"), " ").replace("-", " - ")
-        s = s.replace(Regex("([$%/^*×÷+()√=x])")) { m -> if (m.value == "x") m.value else " ${m.value} " }
+        s = s.replace(INNER_HYPHEN, " ").replace("-", " - ")
+        s = s.replace(OPERATOR) { m -> if (m.value == "x") m.value else " ${m.value} " }
         // Digits stuck to a unit or a sign ("5km", "350°f", "60mph", "7x8"); a letter then digits stays one word ("p3", "5g" is 5 g).
-        s = s.replace(Regex("(?<=\\d)(?=°)"), " ").replace(Regex("(?<=\\d)(?=[a-z])"), " ").replace(Regex("(?<=\\d x)(?=\\d)"), " ")
+        s = s.replace(DEGREE_GAP, " ").replace(UNIT_GAP, " ").replace(TIMES_GAP, " ")
         // A sentence's own full stop or comma ("…of 80." or "…, please"), never a decimal mark between digits.
-        s = s.replace(Regex("(?<!\\d)[.,]|[.,](?!\\d)"), " ")
-        val out = s.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        s = s.replace(LONE_POINT, " ")
+        val out = s.split(Spaces.RUN).filter { it.isNotEmpty() }
         return out.takeIf { it.isNotEmpty() }
     }
 
@@ -96,7 +113,7 @@ object SumWords {
         val merged = mutableListOf<String>()
         for (a in atoms) {
             val last = merged.lastOrNull()
-            if (lang == Lang.FR && last != null && Regex("\\d{1,3}(?: ?\\d{3})*").matches(last) && Regex("\\d{3}").matches(a) && merged.size >= 1) {
+            if (lang == Lang.FR && last != null && FR_GROUPS.matches(last) && THREE_DIGITS.matches(a) && merged.size >= 1) {
                 merged[merged.size - 1] = "$last $a"
             } else merged += a
         }
@@ -173,11 +190,11 @@ object SumWords {
         val s = a.replace(" ", "")
         if (s.count { it.isDigit() } > MAX_DIGITS) return null
         val t = when {
-            lang == Lang.EN && Regex("\\d{1,3}(,\\d{3})+(\\.\\d+)?").matches(s) -> s.replace(",", "")
+            lang == Lang.EN && EN_THOUSANDS.matches(s) -> s.replace(",", "")
             // E10: "1.000" and « 1,000 » may be a thousand or a one: not guessed (a whole part of 0 is plainly a decimal).
-            Regex("[1-9]\\d{0,2}[.,]\\d{3}").matches(s) -> return null
-            Regex("\\d+(,\\d+)?").matches(s) && (lang == Lang.FR || !Regex("\\d+,\\d{3}").matches(s)) -> s.replace(',', '.')
-            Regex("\\d+(\\.\\d+)?").matches(s) -> s
+            DOTTED_THOUSANDS.matches(s) -> return null
+            COMMA_DECIMAL.matches(s) && (lang == Lang.FR || !EN_COMMA_THOUSANDS.matches(s)) -> s.replace(',', '.')
+            DOT_DECIMAL.matches(s) -> s
             else -> return null
         }
         return t.toBigDecimalOrNull()

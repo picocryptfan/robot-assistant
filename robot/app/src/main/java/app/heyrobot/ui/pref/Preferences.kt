@@ -38,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SnackbarHost
@@ -50,6 +51,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -72,6 +74,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.heyrobot.ui.Mark
 import app.heyrobot.ui.common.RIcons
@@ -120,18 +123,36 @@ fun PreferenceScreen(
         topBar = {
             // [small]: the title beside Back, for a page opened by itself (What's new), with no tall band above its first line.
             if (small) androidx.compose.material3.TopAppBar(
-                title = { Text(title) },
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 navigationIcon = { if (onBack != null) IconButton(onClick = onBack) { Icon(RIcons.Back, stringResource(R.string.settings_back)) } },
                 actions = actions,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = bg, scrolledContainerColor = bg),
                 scrollBehavior = scroll,
-            ) else LargeTopAppBar(
-                title = { Text(title) },
+            ) else androidx.compose.foundation.layout.BoxWithConstraints {
+                // fix-chip-wrap-143: a long title (« Pause avant les applis » at text size 2.0) wraps onto more lines when
+                // the bar is expanded, the band made tall enough for them, and stays one line, ended in "…", collapsed.
+                // The bar draws [title] twice: below, in its own text style (headlineMedium), and in the collapsed row,
+                // drawn only once the bar is more than half collapsed (it is transparent before that).
+                val big = MaterialTheme.typography.headlineMedium
+                val measurer = androidx.compose.ui.text.rememberTextMeasurer()
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                val textWidth = (maxWidth - 32.dp).coerceAtLeast(1.dp)
+                val textHeight = with(density) {
+                    measurer.measure(title, big, constraints = androidx.compose.ui.unit.Constraints(maxWidth = textWidth.roundToPx())).size.height.toDp()
+                }
+                val collapsed by remember(scroll) { derivedStateOf { scroll.state.collapsedFraction > 0.5f } }
+                LargeTopAppBar(
+                title = {
+                    if (LocalTextStyle.current.fontSize == big.fontSize) Text(title)
+                    else if (collapsed) Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
+                expandedHeight = maxOf(TopAppBarDefaults.LargeAppBarExpandedHeight, TopAppBarDefaults.LargeAppBarCollapsedHeight + textHeight + 28.dp),
                 navigationIcon = { if (onBack != null) IconButton(onClick = onBack) { Icon(RIcons.Back, stringResource(R.string.settings_back)) } },
                 actions = actions,
                 colors = TopAppBarDefaults.largeTopAppBarColors(containerColor = bg, scrolledContainerColor = bg),
                 scrollBehavior = scroll,
             )
+            }
         },
         bottomBar = bottomBar,
         snackbarHost = { if (snackbar != null) SnackbarHost(snackbar) },
@@ -305,9 +326,14 @@ fun PreferenceItem(
     modifier: Modifier = Modifier,
     leading: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)? = null,
+    /** polish-r2r-2 P-2.7: what TalkBack reads as the row's state, and what it says a tap does. */
+    stateDescription: String? = null,
+    clickLabel: String? = null,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    PrefFrame(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier, modifier) {
+    val state = stateDescription
+    val click = if (onClick != null) Modifier.clickable(enabled = enabled, onClickLabel = clickLabel, onClick = onClick) else Modifier
+    PrefFrame(click.then(if (state != null) Modifier.semantics { this.stateDescription = state } else Modifier), modifier) {
         PrefTexts(title, summary, icon, enabled, leading = leading)
         if (trailing != null) {
             Spacer(Modifier.width(16.dp))

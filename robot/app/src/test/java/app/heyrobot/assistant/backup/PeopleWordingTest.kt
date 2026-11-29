@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant.backup
 
+import app.heyrobot.Repo
 import java.io.File
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -8,7 +9,7 @@ import org.junit.Test
 
 /** seal-people-fix 4: People's damaged and Start over texts name both kept-aside files and a newer Robot's file; the panel reads People off its main thread. */
 class PeopleWordingTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
 
     private fun string(folder: String, file: String, name: String): String =
         checkNotNull(Regex("""name="$name">([^<]*)<""").find(File(root, "app/src/main/res/$folder/$file.xml").readText())).groupValues[1]

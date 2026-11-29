@@ -17,8 +17,6 @@ import app.heyrobot.core.TtsStop
 import app.heyrobot.core.headset.MediaKey
 import app.heyrobot.core.i18n.HandsFreeStrings
 import app.heyrobot.core.i18n.Msg
-import app.heyrobot.core.output.DeviceFile
-import app.heyrobot.core.output.DeviceMemory
 import app.heyrobot.core.output.PhoneState
 import app.heyrobot.core.output.RouteType
 import app.heyrobot.core.output.SeenDevice
@@ -35,14 +33,12 @@ import app.heyrobot.core.read.ReadSession
 import app.heyrobot.core.read.ReadSource
 import app.heyrobot.core.read.ReadState
 import app.heyrobot.core.read.ReadText
-import app.heyrobot.core.readOrNull
 import app.heyrobot.lock.PhoneLockNow
 import app.heyrobot.sys.AppLanguage
 import app.heyrobot.sys.FilesIntake
 import app.heyrobot.sys.AudioDevices
-import app.heyrobot.sys.Paths
+import app.heyrobot.sys.HandsFreeFiles
 import app.heyrobot.voice.TurnFocus
-import java.io.File
 
 // VOICE PROCESS. Read it to me (docs/plans/read-it-to-me-plan.md §4 to §6): runs core ReadSession next to Robot's voice
 // (VoiceHub.tts). Each piece goes through OutputGuard first (core ReadOutput.mayPlay: personal, never onto the phone's
@@ -265,7 +261,7 @@ object ReadingVoice {
     /** Robot Files is still open for reading (FilesIntake's gate); false when it can't be told. */
     private fun filesOpen(): Boolean = try { FilesIntake.gateText(FilesIntake.gate(app)) == null } catch (t: Throwable) { RLog.w("read_files_gate", t); false }
 
-    private fun phone(): PhoneState {
+    internal fun phone(): PhoneState {
         return PhoneState(
             locked = locked() != false,
             screenOn = try { app.getSystemService(PowerManager::class.java).isInteractive } catch (_: Throwable) { true },
@@ -274,8 +270,8 @@ object ReadingVoice {
     }
 
     /** Where Robot's voice would play now, as routines see it (RoutineVoice.route). */
-    private fun route(): RoutineRoute {
-        val memory = (DeviceMemory.decode(readOrNull(File(Paths.dir(app), "devices.json"))) as? DeviceFile.Ok)?.memory ?: DeviceMemory()
+    internal fun route(): RoutineRoute {
+        val memory = HandsFreeFiles.store(app).devices()
         val routed = try {
             val am = app.getSystemService(AudioManager::class.java)
             val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
@@ -290,7 +286,7 @@ object ReadingVoice {
             HandsFreeHub.car.settings.readAloud)
     }
 
-    private fun guard() = HandsFreeHub.headset.settings.guard(HandsFreeHub.headset.safety, HandsFreeHub.car.settings.readAloud)
+    internal fun guard() = HandsFreeHub.headset.settings.guard(HandsFreeHub.headset.safety, HandsFreeHub.car.settings.readAloud)
 
     private const val PIECE_MS = 8_000L
 }

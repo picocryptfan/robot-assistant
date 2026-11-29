@@ -10,6 +10,15 @@ object TurnStrings : Strings("turn", area = "cards") {
     // Turn.kt: a call that doesn't run.
     val couldntDo = s("couldnt_do", "Couldn't do “{tool}”", "Impossible de faire « {tool} »")
     val couldntDoThat = s("couldnt_do_that", "Couldn't do that", "Impossible de faire ça")
+    // fix-everyday-143: Robot's own lines for "turn it off" with nothing before it, and for "what can you do" (core LightFollowUp, CanDo).
+    val whatOff = s("what_off", "What do you want me to turn off?", "Qu'est-ce que tu veux que j'éteigne ?")
+    val whatOn = s("what_on", "What do you want me to turn on?", "Qu'est-ce que tu veux que j'allume ?")
+    val canDo = s("can_do", "On this phone, I keep your lists and notes, remember things for you, add events to your calendar, and set timers and alarms. " +
+        "I can turn the flashlight on or off, tell you the weather, help you call or text someone, and work hands-free in Car mode. " +
+        "Most of it works offline, and I answer your questions without the internet too. For the full list, open Settings › About › Setup guide.",
+        "Sur ce téléphone, je tiens tes listes et tes notes, je retiens des choses pour toi, j'ajoute des événements à ton agenda et je règle des minuteries et des alarmes. " +
+        "Je peux allumer ou éteindre la lampe de poche, te donner la météo, t'aider à appeler quelqu'un ou à lui écrire un texto, et fonctionner mains libres en Mode auto. " +
+        "La plupart de ça marche hors ligne, et je réponds aussi à tes questions sans Internet. Pour la liste complète, ouvre Réglages › À propos › Guide de configuration.")
     val webFirst = s("web_first", "Robot answers from the web search first.", "Robot répond d'abord à partir de la recherche web.")
     val helperWebCap = s("helper_web_cap", "Robot does at most one web search per answer for a helper.",
         "Robot fait au plus une recherche web par réponse pour une IA externe.")
@@ -29,6 +38,11 @@ object TurnStrings : Strings("turn", area = "cards") {
     val outcomeNoOne = s("outcome_no_one", "Nothing was done: say who it's for.", "Rien n'a été fait : dis pour qui c'est.")
     val outcomeDone = s("outcome_done", "Done.", "Fait.")
     // 1.1: set_alarm without a time in your words (core AlarmWords): Robot asks instead of the model.
+    // fix-clock-timer-it-b: a set_timer call with no length is never "Couldn't do 'Timers'": Robot asks how long, or, after a
+    // timer handed to the Clock app, says plainly that it can't see those (it never claims it read, changed or cancelled one).
+    val timerHowLong = s("timer_how_long", "How long should the timer run?", "La minuterie doit durer combien de temps ?")
+    val clockTimersUnseen = s("clock_timers_unseen", "I can't see or change the Clock app's timers. You can turn on Robot's own timers in Settings › Routines.",
+        "Je ne peux ni voir ni changer les minuteries de l’appli Horloge. Tu peux activer les minuteries de Robot dans Réglages › Routines.")
     val alarmWhatTime = s("alarm_what_time", "What time should the alarm ring?", "À quelle heure l'alarme doit-elle sonner?")
 
     // Approval.kt: the lock, and a card's state (in the menus' language on the card; English for the model's replay).
@@ -201,4 +215,7 @@ object TurnStrings : Strings("turn", area = "cards") {
 
     // Quoted.kt: the card of a reply that read out your calendar and reminders.
     val readCalendarAndReminders = s("read_calendar_and_reminders", "Read your calendar and reminders", "Lire ton agenda et tes rappels")
+    // fix-quoted-label-143: the same record for words from elsewhere says where they came from (Quoted.Source).
+    val quotedMusic = s("quoted_music", "Check what's playing", "Vérifier ce qui joue")
+    val quotedWeb = s("quoted_web", "Show answers found on the web", "Afficher des réponses trouvées sur le web")
 }

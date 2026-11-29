@@ -31,6 +31,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import app.heyrobot.sys.HandOffApps
 import app.heyrobot.ui.common.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -69,6 +70,7 @@ import app.heyrobot.core.ConsentRecord
 import app.heyrobot.core.ConvEntry
 import app.heyrobot.core.ConvMode
 import app.heyrobot.core.ConvPause
+import app.heyrobot.core.ConversationCards
 import app.heyrobot.core.ConversationLock
 import app.heyrobot.core.ConversationSettings
 import app.heyrobot.core.InterpreterVoice
@@ -247,8 +249,7 @@ class ConversationActivity : ComponentActivity() {
     private fun openSpeakerSettings() {
         if (locked()) return
         try {
-            startActivity(Intent().setClassName(packageName, "app.heyrobot.ui.MainActivity").putExtra(AppPages.EXTRA, AppPages.CONVERSATION_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startActivity(HandOffApps.robotPage(this, AppPages.CONVERSATION_SETTINGS))
         } catch (_: Throwable) {}
     }
 
@@ -283,8 +284,7 @@ class ConversationActivity : ComponentActivity() {
     private fun openInApp(id: String?) {
         if (locked()) return
         try {
-            startActivity(Intent().setClassName(packageName, "app.heyrobot.ui.MainActivity").putExtra(AppPages.EXTRA, AppPages.TRANSCRIPTS)
-                .apply { id?.let { putExtra(AppPages.EXTRA_TRANSCRIPT, it) } }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            startActivity(HandOffApps.robotPage(this, AppPages.TRANSCRIPTS).apply { id?.let { putExtra(AppPages.EXTRA_TRANSCRIPT, it) } })
             finish()
         } catch (_: Throwable) {}
     }
@@ -400,7 +400,7 @@ class ConversationActivity : ComponentActivity() {
                     item {
                         if (ask != null) ConsentCard(onStart = { tick -> if (tick) { Transcripts.saveConsent(this@ConversationActivity); ask?.let { begin(it.entry, it.resume, it.mode) } } },
                             onCancel = { pending.value = null; finish() })
-                        else if (!ui.active && (ui.lines.isEmpty() || locked)) StartCard(onStart = { mode ->
+                        else if (ConversationCards.start(ui.active, ui.lines.isNotEmpty(), locked)) StartCard(onStart = { mode ->
                             val s = SettingsStore.load(this@ConversationActivity)
                             if (ConsentRecord.needed(Transcripts.consent(this@ConversationActivity), s)) pending.value = Pending(ConvEntry.APP, null, mode)
                             else begin(ConvEntry.APP, null, mode)
@@ -429,7 +429,7 @@ class ConversationActivity : ComponentActivity() {
                         Text(ui.partial, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, fontStyle = FontStyle.Italic)
                     }
                     item {
-                        if (!ui.active && ui.savedId != null) SavedCard(locked = locked, similarLeft = ui.similarLeft, onOpen = { openInApp(ui.savedId) },
+                        if (!ui.active && ui.savedId != null) SavedCard(locked = locked, start = ConversationCards.savedStart(ask != null, ui.active, ui.lines.isNotEmpty(), locked), similarLeft = ui.similarLeft, onOpen = { openInApp(ui.savedId) },
                             onAgain = {
                                 // As the start card: the reminder first when you asked to see it again.
                                 val s = SettingsStore.load(this@ConversationActivity)
@@ -558,7 +558,7 @@ class ConversationActivity : ComponentActivity() {
     }
 
     @Composable
-    private fun SavedCard(locked: Boolean, similarLeft: Int, onOpen: () -> Unit, onAgain: () -> Unit, onSummary: () -> Unit) {
+    private fun SavedCard(locked: Boolean, start: Boolean, similarLeft: Int, onOpen: () -> Unit, onAgain: () -> Unit, onSummary: () -> Unit) {
         Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainerLow, modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(stringResource(R.string.conv_saved), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
@@ -567,10 +567,12 @@ class ConversationActivity : ComponentActivity() {
                 if (similarLeft > 0 && !locked) Text(if (similarLeft == 1) stringResource(R.string.conv_similar_one)
                     else stringResource(R.string.conv_similar_pairs, similarLeft),
                     style = MaterialTheme.typography.bodyMedium)
+                // fix-conversation-idle-stop-b, M3: Start, as the start card, so "tap Start" is true on every screen.
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (!locked) OutlinedButton(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.conv_open)) }
                     if (!locked) OutlinedButton(onClick = onSummary, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.conv_summarize)) }
-                    OutlinedButton(onClick = onAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.conv_new)) }
+                    // fix-conversation-idle-stop-c, L7: one Start on the screen.
+                    if (start) OutlinedButton(onClick = onAgain, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.conv_start)) }
                 }
             }
         }

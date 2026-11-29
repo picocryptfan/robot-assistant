@@ -113,6 +113,7 @@ object CarBeside {
         last !is Last.App || last.pkg == mapsPkg -> Back.NONE
         fourth == CarFourth.Action(CarAction.MAPS) -> Back.NONE
         fourth is CarFourth.App && fourth.app.pkg == mapsPkg -> Back.NONE
+        fourth is CarFourth.Switch && (fourth.first.pkg == mapsPkg || fourth.second.pkg == mapsPkg) -> Back.NONE
         !beside && large == CarLarge.MAP -> Back.NONE
         fourth == CarFourth.Action(CarAction.MUSIC_APP) -> Back.FOURTH
         else -> Back.INFO
@@ -128,6 +129,7 @@ object CarBeside {
     /** The fourth button's tap, from what it shows: [back] and [swap] as the screen has them, [music] from CarMusicChoice.of. */
     fun tap(fourth: CarFourth, back: Back, swap: CarMusicChoice?, music: CarMusicChoice): Tap = when (fourth) {
         is CarFourth.App -> Tap.Follow(CarMusicChoice.Open(fourth.app))
+        is CarFourth.Switch -> Tap.Follow(swap?.takeIf { it is CarMusicChoice.Open } ?: CarMusicChoice.Open(fourth.first))
         is CarFourth.Action -> when (fourth.action) {
             CarAction.MUSIC_APP -> if (back == Back.FOURTH) Tap.Maps else Tap.Follow(music)
             CarAction.MAPS -> swap?.let { Tap.Follow(it) } ?: Tap.Maps
@@ -148,13 +150,31 @@ object CarBeside {
     }
 
     /**
+     * feat-car-pair-143 (car-screens-plan.md A7): the app the switch opens next, the one of the two Robot didn't put beside
+     * itself last. From full screen ([beside] false), or after an app Robot can't name, the first. Changed by hand: one
+     * extra tap at most. With the first app gone or re-signed ([firstGone], MusicApps.check), always the second, so a
+     * tap still reaches it (fix-car-pair-143-b).
+     */
+    fun next(switch: CarFourth.Switch, last: Last?, mapsPkg: String?, beside: Boolean, firstGone: Boolean = false): MusicApp {
+        if (firstGone) return switch.second
+        if (!beside) return switch.first
+        val there = when (last) {
+            Last.Map -> mapsPkg
+            is Last.App -> last.pkg
+            else -> null
+        }
+        return if (there == switch.first.pkg) switch.second else switch.first
+    }
+
+    /**
      * The swap on the Maps button beside the mic (the fourth button set to Maps): while your map is the app beside Robot,
      * the button opens your music app there instead ([music], from CarMusicChoice.of), and while your music app or any
      * other app is there, it brings the map back (null). Null too whenever Robot doesn't know your map is there (nothing
      * opened this drive, or an app it can't name), while Robot isn't beside an app, with no maps app, or with no music app
      * set: the button does what it always did, so a tap always has a sure result.
      */
-    fun swap(last: Last?, mapsPkg: String?, fourth: CarFourth, beside: Boolean, music: CarMusicChoice): CarMusicChoice? = when {
+    fun swap(last: Last?, mapsPkg: String?, fourth: CarFourth, beside: Boolean, music: CarMusicChoice, firstGone: Boolean = false): CarMusicChoice? = when {
+        fourth is CarFourth.Switch -> CarMusicChoice.Open(next(fourth, last, mapsPkg, beside, firstGone))
         fourth != CarFourth.Action(CarAction.MAPS) || mapsPkg == null || !beside -> null
         last != Last.Map && !(last is Last.App && last.pkg == mapsPkg) -> null
         music == CarMusicChoice.ChooseOne -> null

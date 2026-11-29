@@ -6,20 +6,13 @@ import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.os.Looper
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import androidx.test.core.app.ApplicationProvider
-import app.heyrobot.core.TimeWindow
 import app.heyrobot.core.lock.LockExtras
-import app.heyrobot.core.lock.LockFile
-import app.heyrobot.core.lock.LockRule
-import app.heyrobot.core.lock.LockSettings
-import app.heyrobot.core.lock.PhoneLock
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -30,10 +23,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowWindowManagerImpl
-import java.io.File
-import java.time.DayOfWeek
-import java.time.LocalTime
-import java.time.temporal.ChronoUnit
 
 /**
  * Phone lock's service during a lock (§5): when the edit session or car mode your car started ends, the window in front
@@ -53,45 +42,28 @@ class LockGateAgainTest {
 
     @Before fun setUp() {
         // Phone lock on, for you, with a Time of day lock open now that lets the reader through.
-        val now = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
-        val homework = PhoneLock("lk_hw00", "Homework", LockRule.Time(TimeWindow(now.minusHours(1), now.plusHours(1)), DayOfWeek.entries.toSet()),
-            extras = LockExtras(apps = listOf(reader)))
-        assertNotNull(LockStore.editLocks(ctx) { LockFile(LockSettings(on = true), listOf(homework)) })
+        ctx.writeLockOnNow("lk_hw00", extras = LockExtras(apps = listOf(reader)))
         svc = Robolectric.buildService(LockAccessibilityService::class.java).create().get()
         engine()
         assertTrue(LockEngine.snapshot!!.active)
-        covered()
+        app.coverStarted()
     }
 
     @After fun tearDown() {
         keyguard(false)
         LockEngine.car(ctx, on = false, byCar = true)
-        File(LockStore.dir(ctx), LockStore.STATE).delete()
-        File(LockStore.dir(ctx), LockStore.LOCKS).delete()
-        LockEngine.refresh(ctx)
+        ctx.clearLocks()
     }
-
-    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
     /** The engine worked out again, and the service told, as LockEngine.refresh tells the connected service. */
     private fun engine() {
         svc.onEngine(LockEngine.refresh(ctx), startedNow = false)
-        idle()
+        idleMain()
     }
 
     private fun event(pkg: String, cls: String) {
         svc.onAccessibilityEvent(AccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply { packageName = pkg; className = cls })
-        idle()
-    }
-
-    /** The cover was started since the last look. */
-    private fun covered(): Boolean {
-        var cover = false
-        while (true) {
-            val i = shadowOf(app).nextStartedActivity ?: break
-            if (i.component?.className == LockSignals.COVER) cover = true
-        }
-        return cover
+        idleMain()
     }
 
     private fun curtains(): Int = Shadow.extract<ShadowWindowManagerImpl>(ctx.getSystemService(WindowManager::class.java)).views.size
@@ -102,16 +74,15 @@ class LockGateAgainTest {
     private fun screen(action: String) {
         val f = LockAccessibilityService::class.java.getDeclaredField("screen").apply { isAccessible = true }
         (f.get(svc) as BroadcastReceiver).onReceive(ctx, Intent(action))
-        val until = System.currentTimeMillis() + 5_000
-        while (Thread.getAllStackTraces().keys.any { it.name == "robot-lock" && it.isAlive } && System.currentTimeMillis() < until) Thread.sleep(20)
-        idle()
+        waitForLockThreads(setOf("robot-lock"))
+        idleMain()
     }
 
     @Test fun anAppThatIsntAllowedIsCovered() {
         event(game, "$game.Main")
-        assertTrue(covered())
+        assertTrue(app.coverStarted())
         event(reader, "$reader.Main")
-        assertFalse(covered())
+        assertFalse(app.coverStarted())
     }
 
     @Test fun theEditSessionsEndLooksAgainAtRobotsSettings() {
@@ -121,39 +92,39 @@ class LockGateAgainTest {
         event(ctx.packageName, settings)
         event(ctx.packageName, "androidx.compose.ui.window.DialogWrapper")
         event("com.android.systemui", "android.widget.FrameLayout")
-        assertFalse(covered())
+        assertFalse(app.coverStarted())
         // The session ends (its 5 minutes, or you left): Settings is covered without a new window event.
         LockEngine.endEdit(ctx)
         engine()
-        assertTrue(covered())
+        assertTrue(app.coverStarted())
     }
 
     @Test fun carModesEndLooksAgainAtTheApp() {
         LockEngine.car(ctx, on = true, byCar = true)
         engine()
         event(game, "$game.Main")
-        assertFalse(covered())
+        assertFalse(app.coverStarted())
         LockEngine.car(ctx, on = false, byCar = true)
         engine()
-        assertTrue(covered())
+        assertTrue(app.coverStarted())
     }
 
     @Test fun nothingCoversTheLockScreenAndTheUnlockDecides() {
         // The curtain comes with the cover while the phone is unlocked.
         event(game, "$game.Main")
-        assertTrue(covered())
+        assertTrue(app.coverStarted())
         assertEquals(1, curtains())
         event(reader, "$reader.Main")
         assertEquals(0, curtains())
         // An app over the lock screen: no curtain over it, no cover behind it.
         keyguard(true)
         event(game, "$game.Main")
-        assertFalse(covered())
+        assertFalse(app.coverStarted())
         assertEquals(0, curtains())
         // The unlock decides: the app in front isn't allowed.
         keyguard(false)
         screen(Intent.ACTION_USER_PRESENT)
-        assertTrue(covered())
+        assertTrue(app.coverStarted())
     }
 
     @Test fun anAllowedAppStaysOpenAtTheUnlock() {
@@ -162,7 +133,7 @@ class LockGateAgainTest {
         screen(Intent.ACTION_SCREEN_OFF)
         keyguard(false)
         screen(Intent.ACTION_USER_PRESENT)
-        assertFalse(covered())
+        assertFalse(app.coverStarted())
     }
 
     @Test fun settingsLeftByThePowerButtonIsCoveredAtTheUnlock() {
@@ -171,17 +142,17 @@ class LockGateAgainTest {
         LockEngine.openEdit(ctx)
         engine()
         event(ctx.packageName, settings)
-        assertFalse(covered())
+        assertFalse(app.coverStarted())
         // Power: screen-off ends the session; the lock screen is up, so nothing is covered yet.
         keyguard(true)
         screen(Intent.ACTION_SCREEN_OFF)
         assertEquals(0L, LockStore.readState(ctx).edit)
         engine()
-        assertFalse(covered())
+        assertFalse(app.coverStarted())
         assertEquals(0, curtains())
         // Unlocked with someone else's PIN: Settings, still in front, gets the cover.
         keyguard(false)
         screen(Intent.ACTION_USER_PRESENT)
-        assertTrue(covered())
+        assertTrue(app.coverStarted())
     }
 }

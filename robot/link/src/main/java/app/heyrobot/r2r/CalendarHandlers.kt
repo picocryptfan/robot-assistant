@@ -54,6 +54,15 @@ interface DeskCalendar {
      */
     fun busy(from: Long, to: Long): List<Span>?
 
+    /**
+     * polish-r2r-4-c: Robot's own clash checks (its pick on its own, your yes with no time), never sent: every calendar that
+     * counts for you, shared ones included, as before P-4.2. [busy] is what goes out to the other side.
+     */
+    fun clashes(from: Long, to: Long): List<Span>? = busy(from, to)
+
+    /** polish-r2r-4-c: whether Robot can add a plan to a calendar now (access given, one it may write to). */
+    fun canAdd(): Boolean = true
+
     /** A plan added to the calendar Robot adds events to: its calendar id, or null. */
     fun add(title: String, place: String?, start: Long, minutes: Long): Long?
 
@@ -62,6 +71,9 @@ interface DeskCalendar {
 
     /** The event Robot added ([id]) taken off your calendar. */
     fun remove(id: Long): Boolean
+
+    /** polish-r2r-1: an alert at [at] (Unix seconds) on the event Robot added ([id], starting at [start]), kept as Robot's; false when it can't be. */
+    fun alert(id: Long, start: Long, at: Long): Boolean = false
 }
 
 /** Free/busy (§4.1): busy blocks only. */
@@ -130,7 +142,8 @@ class EventsHandler(
     }
 
     override fun yes(r: LinkRequest) = when (r.body) {
-        is EvPropose -> DeskYes.ADD_EVENT
+        // polish-r2r-4-c: a plan Robot can't write to a calendar says Accept, not "Add to my calendar"; backfill() adds it later.
+        is EvPropose -> if (cal.canAdd()) DeskYes.ADD_EVENT else DeskYes.ACCEPT
         is EvChange -> DeskYes.MOVE_EVENT
         else -> null
     }
@@ -156,7 +169,7 @@ class EventsHandler(
         }
         val done = if (p != null && p.state == PlanState.ACCEPTED) move(p, r.id, rev, event, t, now, out)
         else accept(pairing, r.id, ev, rev, event, t, now, out, alone = false, over = p)
-        return done?.let { DeskDone(AckState.HANDLED) }
+        return done?.let { DeskDone(AckState.HANDLED, noCalendar = it.cal == 0L) }
     }
 
     override fun answer(pairing: String, r: LinkRequest, out: DeskOut): DeskDone? = answerAt(pairing, r, 0, out)
@@ -217,11 +230,12 @@ class EventsHandler(
             }
             is EvDecline -> {
                 val p = plan(pairing, b.ev)?.takeIf { it.mine && it.rev == b.rev && it.state != PlanState.CANCELLED } ?: return AckState.RECEIVED
-                if (p.state == PlanState.DECLINED) return AckState.RECEIVED
+                if (p.state == PlanState.DECLINED && !p.byAck) return AckState.RECEIVED // m31-2: the plan says whether the ack came first
+                val told = p.state == PlanState.DECLINED // rem-5-c: its ack came first, and group plans heard of this No then
                 if (p.cal > 0) { cal.remove(p.cal); p.cal = 0 }
-                p.state = PlanState.DECLINED; p.done = now
+                p.state = PlanState.DECLINED; p.done = now; p.byAck = false
                 save(p)
-                onChange(p, out)
+                if (!told) onChange(p, out)
                 keep = true
                 return AckState.HANDLED
             }
@@ -251,16 +265,36 @@ class EventsHandler(
     override fun kept(pairing: String, r: LinkRequest): Boolean = keep.also { keep = false }
 
     /** Their Robot declined your proposal by its level (Off) rather than a card: the plan ends. */
-    override fun acked(pairing: String, requestId: String, type: RequestType, state: AckState) {
-        if (type != RequestType.EV_PROPOSE || state != AckState.DECLINED) return
-        st.plans.values.firstOrNull { it.mine && it.pairing == pairing && it.sent == requestId && it.state == PlanState.PROPOSED }?.let { p ->
-            p.state = PlanState.DECLINED; p.done = System.currentTimeMillis() / 1000
+    override fun acked(pairing: String, requestId: String, type: RequestType, state: AckState) { declinedByLevel(pairing, requestId, type, state) }
+
+    /** The same, and group plans hear of it as of a card's No (rem-5-b). */
+    override fun acked(pairing: String, requestId: String, type: RequestType, state: AckState, out: DeskOut) {
+        declinedByLevel(pairing, requestId, type, state)?.let { onChange(it, out) }
+    }
+
+    private fun declinedByLevel(pairing: String, requestId: String, type: RequestType, state: AckState): LinkPlan? {
+        if (type != RequestType.EV_PROPOSE || state != AckState.DECLINED) return null
+        return st.plans.values.firstOrNull { it.mine && it.pairing == pairing && it.sent == requestId && it.state == PlanState.PROPOSED }?.also { p ->
+            p.state = PlanState.DECLINED; p.done = System.currentTimeMillis() / 1000; p.byAck = true
             save(p)
         }
     }
 
     override fun prune(now: Long) {
         for (p in st.plans.values.toList()) if (PlanRules.drop(p, now)) try { st.deletePlan(p) } catch (_: app.heyrobot.core.link.LinkStateException) {}
+    }
+
+    /**
+     * polish-r2r-4 P-4.1: calendar access given later. Each accepted plan still to come with no event (cal 0, on either side)
+     * gets one, once: its id is kept. A group plan you proposed is GroupPlans' to add. Stops at the first add that fails.
+     */
+    fun backfill(now: Long) {
+        for (p in st.plans.values.toList()) {
+            if (p.state != PlanState.ACCEPTED || p.cal != 0L || p.time <= now || (p.mine && p.event.grp != null)) continue
+            val id = cal.add(p.event.title, p.event.place, p.time, p.event.minutes) ?: return
+            p.cal = id
+            if (!save(p)) { cal.remove(id); return }
+        }
     }
 
     // Yours -----------------------------------------------------------------------------------------------------------------
@@ -313,7 +347,7 @@ class EventsHandler(
 
     /** Each time's own span, never the stretch between them: times can be years apart. */
     private fun busyAround(times: List<Long>, minutes: Long, moving: LinkPlan?): List<Span>? {
-        val busy = times.flatMap { t -> cal.busy(t, t + minutes * 60) ?: return null }.distinct()
+        val busy = times.flatMap { t -> cal.clashes(t, t + minutes * 60) ?: return null }.distinct()
         // The plan's own event (being moved) doesn't make its new time busy.
         val own = moving?.takeIf { it.cal > 0 && it.time > 0 }?.let { Span(it.time, it.time + it.event.minutes * 60) }
         return if (own == null) busy else busy.filter { it != own }
@@ -322,8 +356,11 @@ class EventsHandler(
     /** Accepts their plan at [t]: into your calendar, `ev.accept` sent, the plan kept. Null when any step failed (nothing left behind). */
     private fun accept(pairing: String, req: String, ev: String, rev: Long, e: EventFields, t: Long, now: Long, out: DeskOut, alone: Boolean, over: LinkPlan? = null): LinkPlan? {
         if (over == null && st.plans.values.count { it.pairing == pairing } >= PlanRules.PER_PAIRING) return null
-        val id = cal.add(e.title, e.place, t, e.minutes) ?: return null
-        if (out.send(pairing, EvAccept(ev, rev, t)) == null) { cal.remove(id); return null }
+        // polish-r2r-4 P-4.1: your yes on the card accepts the plan even when Robot can't write it to a calendar (no access, or
+        // none writable): cal 0, as the proposer's side and move() keep, and backfill() adds it once access comes. On its own it
+        // stays a card: a plan in no calendar, accepted without you, is one you'd not know of.
+        val id = cal.add(e.title, e.place, t, e.minutes) ?: if (alone) return null else 0L
+        if (out.send(pairing, EvAccept(ev, rev, t)) == null) { if (id > 0) cal.remove(id); return null }
         val p = over ?: LinkPlan(ev, pairing, false, PlanState.ACCEPTED, rev, req, e, now, now)
         p.state = PlanState.ACCEPTED; p.rev = rev; p.req = req; p.event = e; p.time = t; p.cal = id; p.done = now
         if (alone) p.aloneAt = now

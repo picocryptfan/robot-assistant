@@ -101,6 +101,14 @@ object FileMoneyText {
         Span.ANY -> today.plusYears(ANY_YEARS)
     }
 
+    /** The first day "what's due [span]" looks at, from [today]: tomorrow, next week's Monday, next month's first; else [today]. */
+    fun from(span: Span, today: LocalDate): LocalDate = when (span) {
+        Span.TOMORROW -> today.plusDays(1)
+        Span.NEXT_WEEK -> today.with(DayOfWeek.SUNDAY).plusDays(1)
+        Span.NEXT_MONTH -> YearMonth.from(today).plusMonths(1).atDay(1)
+        Span.SOON, Span.TODAY, Span.THIS_WEEK, Span.THIS_MONTH, Span.ANY -> today
+    }
+
     /** "When does my passport expire": looked for this far ahead. */
     const val ANY_YEARS = 20L
 
@@ -167,6 +175,9 @@ object FileMoneyText {
         return c to e.fields["currency"]?.value
     }
 
+    /** [e]'s merchant, cleaned, unless the file is private. */
+    private fun merchant(e: FileEntry): String? = if (FilesForHelper.private(e)) null else e.fields["merchant"]?.value?.let(FileFields::cleanName)
+
     /**
      * What a file is called aloud: its merchant, else the name you gave it; null for a private file (medical, an ID, a
      * secret), or when it has neither (FX2, F13's note: a name Robot or the sender made, "2026-08-14 Costco 84.12 CAD" or
@@ -174,7 +185,7 @@ object FileMoneyText {
      */
     fun who(e: FileEntry): Any? {
         if (FilesForHelper.private(e)) return null
-        return e.fields["merchant"]?.value?.let(FileFields::cleanName) ?: e.name.takeIf { e.named }?.let { FileTools.value(it, FileTools.MAX_VALUE) }
+        return merchant(e) ?: e.name.takeIf { e.named }?.let { FileTools.value(it, FileTools.MAX_VALUE) }
     }
 
     /**
@@ -189,8 +200,8 @@ object FileMoneyText {
         val kind = FilesStrings.kind(e.kind)
         if (FilesForHelper.private(e)) return null
         if (e.named) FileTools.value(e.name, FileTools.MAX_VALUE)?.let { return Phrase.plain(it) }
-        val m = e.fields["merchant"]?.value?.let(FileFields::cleanName)?.takeIf { it.isNotBlank() }
-        val day = e.fields["date"]?.value?.let { try { LocalDate.parse(it) } catch (_: java.time.format.DateTimeParseException) { null } }
+        val m = merchant(e)
+        val day = FileViews.dateField(e, "date")
         return when {
             m != null && day != null -> FilesStrings.saidFromOn("kind" to Arg.Sub(kind), "merchant" to Arg.Sub(FilesStrings.of(m)), "date" to Arg.Date(day))
             m != null -> FilesStrings.saidFrom("kind" to Arg.Sub(kind), "merchant" to Arg.Sub(FilesStrings.of(m)))
@@ -201,7 +212,7 @@ object FileMoneyText {
 
     /** add_event's title for a reminder of [d] ("Pay Hydro-Québec bill"): a merchant only from a file that isn't private. */
     fun eventTitle(d: FileDate): Phrase {
-        val m = if (FilesForHelper.private(d.entry)) null else d.entry.fields["merchant"]?.value?.let(FileFields::cleanName)
+        val m = merchant(d.entry)
         return when (d.kind) {
             DateKind.DUE -> m?.let { FilesStrings.eventDue("merchant" to Arg.Sub(FilesStrings.of(it))) } ?: FilesStrings.eventDueAny()
             DateKind.RETURN -> m?.let { FilesStrings.eventReturn("merchant" to it) } ?: FilesStrings.eventReturnAny()
@@ -238,7 +249,7 @@ object FileMoneyText {
 
     private fun briefLine(d: FileDate, today: LocalDate): BriefSaid {
         val day = day(d.date, today)
-        val m = if (FilesForHelper.private(d.entry)) null else d.entry.fields["merchant"]?.value?.let(FileFields::cleanName)
+        val m = merchant(d.entry)
         return when (d.kind) {
             DateKind.DUE -> {
                 val a = amountOf(d.entry)?.let { Arg.Money(it.first, it.second) }

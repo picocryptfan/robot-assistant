@@ -124,14 +124,17 @@ object SignalLater {
     internal fun scheduleKept(ctx: Context): Boolean = synchronized(LaterJobService.ends) {
         when {
             LaterJobService.running.get() > 0 -> { LaterJobService.kept = true; true }
-            SystemClock.elapsedRealtime() - LaterJobService.endedAt < ENDED_MS -> try {
-                ctx.getSystemService(JobScheduler::class.java).schedule(job(ctx).build()) == JobScheduler.RESULT_SUCCESS
-            } catch (t: Throwable) {
-                RLog.w("later_schedule", t)
-                false
-            }
+            SystemClock.elapsedRealtime() - LaterJobService.endedAt < ENDED_MS -> fresh(ctx)
             else -> schedule(ctx)
         }
+    }
+
+    /** A fresh job in place of any pending one (it runs as soon as a network is there, with no backoff); true when scheduled. */
+    internal fun fresh(ctx: Context): Boolean = try {
+        ctx.getSystemService(JobScheduler::class.java).schedule(job(ctx).build()) == JobScheduler.RESULT_SUCCESS
+    } catch (t: Throwable) {
+        RLog.w("later_schedule", t)
+        false
     }
 
     /** How long after a run ends its job [scheduleKept] doesn't trust a pending job (the end reaches the system a moment later). */

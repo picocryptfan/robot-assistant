@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.memory
 
+import app.heyrobot.core.Fold
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.ln
@@ -16,7 +17,7 @@ object MemoryText {
     fun fold(s: String): String {
         val t = s.replace('’', '\'').replace('ʼ', '\'').replace('‘', '\'').replace("œ", "oe").replace("Œ", "OE")
             .replace("æ", "ae").replace("Æ", "AE").replace("ß", "ss")
-        return Normalizer.normalize(t, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+        return Fold.plain(t)
     }
 
     /** French elided words before an apostrophe ("l'anniversaire", "qu'il", "jusqu'à"). */

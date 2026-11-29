@@ -88,7 +88,10 @@ class PlanRun(
     /** A card Do the rest may answer: waiting, a yes may answer it, nothing to pick, no reason but the level, and asked for. */
     private fun answerable(c: Card, reasons: Set<AskWhy>?): Boolean = c.status == ActionStatus.PENDING && c.tapFor == null && c.choices.isEmpty() &&
         !c.allowContacts && c.remember == null && reasons != null && reasons.isEmpty() && c.tool != null && c.tool in asked &&
-        plan.steps.any { it.kind.tool == c.tool } && !ownCard(c)
+        plan.steps.any { it.kind.tool == c.tool } && !ownCard(c) && !fileCard(c)
+
+    /** review-fix-files-voice-send-b (later): a file sent or asked for by voice keeps its own card; Do the rest never answers it. */
+    private fun fileCard(c: Card): Boolean = (c.action as? Action.AskRobot)?.askKind.let { it == app.heyrobot.core.link.LinkAskKind.FILE_SEND || it == app.heyrobot.core.link.LinkAskKind.FILE_ASK }
 
     /**
      * Your answer of 4 Nov 2026 (plan §6, question 6): money, security and messages still get their own card, even one with

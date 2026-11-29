@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
+import app.heyrobot.Repo
 import app.heyrobot.Source
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -11,7 +12,7 @@ import java.io.File
 /** seal-people-fix-b 3: a name only People knows, asked over the lock screen, gets "People opens once you unlock", never "allow
  *  the contacts" or "calls to that number are closed". */
 class PeopleNotFoundTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private fun code(path: String) = Source.strip(File(root, "app/src/main/java/app/heyrobot/$path").readText(), keepStrings = true, kotlin = true)
 
     @Test fun peopleClosedComesBeforeTheContacts() {

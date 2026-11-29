@@ -15,7 +15,7 @@ import java.io.File
  * texts are the repository's.
  */
 class LicencesTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val assets = File(root, "app/src/main/assets")
     /** Where :brain's aarNotices task puts the licence files it copies out of the LiteRT AARs (Gradle runs it first). */
     private val brainAssets = File(root, "brain/build/generated/assets/aarNotices")

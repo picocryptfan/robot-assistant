@@ -25,7 +25,7 @@ class PairClipTest {
     }
 
     @Test fun theScreenClearsOnLeavingAndOnASpentCode() {
-        val s = File("src/main/java/app/heyrobot/ui/link/PairScreen.kt").readText()
+        val s = File(Repo.root, "app/src/main/java/app/heyrobot/ui/link/PairScreen.kt").readText()
         assertEquals(true, s.contains("onDispose { copied?.let { clearCopied(app, it) } }"))
         assertEquals(true, s.contains("copySensitive(ctx, c.text); copied = c.text"))
         assertEquals(true, s.contains("codeClosed = state == CodeState.CLOSED"))

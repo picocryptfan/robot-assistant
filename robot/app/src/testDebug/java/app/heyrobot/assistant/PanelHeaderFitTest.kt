@@ -17,7 +17,7 @@ import app.heyrobot.core.TurnRole
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.setShotContent
 import app.heyrobot.ui.testing.shot
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.theme.RobotTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -68,7 +68,7 @@ class PanelHeaderFitTest {
         rule.onNodeWithText("Keep").assertExists()
         assertWhole("Robot")
         assertWhole(statusLine(st))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun theTitleAndTheLockedLineFit() {
@@ -89,7 +89,7 @@ class PanelHeaderFitTest {
      */
     private fun headerHeight(): Float {
         show(PanelState("c1", turns = screenTurns.take(1) + UiTurn("r1", TurnRole.ASSISTANT, "Hello.")))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         val b = rule.onNodeWithTag("classic-header").getBoundsInRoot()
         return (b.bottom - b.top).value
     }
@@ -110,7 +110,7 @@ class PanelHeaderFitTest {
         show(st)
         assertWhole("Robot")
         assertWhole(statusLine(st, langs))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun theSelfTestLineFits() {

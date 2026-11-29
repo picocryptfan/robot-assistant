@@ -45,6 +45,20 @@ class RestoreFinishTest {
         assertThrows { RestoreFinish.skills(SkillStore(dir), st) }
     }
 
+    /** L11: a restore that drops skills (REPLACE) drops their shortcut secrets at once; a kept skill keeps its own. */
+    @Test fun skillsARestoreDropsLoseTheirShortcutSecrets() {
+        val ss = SkillStore(tmp.newFolder())
+        val home = app.heyrobot.core.skills.SkillFixtures.headingHome()
+        val pasta = app.heyrobot.core.skills.SkillFixtures.pasta()
+        assertTrue(ss.save(home) && ss.save(pasta))
+        ss.editState { app.heyrobot.core.skills.SkillShortcut.withSecret(app.heyrobot.core.skills.SkillShortcut.withSecret(it, home.id), pasta.id) }
+        val kept = ss.state().shortcuts.getValue(home.id)
+        val st = tmp.newFolder().also { File(it, SkillStore.SKILLS).writeText(app.heyrobot.core.skills.SkillCodec.encode(listOf(home))) }
+        RestoreFinish.skills(ss, st)
+        assertEquals(listOf(home.id), ss.skills().map { it.id })
+        assertEquals(mapOf(home.id to kept), ss.state().shortcuts)
+    }
+
     @Test fun nothingStagedIsNotAFailure() {
         val st = tmp.newFolder()
         RestoreFinish.routines(RoutineStore(tmp.newFolder()), st)

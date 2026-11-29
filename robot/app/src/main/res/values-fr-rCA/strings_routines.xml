@@ -6,6 +6,8 @@
     <string name="routine_channel_speaking">Routine qui parle</string>
     <string name="routine_channel_speaking_detail">Affichée pendant qu’une routine ou le résumé du matin parle, avec Suivant et Arrêter.</string>
     <string name="routine_channel">Routines</string>
+    <string name="routine_channel_reminders">Rappels</string>
+    <string name="routine_channel_reminders_detail">Les rappels que tu as demandés, quand tu déverrouilles, branches le téléphone, ou embarques dans l’auto ou en sors.</string>
     <string name="routine_channel_detail">Ce qu’une routine t’a laissé à toucher, et les routines qui n’ont pas pu parler.</string>
     <string name="routine_speaking_text">Dis «&#160;hey robot, suivant&#160;» ou touche un bouton.</string>
     <string name="routine_next">Suivant</string>
@@ -97,6 +99,7 @@
     <string name="brief_hear_now">L’entendre maintenant</string>
     <string name="brief_hear_now_detail">Ouvre Robot et le lit, comme si tu l’avais demandé</string>
     <string name="brief_none_waiting">Aucun en attente</string>
+    <string name="brief_said_today">Dit dans le résumé d’aujourd’hui</string>
     <string name="brief_none_hint">Dis «&#160;rappelle-moi le matin d’apporter le passeport&#160;»</string>
     <string name="brief_remove">Retirer «&#160;%1$s&#160;»</string>
     <string name="brief_footer">Des phrases fixes, sans modèle&#160;: l’heure et la date, la météo d’Open-Meteo là où est le téléphone (sinon ton domicile pour la météo), les événements d’aujourd’hui (combien, et les cinq premiers) et les rappels de ton résumé, environ une minute au plus. Seule la météo va en ligne&#160;: le secteur autour de toi, arrondi, vers Open-Meteo&#8239;; rien sur toi. Pendant qu’il parle, dis «&#160;hey robot, suivant&#160;», «&#160;répète&#160;» ou «&#160;stop&#160;», ou utilise sa notification.</string>
@@ -165,4 +168,12 @@
     <string name="routine_clock_doesnt_tell">%1$s n’indique pas aux autres applis quand une alarme se termine</string>
     <string name="routine_clock_sound_detail">Robot se fie à l’arrêt de la sonnerie, sans utiliser le micro. Une alarme qui ne fait que vibrer ne lancera donc rien.</string>
     <string name="routine_clock_use_time">Commencer plutôt à une heure fixe</string>
+    <!-- Idée 33 : la carte de l’accueil quand tu passes une partie du résumé 4 fois sur 5. -->
+    <string name="brief_skip_title">L’enlever du résumé ?</string>
+    <string name="brief_skip_body">%1$s : tu as passé cette partie dans %2$d de tes %3$d derniers résumés. Réglages › Routines peut la remettre.</string>
+    <string name="brief_skip_leave">L’enlever</string>
+    <string name="brief_skip_keep">La garder</string>
+    <string name="brief_skip_left_out">Partie enlevée du résumé. Touche pour la remettre.</string>
+    <string name="brief_item_files">Fichiers</string>
+    <string name="brief_item_link">Robot à Robot</string>
 </resources>

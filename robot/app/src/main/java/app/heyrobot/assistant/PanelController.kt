@@ -219,6 +219,7 @@ object PanelController {
         override val langs: Langs get() = turnLangs
         override fun refused(f: ControlRefusal.Found) { controlRefused = f }
         override fun speak(replyId: String, text: String) = voice.feed(replyId, text, _state.value.speak).forEach(::speakSentence)
+        override fun calendarGranted() = app.heyrobot.sys.Calendars.readGranted(VoiceHub.app)
     }
     private val stream = PanelStream(scope, replies, streamPort)
     private val icons = HashMap<String, Bitmap?>()
@@ -259,7 +260,7 @@ object PanelController {
     private var tipRound = kotlin.random.Random.nextInt(0, 1_000)
 
     /** A helper's conversation ("go get Jarvis", PanelHelperMode): its session, its join point and its 10 minutes. */
-    private val helperMode = PanelHelperMode(scope, _state) { slot.running }
+    private val helperModeCtl = PanelHelperMode(scope, _state) { slot.running }
     /** The screen's text when the corner swipe came from the Claude app (for "Read Claude's answer"); never stored. */
     private var claudePieces: List<String>? = null
     /** The question Robot last handed to the Claude app, to find Claude's answer after it. */
@@ -383,6 +384,7 @@ object PanelController {
         override fun startListening() = this@PanelController.startListening()
         override suspend fun termuxTurn(replyId: String, model: TurnModel, untrusted: Boolean) = this@PanelController.termuxTurn(replyId, model, untrusted)
         override val turnLangs get() = this@PanelController.turnLangs
+        override fun driving() = app.heyrobot.assistant.car.CarModeController.on
         override fun lastTurn(replyId: String) = app.heyrobot.core.feedback.ReportTurn.from(chat, replyId, reportLangs.heardBefore, reportLangs.replyBefore, System.currentTimeMillis())?.copy(conv = _state.value.convId)
         override fun useScreenshot() = Assistant.screenSharing(VoiceHub.app).second
         override fun heldShot() = screenShare.shot?.let { it to screenShare.pkg }
@@ -431,20 +433,22 @@ object PanelController {
     /** "Text mom I'm late", "text mom" (PanelTexting): send_text from your own words, without the model. */
     private val texting = PanelTexting(_state, replies, commands)
     /** "Remember that …", "forget that" (0.7, PanelMemoryCommand): memory's commands, Robot's own even in a helper's conversation. */
-    private val memoryCommand = PanelMemoryCommand(_state, replies, cardVoice, chat, commands)
+    private val memoryCommand = PanelMemoryCommand(replies, cardVoice, chat, commands)
     /** "Run backup" (0.9, PanelTermuxScript): your own Termux script named in your own words, without the model. */
     private val termuxScript = PanelTermuxScript(replies, stream, commands)
     /** Conversation mode by voice (0.5.0, PanelConversationMode): start, switch, stop, pause, resume or summarize. */
     private val conversationMode = PanelConversationMode(commands)
     /** "Report a bug", "I have an idea" (0.7, PanelFeedback): Send feedback opens in the app; the panel sends nothing. */
     private val feedback = PanelFeedback(commands)
+    /** fix-feedback-voice-log M1, fix-voice-log-n6: the answers this panel session gave, and the last that was Robot's own. */
+    private val answers = app.heyrobot.core.feedback.SessionAnswers()
     /** "Free up memory" (0.7.0, PanelFreeMemory): Robot's own answer and free_memory's card; it never stops an app itself. */
     private val freeMemory = PanelFreeMemory(commands)
     /**
      * A helper's turn (PanelHelperTurn): "ask Jarvis …", "go get Jarvis", Robot checking with a helper, the cards that ask
      * before anything personal goes, and the hand-off to a helper's app; its TurnRunners stay here.
      */
-    private val helperTurn: PanelHelperTurn = PanelHelperTurn(scope, _state, replies, voice, helperMode, screenShare, cardVoice, commands)
+    private val helperTurn: PanelHelperTurn = PanelHelperTurn(scope, _state, replies, voice, helperModeCtl, screenShare, cardVoice, commands)
     /** The offer under a reply (PanelOffers), with exactly what its tap or a yes sends, fixed when it was made. */
     private val offers: PanelOffers = PanelOffers(scope, _state, commands)
     /** 1.1: other apps' sound pauses while you ask; the panel says when its turn is over (voice TurnFocus). */
@@ -578,6 +582,7 @@ object PanelController {
     fun onShow(args: Bundle?, locked: Boolean, showFlags: Int = 0) {
         init()
         shown = true
+        HandsFreeHub.reconcile() // polish-car-6 (C-6.1): the call watch for a turn with no session
         // 0.5.0: a conversation being transcribed pauses while you talk to Robot (nothing said to her is transcribed).
         ConversationSession.panel(true)
         app.heyrobot.assistant.steps.StepVoice.panelShown(true)
@@ -616,6 +621,7 @@ object PanelController {
         startedLocked = PanelContinuity.stillLocked(startedLocked, locked)
         quiet.listen(VoiceHub.app) { VoiceHub.stopVoice(TtsStop.MUTED) }
         val returning = back && (open == PanelContinuity.Open.CONTINUE || open == PanelContinuity.Open.CONTINUE_QUOTED)
+        answers.shown(returning)
         screenShare.show(ignore = source == RobotVoiceService.SRC_APP || source == RobotVoiceService.SRC_SHARE || returning, returning = returning)
         if (!returning) {
             claudePieces = null
@@ -697,6 +703,8 @@ object PanelController {
 
     fun onHide() {
         shown = false
+        HandsFreeHub.reconcile()
+        PanelLinkAsk.drop()
         quiet.unlisten(VoiceHub.app)
         // 0.7: what was decrypted of memory goes with the panel.
         MemoryPanel.drop()
@@ -821,6 +829,7 @@ object PanelController {
     }
 
     fun newConversation(locked: Boolean = _state.value.locked) {
+        PanelLinkAsk.drop()
         stopGenerating(TtsStop.OTHER)
         VoiceHub.stopVoice(TtsStop.OTHER)
         askingTextFor = null
@@ -834,6 +843,8 @@ object PanelController {
         lastImage = null
         lastThumb = null
         PanelFiles.forget(VoiceHub.app)
+        PanelFileAnswer.forget() // fix-sec-14-a: a hide keeps these marks; the reply stopped above is never saved (current())
+        PanelPrivateEvents.forget()
         PanelLists.forget()
         listsChanged()
         chat.clear()
@@ -851,6 +862,17 @@ object PanelController {
                 showId = it.showId, brain = it.brain, lockedTools = it.lockedTools, tips = it.tips, talking = it.talking)
         }
     }
+
+    /** fix-timers-143-b: core FollowUps counts Robot's replies from here on (a conversation reopened from History carries no "it"). */
+    private var followSince = Long.MIN_VALUE
+    /** A timer's "it" holds while one Robot set is in its record (TimerAsk) or among its own timers (named-timers). */
+    private fun followKept(tool: app.heyrobot.core.ToolName): Boolean = tool != app.heyrobot.core.ToolName.SET_TIMER || System.currentTimeMillis().let { now ->
+        app.heyrobot.core.TimerAsk.kept(app.heyrobot.sys.RobotTimers.load(VoiceHub.app), now).isNotEmpty() || app.heyrobot.sys.OwnTimerStore.load(VoiceHub.app, now).isNotEmpty() }
+
+    /** fix-clock-timer-it-b: a timer handed to the Clock app in this conversation, or one in Robot's record not run out (core TimerAsk). */
+    private fun clockTimerKnown(): Boolean = app.heyrobot.core.TimerAsk.clockTimerKnown(app.heyrobot.sys.OwnTimerStore.on(VoiceHub.app),
+        chat.any { t -> t.time >= followSince && t.actions.any { it.tool == app.heyrobot.core.ToolName.SET_TIMER && it.status.succeeded } },
+        app.heyrobot.sys.RobotTimers.load(VoiceHub.app), System.currentTimeMillis())
 
     private fun loadConversation(id: String) {
         val c = ConversationStore.load(VoiceHub.app, id) ?: return newConversation(false)
@@ -877,6 +899,8 @@ object PanelController {
         // screen and the model alike; the stored ones are put back when the conversation is saved again (PanelFiles.saved).
         val shown = PanelFiles.opened(VoiceHub.app, c, turnLangs)
         chat += shown.turns
+        PanelLinkAsk.drop()
+        followSince = System.currentTimeMillis() // fix-timers-143-b: "it" doesn't reach into a reopened conversation (core FollowUps)
         // The groups its questions and actions used: continuing it describes the same tools.
         groups = ToolRouter.used(c.turns, PanelLists.on(VoiceHub.app))
         closeConvAfterTurn = false
@@ -1233,6 +1257,26 @@ object PanelController {
         startListening()
     }
 
+    /** polish-car-3 C-3.2: a headset or car button pressed during a turn stops it, as "hey robot" does (onWakeWhileShown). */
+    fun stopForPress() {
+        VoiceHub.stopVoice(TtsStop.NEW_QUESTION)
+        if (_state.value.busy || slot.running) stopGenerating(TtsStop.NEW_QUESTION)
+    }
+
+    /** A hands-free session's listen, as onWakeWhileShown (sendSpoken holds the question until a stopped turn ends): false when none started. */
+    fun handsFreeListen(): Boolean {
+        if (_state.value.phase == Phase.CONFIRMING) {
+            if (!VoiceHub.settings.voiceCards) { notify(PanelStrings.cardTypeHint()); return false }
+            VoiceHub.stopVoice(TtsStop.NEW_QUESTION)
+            cardVoice.micPressed()
+            return true
+        }
+        stopForPress()
+        if (VoiceHub.settings.speakReplies == SpeakReplies.VOICE) _state.update { it.copy(speak = true) }
+        startListening()
+        return true
+    }
+
     fun micReleased() = VoiceHub.stt.stop()
 
     /** The mic button is held past a tap (push-to-talk): only its release ends the question. */
@@ -1248,6 +1292,8 @@ object PanelController {
     }
 
     private fun startListening() {
+        // polish-car-6 (C-6.1): the microphone never opens during a ring or a call (as PanelKeepListening already holds).
+        if (HandsFreeHub.callActive(unknownIsCall = true)) return
         VoiceHub.listener?.wakePaused = true
         _state.update { it.copy(phase = Phase.LISTENING, partial = "", notice = null, sttAvailable = VoiceHub.stt.available, micHint = VoiceHub.stt.hint) }
         val main = VoiceHub.main
@@ -1275,9 +1321,12 @@ object PanelController {
                     if (keepListening.heard(text)) return@post
                     // Read first: hearing ends the session, and that may close the panel.
                     val box = CarModeController.boxStays(PanelHandsFree.active)
+                    // No words came back: say so rather than going quiet, before the session hears it (polish-car-3
+                    // round b: a car's second listen chimes after the sorry line). Cut off at the cap: never acted on.
+                    if (text.isBlank()) missedQuestion(NoQuestion.EMPTY)
                     PanelHandsFree.heard(text.isBlank(), cut && text.isNotBlank())
-                    // No words came back: say so rather than going quiet. Cut off at the cap: never acted on.
-                    if (text.isBlank()) missedQuestion(NoQuestion.EMPTY) else if (cut) { if (shown) holdCutWords(text, box) } else sendSpoken(text)
+                    if (text.isBlank()) { if (PanelHandsFree.retryOnPhone()) listenAfterVoice(); return@post }
+                    if (cut) { if (shown) holdCutWords(text, box) } else sendSpoken(text)
                 }
             }
             override fun onError(reason: SpeechToText.Reason, message: String) {
@@ -1292,6 +1341,7 @@ object PanelController {
                     })
                     // The notice says why; the chime says so to someone across the room.
                     cue(Cue.CHIME)
+                    if (reason == SpeechToText.Reason.NO_SPEECH && PanelHandsFree.retryOnPhone()) listenAfterVoice()
                     val unavailable = reason == SpeechToText.Reason.UNAVAILABLE
                     _state.update {
                         it.copy(
@@ -1305,6 +1355,19 @@ object PanelController {
         })
         // After the question's model load is queued, so the voice's load (NativeLoads, one at a time) doesn't go first.
         if (_state.value.speak) VoiceHub.tts.prewarm()
+    }
+
+    /** polish-car-3 round b (item 2): car mode, no car audio link: after the sorry line, the chime, then the phone's mic once more. */
+    private fun listenAfterVoice() {
+        VoiceHub.main.postDelayed(object : Runnable {
+            override fun run() {
+                if (!shown) return
+                if (VoiceHub.tts.isSpeaking) { VoiceHub.main.postDelayed(this, 250); return }
+                if (_state.value.phase != Phase.IDLE) return
+                Cues.listening(call = false)
+                VoiceHub.main.postDelayed({ if (shown && _state.value.phase == Phase.IDLE) handsFreeListen() }, 250)
+            }
+        }, 250)
     }
 
     /** A spoken question came back without words: say so, in the panel and aloud (or with a chime). */
@@ -1351,6 +1414,7 @@ object PanelController {
      * Car mode your own car started during your own lock covers nothing, and clears nothing.
      */
     fun lockStarted() {
+        PanelLinkAsk.drop()
         if (!shown) return
         scope.launch {
             if (hidingFor != null) { delay(LOCK_LEAVE_MS); if (!shown) return@launch }
@@ -1407,6 +1471,14 @@ object PanelController {
         if (st.busy || slot.running) {
             sendPath(if (st.phase == Phase.CONFIRMING) SendPath.BUSY_CARD else SendPath.BUSY, q, fromVoice)
             if (st.phase == Phase.CONFIRMING) {
+                // fix-143-tim-c (TIM-3): a new ask while a card waits declines the card and goes right after; a card left
+                // waiting never blocks every later ask. A yes or no still answers the card (above), never this.
+                val card = replies.pendingCard()
+                if (card != null && st.draft == null && app.heyrobot.core.CardAnswer.newAsk(q, VoiceHub.settings.wakeTexts, PanelCardVoice.cardWords(card))) {
+                    confirm(card.id, false)
+                    scope.launch { slot.join(); send(text, fromVoice) }
+                    return true
+                }
                 notify(if (fromVoice && !VoiceHub.settings.voiceCards) PanelStrings.cardTypeHint() else PanelStrings.cardHint())
                 if (fromVoice) cue(Cue.CHIME)
             } else if (fromVoice) {
@@ -1442,7 +1514,7 @@ object PanelController {
         turnSaid = q
         val textingFor = askingTextFor
         askingTextFor = null
-        helperMode.expire()
+        helperModeCtl.expire()
         // 1.3 point and read (PanelRead, core ReadAloud.ask): "read this", « lis ça » said alone reads the photo held aloud;
         // holding nothing, the camera opens for one (locked: openCapture's unlock line). Debug builds: the Test Bench's demo.
         PanelRead.demo(VoiceHub.app, q)?.let { readPicture(q, it); return true }
@@ -1463,14 +1535,18 @@ object PanelController {
         if (readAsk != null) return readTurn(q, readAsk)
         // 0.7: "report a bug", "I have an idea", « signaler un bogue »: Send feedback opens in the app; the panel sends nothing.
         // After the messages router and its echo check (a message read aloud saying "report a bug: …" is the message's), before the model.
-        val fbCmd = if (q.isNotEmpty() && !hfWaits && st.draft == null && msgCmd == null && convCmd == null) FeedbackRouter.route(q) else null
+        val fbAsk = if (q.isNotEmpty() && !hfWaits && st.draft == null && msgCmd == null && convCmd == null) FeedbackRouter.route(q) else null
+        // fix-feedback-voice-log M1: "that didn't work" said to the model's answer is a reply: the model answers, the mark is kept quietly.
+        val quietMark = fbAsk?.mark == true && answers.toAnswer(chat)
+        val fbCmd = fbAsk.takeUnless { quietMark }
         // 1.1: Phone lock's phrases ("lock the phone until 7", "how long is left", "end the lock"), only from your own words.
         val lockCmd = if (q.isNotEmpty() && !hfWaits && st.draft == null && msgCmd == null && convCmd == null && fbCmd == null && !_state.value.inHelperMode &&
             !TurnRules.untrusted(chat)) PanelLock.route(q) else null
         // 0.8: routines' phrases next ("every weekday at 7, tell me the weather", "brief me", "remind me in the morning to …"),
         // outside a helper's conversation. A routine said in a conversation holding screen text needs a tap.
         val routineCmd = if (q.isNotEmpty() && !hfWaits && st.draft == null && msgCmd == null && convCmd == null && fbCmd == null && !_state.value.inHelperMode)
-            PanelRoutines.route(q, TurnRules.untrusted(chat), fresh = chat.none { it.role == TurnRole.USER }) else null
+            app.heyrobot.core.FollowUps.dropped(q, chat, followSince) ?: PanelRoutines.route((if (PanelLists.claimsIt(q)) null else app.heyrobot.core.FollowUps.said(q, chat, app.heyrobot.core.FollowUps.To.ROUTINES, since = followSince, kept = ::followKept)) ?: q, TurnRules.untrusted(chat), fresh = chat.none { it.role == TurnRole.USER })
+            else null // fix-timers-143(-b): "cancel it" after a timer (core FollowUps)
         // 1.1: skills' phrases next (assistant/skills PanelSkills), under the routines' conditions.
         val skillCmd = if (q.isNotEmpty() && !hfWaits && st.draft == null && msgCmd == null && convCmd == null && fbCmd == null && lockCmd == null && routineCmd == null &&
             !_state.value.inHelperMode) PanelSkills.route(q) else null
@@ -1482,7 +1558,7 @@ object PanelController {
             !_state.value.inHelperMode) PanelFiles.route(q) else null
         // Read it to me (read-it-to-me-plan.md §4): "read me my last note", "pause reading" (PanelRead, core ReadRouter; after Files, before Lists).
         val readCmd = if (q.isNotEmpty() && !hfWaits && (st.draft == null || app.heyrobot.assistant.read.PanelRead.sharedText(st.draft?.shared) != null) && msgCmd == null && convCmd == null && fbCmd == null && lockCmd == null && routineCmd == null &&
-            skillCmd == null && fileCmd == null && !_state.value.inHelperMode) app.heyrobot.assistant.read.PanelRead.route(q) else null
+            skillCmd == null && fileCmd == null && !_state.value.inHelperMode) app.heyrobot.assistant.read.PanelRead.route(app.heyrobot.core.FollowUps.said(q, chat, app.heyrobot.core.FollowUps.To.READ, since = followSince) ?: q) else null // fix-followups-143: "read it back"
         // 1.4 Lists: "add oat milk to the shopping list", "take eggs off" (PanelLists, core ListsRouter; D9: after Files, before
         // hands-free), your own words only: with an attachment, the model reads it (add_to_list, LS4).
         // recipe-list: a recipe ask may come with what another app shared (its text, never the screen's picture).
@@ -1496,6 +1572,7 @@ object PanelController {
         // 1.5 L7: your words to another Robot (core LinkRouter, D15: after Robot Files and Lists, before the everyday set and hands-free).
         val linkCmd = if (q.isNotEmpty() && !hfWaits && st.draft == null && msgCmd == null && convCmd == null && fbCmd == null && lockCmd == null && routineCmd == null &&
             skillCmd == null && fileCmd == null && readCmd == null && listCmd == null && !_state.value.inHelperMode) PanelLinkAsk.route(VoiceHub.app, q) else null
+        PanelLinkAsk.drop() // polish-r2r-3: what a card asked keeps one turn only, wherever this turn's words went
         // The everyday set (everyday-set-plan.md §2.1, D1): music, sums and What went online, in that order, after Files and Lists
         // (Robot to Robot's LinkRouter goes between) and before hands-free, under Lists' conditions and without an attachment.
         val everydayOpen = q.isNotEmpty() && !hfWaits && st.draft == null && msgCmd == null && convCmd == null && fbCmd == null && lockCmd == null &&
@@ -1511,8 +1588,10 @@ object PanelController {
         // 0.8: then headset and car mode's phrases, and "call …" (the call tool's own words). A list's phrase is never theirs (the
         // routing corpus, ListsRoutingCorpusTest), and Lists' turn comes first below.
         val handsFreeCmd = if (q.isNotEmpty() && !textWaits && st.draft == null && msgCmd == null && convCmd == null && fbCmd == null && routineCmd == null && skillCmd == null &&
-            fileCmd == null && readCmd == null && linkCmd == null && !everydayCmd && !_state.value.inHelperMode) PanelHandsFree.route(q) else null
+            fileCmd == null && readCmd == null && linkCmd == null && !everydayCmd && !_state.value.inHelperMode) PanelHandsFree.route(q)
+            else { if (q.isNotEmpty()) PanelHandsFree.notRouted(); null } // D19-1: another flow's turn starts the car's count too
         val routineOrHandsFree = routineCmd != null || skillCmd != null || handsFreeCmd != null || fileCmd != null || readCmd != null || listCmd != null || fixCmd != null || linkCmd != null || everydayCmd
+        if (q.isNotEmpty() && handsFreeCmd == null && routineOrHandsFree) PanelHandsFree.newQuestion() // polish-car-3 C-3.1
         // 0.9: "search the web for …" next: web_search with exactly your words, without the model (WebRouter); outside a
         // helper's conversation and without an attachment. 1.0: or a search in your browser ("search DuckDuckGo for …").
         // W4: "summarize this page" (a link in your words, on the screen, or the page of the last web answer) before them.
@@ -1535,6 +1614,8 @@ object PanelController {
         // unloading its model gives, the apps used lately) and a card to pick from (core FreeUp), not the model's guess.
         val freeAsk = if (q.isNotEmpty() && !textWaits && st.draft == null && convCmd == null && msgCmd == null && fbCmd == null && !routineOrHandsFree && webQuery == null && pageAsk == null &&
             termux == null && memRoute == null && choiceRoute == null) FreeUp.asked(q) else null
+        val batteryAsk = freeAsk == null && q.isNotEmpty() && !textWaits && st.draft == null && convCmd == null && msgCmd == null && fbCmd == null &&
+            !routineOrHandsFree && webQuery == null && pageAsk == null && termux == null && memRoute == null && choiceRoute == null && app.heyrobot.core.BatteryHours.asked(q)
         // The helpers' phrases next ("ask ChatGPT …", "go get Jarvis"), then texting without the model, then the model (FastPath).
         var cmd = if (q.isNotEmpty() && !textWaits && convCmd == null && msgCmd == null && fbCmd == null && !routineOrHandsFree && webQuery == null && pageAsk == null &&
             termux == null && memRoute == null && freeAsk == null && choiceRoute == null) HelperRouter.route(q, names) else null
@@ -1670,6 +1751,7 @@ object PanelController {
         // correct-last (review High 2): another router may act where PanelCorrect can't see, so the older action is forgotten;
         // a model turn gets it back (its own actions replace it in ToolExecutor).
         val heldFix = PanelCorrect.held().also { if (fixCmd == null) PanelCorrect.forget() }
+        if (quietMark) feedback.markQuietly(replyId)
         startTurn(replyId) {
             when {
                 choiceRoute != null -> choiceTurn(replyId, choiceRoute, history, untrusted, guard, fromVoice)
@@ -1691,7 +1773,11 @@ object PanelController {
                     r.cards.forEach { replies.upsertAction(replyId, it) }
                 }
                 chatFile != null && chatFile.text != null -> attach.answer(replyId, user.text, chatFile)
-                readCmd != null -> localReply(replyId, app.heyrobot.assistant.read.PanelRead.handle(VoiceHub.app, readCmd, sharedNow))
+                // fix-sec-14-e: a step's line carries its source's marks (a private file's placeholder, a page's content).
+                readCmd != null -> app.heyrobot.assistant.read.PanelRead.handle(VoiceHub.app, readCmd, sharedNow) { m ->
+                    app.heyrobot.assistant.read.PanelRead.mark(replyId, m) { _state.update { s -> s.copy(turns = s.turns.map { if (it.id == replyId) it.copy(page = true) else it }) } } }
+                    // fix-sec-14-k-b: a step's line is said only where the private-output rule lets it (shown either way).
+                    .let { p -> localReply(replyId, p, app.heyrobot.assistant.read.PanelRead.said(readCmd, p, turnLangs.voice)) }
                 listCmd != null -> withContext(Dispatchers.IO) { PanelLists.handle(VoiceHub.app, replyId, listCmd, turnLangs, spoken = fromVoice) }.let { r ->
                     r.undid?.let(::listUndone)
                     localReply(replyId, r.text, r.text)
@@ -1708,10 +1794,9 @@ object PanelController {
                     PanelCorrect.taken(replyId)
                     // review Medium 4: the card's own line is the reply (its Undo may not have worked); a card gone is said so.
                     val card = r.card
-                    val detail = { st: PanelState -> st.turns.firstNotNullOfOrNull { t -> t.actions.firstOrNull { it.id == card } }?.detail }
                     if (card == null) localReply(replyId, r.line, r.line)
                     else if (!undo(card)) localReply(replyId, CorrectStrings.goneSince(), CorrectStrings.goneSince())
-                    else PanelCorrect.cardSaid(kotlinx.coroutines.withTimeoutOrNull(3_000) { _state.first { detail(it) != null } }?.let(detail), turnLangs).let { localReply(replyId, it, it) }
+                    else PanelCorrect.cardSaid(replies.detailOnceSet(card), turnLangs).let { localReply(replyId, it, it) }
                 }
                 musicCmd != null -> app.heyrobot.assistant.music.PanelMusic.handle(replyId, musicCmd, routineHost)
                 sumsCmd != null -> app.heyrobot.assistant.sums.PanelSums.handle(replyId, sumsCmd, routineHost)
@@ -1720,12 +1805,13 @@ object PanelController {
                 logbookCmd != null -> app.heyrobot.assistant.logbook.PanelLogbook.handle(VoiceHub.app, replyId, logbookCmd, routineHost)
                 linkCmd != null -> linkTurn(replyId, linkCmd)
                 handsFreeCmd != null -> PanelHandsFree.handle(replyId, handsFreeCmd, routineHost)
-                pageAsk != null -> PanelPageSummary.handle(replyId, pageAsk, skillHost, pagePick) { _state.update { s -> s.copy(turns = s.turns.map { if (it.id == replyId) it.copy(page = true) else it }) } }
+                pageAsk != null -> PanelPageSummary.handle(replyId, pageAsk, skillHost, pagePick) { replies.markPage(replyId) }
                 webQuery != null -> webSearch.direct(replyId, webQuery, user.text, history, untrusted)
                 // 0.9: "run backup", your own script named in your own words: termux_script without the model.
                 termux != null -> termuxScript.run(replyId, termux, untrusted)
                 memRoute != null -> memoryCommand.run(replyId, memRoute, fromVoice)
                 freeAsk != null -> freeMemory.run(replyId)
+                batteryAsk -> localReply(replyId, withContext(Dispatchers.IO) { PanelBattery.answer(VoiceHub.app) })
                 cmd == HelperCommand.Leave -> {
                     endHelperMode()
                     localReply(replyId, app.heyrobot.core.i18n.HelperStrings.backToRobot())
@@ -1771,8 +1857,11 @@ object PanelController {
                     // with steps open, a question for the page it doesn't answer says so (StepVoice.silent, after Wikipedia), never the model.
                     if (!shots.run(replyId, q, turnLangs, attachment != Attachment.NONE || sText != null, _state.value.inHelperMode, app.heyrobot.core.shots.ShotAsk.untrusted(chat)) &&
                         !wiki.run(replyId, q, history, attachment != Attachment.NONE || sText != null, _state.value.inHelperMode, TurnRules.untrustedForCopy(chat)) &&
-                        app.heyrobot.assistant.steps.StepVoice.silent(q, attachment != Attachment.NONE || sText != null || _state.value.inHelperMode)?.let { localReply(replyId, it); true } != true)
-                        runTurn(replyId, user.text, attachment, sText, image, history, untrusted, guard, fromVoice)
+                        app.heyrobot.assistant.steps.StepVoice.silent(q, attachment != Attachment.NONE || sText != null || _state.value.inHelperMode)?.let { localReply(replyId, it, app.heyrobot.assistant.steps.StepVoice.said(it, turnLangs.voice)); true } != true &&
+                        // fix-everyday-143: "what can you do" and a bare "turn it off" in Robot's words; "turn it off" after the flashlight means it (core LightFollowUp).
+                        (attachment != Attachment.NONE || sText != null || _state.value.inHelperMode ||
+                            (app.heyrobot.core.CanDo.reply(q) ?: app.heyrobot.core.LightFollowUp.what(q, history))?.let { localReply(replyId, it); true } != true))
+                        runTurn(replyId, app.heyrobot.core.FollowUps.said(q, history, app.heyrobot.core.FollowUps.To.MODEL, attachment == Attachment.NONE && sText == null && !_state.value.inHelperMode, followSince) ?: user.text, attachment, sText, image, history, untrusted, guard, fromVoice)
                 }
             }
         }
@@ -1877,6 +1966,12 @@ object PanelController {
         // 1.4 Lists (LS4): add_to_list only while Lists is on, the phone unlocked and no phone lock (PanelLists.open, §5).
         val listsOpen = withContext(Dispatchers.IO) { PanelLists.open(VoiceHub.app) }
         // Strong signals go to the helper before Gemma spends a prefill (Automatic only); null: the helper took the question.
+        // feat-home-time: "what time is it at home" is Robot's own answer, with or without the model (core ClockAsk.home).
+        if (attachment == Attachment.NONE && app.heyrobot.core.ClockAsk.asksHome(question)) {
+            val home = withContext(Dispatchers.IO) { app.heyrobot.sys.HomeTimeStore.seen(VoiceHub.app) }
+            app.heyrobot.core.ClockAsk.home(question, ZonedDateTime.now(), home.zone(), home.guessed) { id, l -> app.heyrobot.ui.today.cityName(id, l) }
+                ?.let { return localReply(replyId, it.text) }
+        }
         val before = escalation.beforeModel(replyId, question, history, attachment, voiceAsked, guard, s, target, localWeather, localWeb) ?: return
         val c = BrainKeeper.ensureLoaded(VoiceHub.app)
         if (c == null) {
@@ -1932,8 +2027,7 @@ object PanelController {
         var cutSaid = false
         // What you asked for in your own words this turn (never the screen's text or a photo): Safety cards' "asked for".
         // fix-everyday-c: "and tomorrow?" also asks for what the turn before asked for (its read tools: core ToolRouter.asked).
-        val askedNow = ToolRouter.asked(question, chat.filter { it.role == TurnRole.USER }.map { it.text }.let { u ->
-            u.getOrNull(u.size - if (u.lastOrNull() == question) 2 else 1) }, listsOn).let { if (noteAnswer) it + ToolName.ADD_NOTE else it }
+        val askedNow = ToolRouter.asked(question, app.heyrobot.core.FollowUps.before(question, chat.filter { it.role == TurnRole.USER }.map { it.text }), listsOn).let { if (noteAnswer) it + ToolName.ADD_NOTE else it }
         // The loaded model's context: every budget below is made from it (4,096, or a short-context file's own).
         val maxTokens = loaded.contextTokens
         // 0.7: what Robot remembers goes with this panel chat question (pinned preferences, found items), within that context;
@@ -2051,7 +2145,7 @@ object PanelController {
                 asked = askedNow, messages = PanelMessages.taint(chat), langs = turnLangs,
                 skills = PanelSkills.menu(if (skillSpecs.isEmpty()) emptyList() else skillTools), newId = ::newId,
                 // 1.1: set_alarm only for a time your words gave, on the day it rings (core AlarmWords).
-                heard = app.heyrobot.core.TurnWords.of(question, java.time.ZonedDateTime.now(), turnLangs.say)).run().also { leaveOutRefused(replyId, history) }
+                heard = app.heyrobot.core.TurnWords.of(question, java.time.ZonedDateTime.now(), turnLangs.say), clockTimer = clockTimerKnown()).run().also { leaveOutRefused(replyId, history) }
         }
         // ask_claude is a tool: a chat-only model gets none (the escalation triggers outside the model still apply).
         // "Did you mean" answered no (D18): the model answers again, without skills.
@@ -2147,7 +2241,7 @@ object PanelController {
         val s = VoiceHub.settings
         fun gone(id: String) = s.helper(id)?.on != true
         offers.dropIf { gone(it.helper) }
-        helperMode.settingsChanged(s)
+        helperModeCtl.settingsChanged(s)
     }
 
     /**
@@ -2184,6 +2278,7 @@ object PanelController {
      * when it differs (no "›").
      */
     private fun localReply(replyId: String, text: String, spoken: String = text) {
+        answers.local(replyId)
         replies.markHelper(replyId, null)
         _state.update { it.copy(helperStatus = null) }
         replies.setText(replyId, text)
@@ -2314,7 +2409,7 @@ object PanelController {
     // ------------------------------------------------------------------ a helper's conversation ("go get Jarvis")
 
     /** "Back to Robot" on the chip, "thanks Jarvis", the panel closing, 10 minutes without a turn, or the lock screen. */
-    fun endHelperMode() = helperMode.end()
+    fun endHelperMode() = helperModeCtl.end()
 
     // ------------------------------------------------------------------ reading Claude's answer off the Claude app
 
@@ -2342,6 +2437,7 @@ object PanelController {
         val id = newId()
         val turn = ChatTurn(id, TurnRole.ASSISTANT, answer, System.currentTimeMillis(), fromHelper = true, readBack = true)
         chat += turn
+        answers.gave(id, noAnswer = false)
         // Screen content: saved only when the person keeps the conversation, as for any screen question.
         val keep = if (keptByUser) st.keep else false
         _state.update { it.copy(turns = it.turns + UiTurn(id, TurnRole.ASSISTANT, answer, fromHelper = true, readBack = true), keep = keep, claudeScreen = false) }
@@ -2488,6 +2584,8 @@ object PanelController {
             if (action is Action.AddToList) withContext(Dispatchers.IO) { PanelLists.prepareModel(VoiceHub.app, action, untrusted || remote, turnSaid) }
             // W4: a helper's web search goes without your town, and only while "Let helpers use Robot's search" is on.
             else if (remote && action is Action.WebSearch) withContext(Dispatchers.IO) { executor().prepareForHelper(action) }
+            // polish-rem-5-b 1: a helper's calendar read leaves your private events out.
+            else if (remote && action is Action.ReadCalendar) withContext(Dispatchers.IO) { executor().prepareForHelper(action) }
             else TermuxTool.prepareTurn(VoiceHub.app, action, untrusted, remote, turnSaid) { prepare(it) }
         // 1.0 (injection-querycheck-notes-personal): what a read tool returned to the model (a note's text, not just its title)
         // is kept for QueryCheck's personal words while this conversation lives.
@@ -2568,7 +2666,7 @@ object PanelController {
             replies.upsertAction(replyId, CardWords.dress(TermuxPanel.dress(UiAction(c.id, c.tool, c.summary, c.status, detail, icon, c.body, c.choices.map { it.label }, confirm, c.undo,
                 c.content, c.more, c.cancel, c.handOff, remember = c.remember, allowContacts = c.allowContacts,
                 // What it finds goes to the helper: a read, or an online lookup around where you are (the nearest place).
-                personal = c.remote && (c.tool?.reads == true || c.action?.online == true), tapFor = c.tapFor, chips = c.chips, located = c.located), c), buttonLangs))
+                personal = c.remote && (c.tool?.reads == true || c.action?.online == true), tapFor = c.tapFor, chips = c.chips, located = c.located, name = c.name), c), buttonLangs))
             // 1.1: what this conversation did, for "save that as a skill" (D12).
             PanelSkills.seen(c)
         }
@@ -2654,7 +2752,7 @@ object PanelController {
     private suspend fun linkTurn(replyId: String, c: app.heyrobot.core.link.LinkCommand) {
         when (c) {
             is app.heyrobot.core.link.LinkCommand.Ask -> {
-                val raw = RawToolCall(ToolName.ASK_ROBOT.id, PanelLinkAsk.args(c))
+                val raw = RawToolCall(ToolName.ASK_ROBOT.id, PanelLinkAsk.args(c), routed = c.kind)
                 val r = TurnRunner(DirectCall(raw), PanelActions, PanelView(replyId), slot.confirmations, untrusted = TurnRules.untrusted(chat),
                     asked = setOf(ToolName.ASK_ROBOT), messages = PanelMessages.taint(chat), langs = turnLangs, newId = ::newId).run()
                 r.failure?.let { replies.appendText(replyId, it) }
@@ -2674,8 +2772,7 @@ object PanelController {
             when (val r = withContext(Dispatchers.IO) { PanelLink.tapped(VoiceHub.app, actionId, yes, langs) }) {
                 PanelLink.Tapped.OpenRequests -> {
                     val h = host ?: return@launch
-                    leaveForRobot(h, Intent().setClassName(VoiceHub.app.packageName, "app.heyrobot.ui.MainActivity") // l10n: not text (a class name)
-                        .putExtra(app.heyrobot.sys.AppPages.EXTRA, app.heyrobot.sys.AppPages.LINK_REQUESTS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    leaveForRobot(h, HandOffApps.robotPage(VoiceHub.app, app.heyrobot.sys.AppPages.LINK_REQUESTS))
                 }
                 is PanelLink.Tapped.Done -> replies.card(turn.id, actionId)
                     ?.let { replies.upsertAction(turn.id, it.copy(status = r.status, detail = r.line)) }
@@ -2790,7 +2887,7 @@ object PanelController {
 
     /** 1.4 Lists: "undo that" undid the change behind the card with Undo key [key]: that card says Undone. */
     private fun listUndone(key: String) {
-        val turn = _state.value.turns.firstOrNull { t -> t.actions.any { it.undo == key } } ?: return
+        val turn = replies.turnWithUndo(key) ?: return
         turn.actions.filter { it.undo == key }.forEach { replies.upsertAction(turn.id, it.copy(status = ActionStatus.UNDONE, undo = null)) }
     }
 
@@ -2802,8 +2899,7 @@ object PanelController {
     /** Undo on a note Robot just saved: it leaves Robot Notes, the card says so, the history keeps it as undone. */
     /** A card's Undo; false when the card is gone or its Undo was used already (review Medium 4). */
     fun undo(actionId: String): Boolean {
-        val st = _state.value
-        val turn = st.turns.firstOrNull { t -> t.actions.any { it.id == actionId } } ?: return false
+        val turn = replies.turnWithCard(actionId) ?: return false
         val a = turn.actions.first { it.id == actionId }
         val key = a.undo ?: return false
         // 1.4: a Robot Files card's Undo (PanelFiles): back in Inbox, or a move put back; the card says which.
@@ -2862,7 +2958,12 @@ object PanelController {
         return true
     }
 
-    /** A finished reply's record changes with its cards (a reply still running records its cards when it ends). */
+    /**
+     * A finished reply's record changes with its cards (a reply still running records its cards when it ends).
+     * fix-panel-lows L2: a reply in [chat] is always on the screen's list too, so `first` can't throw, even from a memory
+     * Undo's `scope.launch`: no path drops one reply from the list; only newConversation and opening a saved one replace
+     * the whole list, each in the same main-thread step as `chat.clear()` (opening one fills both from the same turns).
+     */
     private fun recordCards(turnId: String) {
         val i = chat.indexOfFirst { it.id == turnId }
         if (i >= 0) {
@@ -2890,6 +2991,17 @@ object PanelController {
 
     /** fix-calendar-row7-d: this turn was stopped by the person (stopGenerating), not cancelled by anything else. */
     @Volatile private var stopAsked = false
+
+    /** polish-car-6 (C-6.1): a ring or a call with no session: the voice, the model and the microphone stop, and nothing listens after. */
+    fun callSeen() {
+        if (!shown) return
+        listenAfterSpeech = false
+        msgListenAfterSpeech = false
+        listenDue = false
+        stopGenerating(TtsStop.OTHER)
+        VoiceHub.stopVoice(TtsStop.OTHER)
+        stopListeningQuietly()
+    }
 
     /**
      * Stop button: stops the reply (or the model load) and its voice; a waiting card is declined. [forApp]
@@ -2938,7 +3050,7 @@ object PanelController {
     }
 
     /** False once the conversation moved on (a new or loaded conversation replaced the one this reply belonged to). */
-    private fun current(replyId: String) = _state.value.turns.any { it.id == replyId } && chat.none { it.id == replyId }
+    private fun current(replyId: String) = replies.turn(replyId) != null && chat.none { it.id == replyId }
 
     /** 1.0.2: what llama.cpp refused for a control token's text in this turn's request (core ControlRefusal), until it is left out. */
     @Volatile private var controlRefused: ControlRefusal.Found? = null
@@ -2968,11 +3080,15 @@ object PanelController {
         voice.finish(replyId, cancelled = reason == DoneReason.CANCELLED, speak = _state.value.speak)
             ?.let { speakSentence(it, byHelper, VoiceHub.settings.helper(ui?.helper)?.voice) }
         val stopped = reason == DoneReason.CANCELLED || reason == DoneReason.LENGTH || reason == DoneReason.GARBAGE
+        // C-8.4: car mode with no car Bluetooth (no session) asks "Want more?" after the two sentences, as a session does.
+        if (HandsFreeHub.session == null && CarModeController.on && _state.value.speak && !stopped) PanelHandsFree.atReplyEnd()
         var text = ui?.text?.trim().orEmpty()
         if (reason == DoneReason.GARBAGE) text = listOf(text.take(200), PanelStrings.answerWentWrong().render(turnLangs)).joinToString("\n\n").trim()
         val actions = settled(ui?.actions.orEmpty())
         // The model finished without a word or an action: say so rather than leave an empty bubble.
-        if (text.isEmpty() && actions.isEmpty() && !stopped) {
+        val noAnswer = text.isEmpty() && actions.isEmpty() && !stopped
+        answers.gave(replyId, noAnswer)
+        if (noAnswer) {
             text = PanelStrings.noAnswer().render(turnLangs)
             VoiceLog.add(VoiceEvent.NO_REPLY, noReply)
             if (spokenTurn) cue(Cue.SORRY_NO_ANSWER)
@@ -2981,12 +3097,15 @@ object PanelController {
         // record (its item ids, a line for a private answer) keeps that placeholder (MemoryPanel.forHistory copies the turn).
         val kept = PanelMessages.kept(replyId) ?: if (chat.any { it.messages }) app.heyrobot.core.messages.MessageReading.ANSWER_NOT_KEPT else null
         val quoted = synchronized(quotedReplies) { quotedReplies.remove(replyId) }
+        val source = synchronized(quotedReplies) { quotedSources.remove(replyId) } ?: Quoted.Source.CALENDAR
+        // 1.4.3: what PanelRoutines recorded for this reply (an own timer's set) goes first, as the routine ran first.
+        val routine = synchronized(routineRecords) { routineRecords.remove(replyId) }.orEmpty()
         // 1.4: an answer from a private file is kept as a placeholder (PanelFileAnswer), here and in History; so is what was
         // playing (the everyday set's music, PanelMusic: the song's tags are content).
         chat += PanelShots.forHistory(app.heyrobot.assistant.music.PanelMusic.forHistory(PanelFileAnswer.forHistory(MemoryPanel.forHistory(ChatTurn(replyId, TurnRole.ASSISTANT, text, System.currentTimeMillis(),
-            actions = records(actions) + if (quoted) listOf(Quoted.record(turnLangs)) else emptyList(), stopped = stopped,
+            actions = records(actions) + if (quoted) listOf(Quoted.record(turnLangs, source)) else emptyList(), stopped = stopped,
             fromHelper = byHelper, sources = ui?.sources.orEmpty(), costMicros = costMicros,
-            helper = ui?.helper.takeIf { byHelper }, by = ui?.by.takeIf { byHelper }, home = byHelper && ui?.home == true, content = wikiContent(ui), page = ui?.page == true, messages = kept != null, kept = kept)), turnLangs), turnLangs), turnLangs)
+            helper = ui?.helper.takeIf { byHelper }, by = ui?.by.takeIf { byHelper }, home = byHelper && ui?.home == true, content = wikiContent(ui), page = ui?.page == true, messages = kept != null, kept = kept).let { t -> if (routine.isEmpty()) t else t.copy(actions = routine + t.actions) }), turnLangs), turnLangs), turnLangs)
         // 1.4 Lists: a list read aloud carries its content record (PanelLists, core ListQuote): framed for the model, and saved
         // in History as its placeholder only (D17).
         chat[chat.lastIndex] = PanelLists.followUp(PanelLists.forHistory(chat.last(), turnLangs), chat.dropLast(1), turnLangs)
@@ -3082,8 +3201,16 @@ object PanelController {
             r.failure?.let { replies.appendText(replyId, it) }
             return ran
         }
-        override fun finish(replyId: String) = finishReply(replyId, DoneReason.END)
+        /** c14c-C1: replies holding a model's or a helper's words ([PanelRoutines.Host.modelWords]); the rest are Robot's own. */
+        private val modelWorded = HashSet<String>()
+        override fun modelWords(replyId: String) { synchronized(modelWorded) { modelWorded += replyId } }
+        override fun finish(replyId: String) {
+            if (synchronized(modelWorded) { !modelWorded.remove(replyId) }) answers.local(replyId)
+            finishReply(replyId, DoneReason.END)
+        }
         override fun quoted(replyId: String) { synchronized(quotedReplies) { quotedReplies += replyId } }
+        override fun quoted(replyId: String, source: Quoted.Source) { quoted(replyId); synchronized(quotedReplies) { quotedSources[replyId] = source } }
+        override fun record(replyId: String, record: app.heyrobot.core.ActionRecord) { synchronized(routineRecords) { routineRecords.getOrPut(replyId) { mutableListOf() } += record } }
         override suspend fun leave() = leaveForApp()
         override fun launch(intent: android.content.Intent): Boolean =
             intent.resolveActivity(VoiceHub.app.packageManager) != null && (host?.launch(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) ?: false)
@@ -3106,6 +3233,10 @@ object PanelController {
 
     /** Replies that read out your calendar or reminders as they are (core Quoted): their saved turn carries its content record. */
     private val quotedReplies = HashSet<String>()
+    /** fix-quoted-label-143: where a quoted reply's words came from, when not the calendar (Quoted.Source). */
+    private val quotedSources = HashMap<String, Quoted.Source>()
+    /** fix-143-rc1: records the routines keep with a reply (PanelRoutines.Host.record). */
+    private val routineRecords = HashMap<String, MutableList<app.heyrobot.core.ActionRecord>>()
 
     /** Settings' Run now or a Ready card's tap: a turn of its own, as if you had asked. */
     private fun routineTurn(label: String, work: suspend (String, PanelRoutines.Host) -> Unit) {

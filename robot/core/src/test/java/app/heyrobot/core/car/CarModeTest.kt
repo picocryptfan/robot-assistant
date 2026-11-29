@@ -213,7 +213,14 @@ class CarModeTest {
     @Test fun settingsDefaultsAndJson() {
         val d = CarSettings()
         assertTrue(d.startOnConnect && d.speakAsCall && d.voiceReplies)
-        assertFalse(d.dndWhileDriving || d.androidCarMode || d.keepScreenOn || d.driveBrief)
+        assertFalse(d.dndWhileDriving || d.androidCarMode || d.driveBrief)
+        // polish-car-1 (the user's yes, 21 Nov 2026): the screen stays on while charging, and the car screen is dark.
+        assertEquals(CarScreenOn.WHILE_CHARGING, d.screenOn)
+        assertEquals(CarLook.DARK, d.look)
+        assertEquals(CarScreenOn.WHILE_CHARGING, CarSettings.fromJson(JSONObject().put("keepScreenOn", false)).screenOn)
+        assertEquals(CarScreenOn.NEVER, CarSettings.fromJson(JSONObject().put("keepScreenOn", true).put("screenOn", "NEVER")).screenOn)
+        val follow = d.copy(screenOn = CarScreenOn.NEVER, look = CarLook.FOLLOW_PHONE)
+        assertEquals(follow, CarSettings.fromJson(JSONObject(follow.toJson().toString())))
         assertEquals(30_000L, d.endGraceMs)
         assertEquals(4 * HOUR, d.trustedMs)
         assertEquals(ListenWith.PHONE_MIC, d.wakeListenWith)
@@ -228,7 +235,7 @@ class CarModeTest {
         val home = SavedPlace.of("  12 rue\nPrincipale ", 45.5, -73.6)!!
         assertEquals("12 rue Principale", home.label)
         val changed = CarSettings(false, 60, false, ListenWith.HEADSET_MIC, CarLockUse.NEVER, 8, CallSetting.CALL_AFTER_YES,
-            CarAnnounce.READ_WHOLE, CarAnnounceFrom.EVERYONE, false, ReadAloud.ALWAYS, true, true, true, home, SavedPlace.of("Work", 45.4, -73.5), true)
+            CarAnnounce.READ_WHOLE, CarAnnounceFrom.EVERYONE, false, ReadAloud.ALWAYS, true, true, CarScreenOn.ALWAYS, home, SavedPlace.of("Work", 45.4, -73.5), true)
         assertEquals(changed, CarSettings.fromJson(JSONObject(changed.toJson().toString())))
         val odd = CarSettings.fromJson(JSONObject().put("endGraceSeconds", 9_999).put("trustedHours", 0).put("lockUse", "SOMETIMES")
             .put("home", JSONObject().put("label", "x").put("lat", 200.0).put("lon", 0.0)))
@@ -254,7 +261,7 @@ class CarModeTest {
         assertEquals(CarSettings(startOnConnect = false, dndWhileDriving = true, voiceReplies = false, calls = CallSetting.CALL_AFTER_YES, endGraceSeconds = 60), f.settings)
         for (v in listOf("OPEN_CHEOGRAM", "SOMETHING_ELSE")) {
             val o = JSONObject().put("newTexts", v).put("holdWhileDriving", false).put("keepScreenOn", true)
-            assertEquals(CarSettings(keepScreenOn = true), CarSettings.fromJson(o))
+            assertEquals(CarSettings(screenOn = CarScreenOn.ALWAYS), CarSettings.fromJson(o))
         }
         // Written again, without the old keys.
         val json = JSONObject(f.encode()).getJSONObject("car")
@@ -266,16 +273,89 @@ class CarModeTest {
             java.io.File(dir, app.heyrobot.core.output.HandsFreeStore.LEGACY_PARK).writeText("""{"v":1,"items":[{"code":1,"summary":"Text Bob","at":1}]}""")
             val store = app.heyrobot.core.output.HandsFreeStore(dir)
             assertEquals(f, store.car())
-            store.editCar { it.copy(settings = it.settings.copy(keepScreenOn = true)) }
+            store.editCar { it.copy(settings = it.settings.copy(screenOn = CarScreenOn.ALWAYS)) }
             val saved = java.io.File(dir, app.heyrobot.core.output.HandsFreeStore.CAR).readText()
             assertFalse(saved, saved.contains("holdWhileDriving") || saved.contains("newTexts"))
-            assertTrue(store.car().settings.keepScreenOn && store.car().settings.dndWhileDriving)
+            assertTrue(store.car().settings.screenOn == CarScreenOn.ALWAYS && store.car().settings.dndWhileDriving)
             // What 1.0's test builds kept for parking is deleted, not read.
             store.dropLegacy()
             assertFalse(java.io.File(dir, app.heyrobot.core.output.HandsFreeStore.LEGACY_PARK).exists())
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    // ---- fix-cr-14-car-1, m19-1: "Always" keeps the lock-screen trust for the whole drive (Settings: "Car functions work
+    // locked whenever your car is connected, unlocked or not").
+    private val always = s.copy(lockUse = CarLockUse.ALWAYS)
+
+    // m19-1 (a): "I'm driving" / "mode auto" before the car's Bluetooth connects. Fails on the base: CarSeen in ACTIVE
+    // takes the car up with no trust (CarMode.kt:218), and an unlock starts none under Always (:221).
+    @Test fun alwaysTrustStartsWhenTheCarConnectsAfterAVoiceStart() {
+        val (st, fx) = run(CarInput.Start(0), CarInput.Started(10), CarInput.CarSeen(car, 2 * MIN), settings = always)
+        assertEquals(car.number, st.car)
+        assertTrue("locked car functions work once the car connects", st.trustedAt(2 * MIN + 1))
+        assertTrue(st.trustedAt(2 * MIN + 4 * HOUR - 1))
+        assertTrue(CarEffect.Trusted(true, TrustEnd.ALWAYS) in fx[2])
+        assertTrue(CarEffect.WakeAt(2 * MIN + 4 * HOUR) in fx[2])
+        // A follow-up: lock and unlock at a red light, then lock again: still trusted.
+        assertTrue(run(CarInput.Unlocked(30 * MIN), start = st, settings = always).first.trustedAt(30 * MIN + 1))
+        // The car connects a while later (a slow pairing): the same.
+        assertTrue(run(CarInput.Start(0), CarInput.Started(10), CarInput.CarSeen(van, 20 * MIN), settings = always).first.trustedAt(20 * MIN + 1))
+    }
+
+    // m19-1: under Always, an unlock with the car connected and no trust starts none on the base: Unlocked only trusts
+    // for AFTER_ONE_UNLOCK (CarMode.kt:221), so unlocking "doesn't help".
+    @Test fun alwaysAnUnlockInTheCarBringsTrustBack() {
+        val noTrust = CarState(phase = CarPhase.ACTIVE, car = car.number, present = setOf(car.number), since = 0, startedBy = CarWhy.ASKED)
+        val (t, fx) = run(CarInput.Unlocked(HOUR), start = noTrust, settings = always)
+        assertTrue("an unlock in the car brings the trust back", t.trustedAt(HOUR + 1))
+        assertTrue(t.trustedAt(5 * HOUR - 1))
+        assertTrue(CarEffect.Trusted(true, TrustEnd.ALWAYS) in fx[0])
+        assertTrue(CarEffect.WakeAt(5 * HOUR) in fx[0])
+    }
+
+    // m19-1 (b): a drive past "Unlocked features last" (4 hours, and 12, the most): Tick clears Always's trust and
+    // nothing renews it on the base (CarMode.kt:228), so every locked car function is refused for the rest of the drive.
+    @Test fun alwaysTrustLastsADrivePastTheHours() {
+        for (hours in listOf(4, 12)) {
+            val set = always.copy(trustedHours = hours)
+            var cur = run(CarInput.CarSeen(car, 0), CarInput.Started(100), settings = set).first
+            repeat(3) { i ->
+                val at = cur.trusted!!.until
+                val (n, fx) = run(CarInput.Tick(at), start = cur, settings = set)
+                assertTrue("$hours h, renewal ${i + 1}: still trusted with the car there", n.trustedAt(at + 1))
+                assertTrue(CarEffect.Trusted(true, TrustEnd.ALWAYS) in fx[0])
+                assertTrue(fx[0].any { it is CarEffect.WakeAt })
+                // An unlock after the hours, as you'd try: still trusted, and no second session over the first.
+                assertTrue(run(CarInput.Unlocked(at + MIN), start = n, settings = set).first.trustedAt(at + MIN + 1))
+                cur = n
+            }
+        }
+    }
+
+    // m19-1: the car's Bluetooth drops for a moment as the hours run out (in a tunnel, a phone call), then comes back.
+    // Fails on the base: Tick in ENDING clears the trust (CarMode.kt:244) and CarSeen back to ACTIVE starts none.
+    @Test fun alwaysTrustComesBackWhenTheCarReturnsAfterTheHours() {
+        val set = always.copy(endGraceSeconds = 60)
+        val st = run(CarInput.CarSeen(car, 0), CarInput.Started(0), settings = set).first
+        val until = st.trusted!!.until
+        val (back, _) = run(CarInput.CarGone(car, until - 1_000), CarInput.Tick(until), CarInput.CarSeen(car, until + 1_000), start = st, settings = set)
+        assertEquals(CarPhase.ACTIVE, back.phase)
+        assertTrue("trusted again once the car is back", back.trustedAt(until + 2_000))
+    }
+
+    // m19-1 guard (passes on the base): only Always trusts without an unlock; the default still waits for one, Never
+    // never trusts, and a car mode started by the button takes up no car, so no trust.
+    @Test fun onlyAlwaysTrustsWithoutAnUnlock() {
+        val dflt = run(CarInput.Start(0), CarInput.Started(10), CarInput.CarSeen(car, MIN)).first
+        assertFalse(dflt.trustedAt(MIN + 1))
+        assertTrue(run(CarInput.Unlocked(2 * MIN), start = dflt).first.trustedAt(2 * MIN + 1))
+        val never = s.copy(lockUse = CarLockUse.NEVER)
+        val n = run(CarInput.Start(0), CarInput.Started(10), CarInput.CarSeen(car, MIN), CarInput.Unlocked(2 * MIN), settings = never).first
+        assertNull(n.trusted)
+        val byHand = run(CarInput.Start(0, byHand = true), CarInput.Started(10), CarInput.CarSeen(car, MIN), CarInput.Unlocked(2 * MIN), settings = always).first
+        assertNull(byHand.trusted)
     }
 }
 

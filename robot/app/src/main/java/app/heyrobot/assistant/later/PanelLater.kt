@@ -3,6 +3,7 @@ package app.heyrobot.assistant.later
 
 import app.heyrobot.assistant.VoiceHub
 import app.heyrobot.assistant.routines.PanelRoutines
+import app.heyrobot.core.Quoted
 import app.heyrobot.core.RLog
 import app.heyrobot.core.i18n.Arg
 import app.heyrobot.core.i18n.EverydayStrings
@@ -90,6 +91,8 @@ object PanelLater {
 
     /** The queue, web search's gate now and the queue's keep: seams for the JVM tests. */
     internal var vault: () -> LaterVault = { SignalLater.vault(VoiceHub.app) }
+    /** fix-sec-14-d: the shown ones' notices taken down (a seam for the test). */
+    internal var notices: (Collection<LaterItem>) -> Unit = { LaterNotices.cancel(VoiceHub.app, it) }
     internal var gate: (String, String) -> LaterGate = { said, query -> SignalLater.gate(VoiceHub.app, VoiceHub.settings, said, query) }
     internal var keeper: (String, String, Lang, Boolean) -> SignalLater.Kept = { said, query, lang, asks -> SignalLater.keep(VoiceHub.app, said, query, lang, asks) }
 
@@ -116,7 +119,9 @@ object PanelLater {
                 turn(EverydayStrings.laterLabel().render(first)) { replyId, host ->
                     val l = host.langs(null, show.first().lang)
                     withContext(Dispatchers.IO) { vault().update { Later.drop(it, show.map { i -> i.id }.toSet()) } }
-                    LaterNotices.cancel(VoiceHub.app, show)
+                    notices(show)
+                    // fix-sec-14-d (security-14 t5-1): a found answer is web text, so the conversation is content from here on.
+                    if (show.any { !it.answer.isNullOrBlank() }) host.quoted(replyId, Quoted.Source.WEB)
                     host.text(replyId, show.joinToString("\n\n") { shown(it).render(l) })
                     host.finish(replyId)
                 }

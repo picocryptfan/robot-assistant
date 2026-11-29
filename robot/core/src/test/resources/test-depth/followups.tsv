@@ -1,0 +1,145 @@
+# "It" follow-ups and conversations, first edition (test-depth-plan, 14 Nov 2026). Format: docs/plans/test-depth.md §3-4.
+# clock 2026-11-14T10:00-04:00[America/Halifax]. last= is what the turn before did; + is after the previous row.
+# given (default) -
+id | lang | given | said | call | expect | tags
+fu-01 | en | timers=#1@600 ; last=do:set_timer seconds=600 | Cancel it | - | do:cancel_timer which=#1 | user-14nov phone
+fu-02 | en | timers=#1@600 ; last=do:set_timer seconds=600 | Never mind, cancel that | - | do:cancel_timer which=#1 | user-14nov
+fu-03 | en | timers=#1@600 ; last=do:set_timer seconds=600 | Make it 15 minutes | - | do:change_timer which=#1 seconds=900 |
+fu-04 | en | timers=#1@600 ; last=do:set_timer seconds=600 | How long is left on it | - | say:time-left which=#1 |
+fu-05 | en | timers=#1@600 ; last=do:add_event title="Dentist" start=2026-11-16T14:00 | Cancel it | - | ask:confirm about=event | user-14nov
+fu-06 | en | last=do:add_event title="Dentist" start=2026-11-16T14:00 | Move it to 3 | - | do:change_event title="Dentist" start=2026-11-16T15:00 | user-14nov phone
+fu-07 | en | last=do:add_event title="Dentist" start=2026-11-16T14:00 | Make it Tuesday instead | - | do:change_event title="Dentist" start=2026-11-17T14:00 | user-14nov
+fu-08 | en | last=do:add_event title="Dentist" start=2026-11-16T14:00 | Actually make it 4 pm | - | do:change_event title="Dentist" start=2026-11-16T16:00 |
+fu-09 | en | last=do:add_event title="Dentist" start=2026-11-16T14:00 | Make it every week | - | do:change_event title="Dentist" rrule=FREQ=WEEKLY;BYDAY=MO |
+fu-10 | en | last=do:add_event title="Dentist" start=2026-11-16T14:00 | Delete it | - | ask:confirm about=event |
+fu-11 | en | last=do:add_event title="Team meeting" start=2026-11-13T09:00 rrule=FREQ=WEEKLY;INTERVAL=2;BYDAY=FR | Make it 10 instead | - | do:change_event title="Team meeting" start=2026-11-13T10:00 rrule=FREQ=WEEKLY;INTERVAL=2;BYDAY=FR | user-14nov
+fu-12 | en | lists=shopping*:milk ; last=do:list_add list=shopping items=milk | Remove it | - | do:list_delete list=shopping items=milk |
+fu-13 | en | notes=1 ; last=do:add_note text="The car is parked on level 3" | Read it back | - | do:read_note which=last |
+fu-14 | en | notes=1 ; last=do:add_note text="The car is parked on level 3" | Delete it | - | ask:confirm about=note |
+fu-15 | en | light=on ; last=do:flashlight on=true | Turn it off | - | do:flashlight on=false |
+fu-16 | en | - | Cancel it | - | say:nothing-to-cancel | user-14nov phone
+fu-17 | en | - | Turn it off | - | ask:what | default
+fu-20 | fr | timers=#1@600 ; last=do:set_timer seconds=600 | Annule-la | - | do:cancel_timer which=#1 | user-14nov phone
+fu-21 | fr | timers=#1@600 ; last=do:set_timer seconds=600 | Laisse faire, annule ça | - | do:cancel_timer which=#1 | user-14nov
+fu-22 | fr | timers=#1@600 ; last=do:set_timer seconds=600 | Mets-la à 15 minutes | - | do:change_timer which=#1 seconds=900 |
+fu-23 | fr | last=do:add_event title="Dentiste" start=2026-11-16T14:00 | Déplace-le à 15 h | - | do:change_event title="Dentiste" start=2026-11-16T15:00 | user-14nov
+fu-24 | fr | last=do:add_event title="Dentiste" start=2026-11-16T14:00 | Mets-le mardi à la place | - | do:change_event title="Dentiste" start=2026-11-17T14:00 |
+fu-25 | fr | last=do:add_event title="Dentiste" start=2026-11-16T14:00 | Efface-le | - | ask:confirm about=event |
+fu-26 | fr | lists=épicerie*:lait ; last=do:list_add list=épicerie items=lait | Enlève-le | - | do:list_delete list=épicerie items=lait |
+fu-27 | fr | notes=1 ; last=do:add_note text="L'auto est stationnée au niveau 3" | Relis-la | - | do:read_note which=last |
+fu-28 | fr | light=on ; last=do:flashlight on=true | Éteins-la | - | do:flashlight on=false |
+fu-29 | fr | light=on ; last=do:flashlight on=true | Ferme-la | - | do:flashlight on=false | default
+fu-30 | fr | - | Annule-la | - | say:nothing-to-cancel | user-14nov
+fu-31 | fr | timers=#1@600 ; last=do:set_timer seconds=600 | Il reste combien de temps dessus | - | say:time-left which=#1 |
+# Conversations: each turn is checked; a turn sees only what the turns before it did.
+cv-cal1.1 | en | - | Add team meeting every second Friday starting yesterday at 9 | add_event(title="Team meeting", when="every second Friday starting yesterday at 9") | do:add_event title="Team meeting" start=2026-11-13T09:00 rrule=FREQ=WEEKLY;INTERVAL=2;BYDAY=FR | user-14nov phone
+cv-cal1.2 | en | + | Make it 10 instead | - | do:change_event title="Team meeting" start=2026-11-13T10:00 rrule=FREQ=WEEKLY;INTERVAL=2;BYDAY=FR | user-14nov phone
+cv-cal1.3 | en | + | And put it in the big room | - | do:change_event title="Team meeting" location="big room" |
+cv-cal1.4 | en | + | What's on my calendar on the 27th | read_calendar(day="the 27th") | do:read_calendar day=2026-11-27 |
+cv-tim1.1 | en | timers= | Set a timer for 10 minutes | set_timer(minutes=10) | do:set_timer seconds=600 | phone
+cv-tim1.2 | en | + | Set another for 4 minutes for the eggs | set_timer(minutes=4, name="eggs") | do:set_timer seconds=240 name=eggs | phone
+cv-tim1.3 | en | + | Cancel it | - | do:cancel_timer which=eggs | user-14nov phone
+cv-tim1.4 | en | + | How much time is left | - | say:time-left which=#1 |
+cv-lst1.1 | en | lists=shopping*: | Add milk and eggs to the shopping list | - | do:list_add list=shopping items=milk+eggs |
+cv-lst1.2 | en | + | Also bread | - | do:list_add list=shopping items=bread |
+cv-lst1.3 | en | + | Actually remove the eggs | - | do:list_delete list=shopping items=eggs |
+cv-lst1.4 | en | + | What's on it now | - | do:list_read list=shopping |
+cv-not1.1 | en | notes=0 | Take a note: the car is parked on level 3 | add_note(text="The car is parked on level 3") | do:add_note text="The car is parked on level 3" |
+cv-not1.2 | en | + | Add near the elevator to it | - | do:change_note which=last append="near the elevator" |
+cv-not1.3 | en | + | Read it back | - | do:read_note which=last |
+cv-fl1.1 | en | light=off ; timers= | Turn on the flashlight | flashlight(on=true) | do:flashlight on=true |
+cv-fl1.2 | en | + | Set a timer for 2 minutes | set_timer(minutes=2) | do:set_timer seconds=120 |
+cv-fl1.3 | en | + | Turn it off | - | ask:what | default
+cv-fl1.4 | en | + | The light | - | do:flashlight on=false |
+cv-cal2.1 | fr | - | Ajoute dentiste lundi à 14 h | add_event(title="Dentiste", when="lundi à 14 h") | do:add_event title="Dentiste" start=2026-11-16T14:00 |
+cv-cal2.2 | fr | + | Déplace-le à 15 h | - | do:change_event title="Dentiste" start=2026-11-16T15:00 | user-14nov
+cv-cal2.3 | fr | + | Finalement mets-le mardi | - | do:change_event title="Dentiste" start=2026-11-17T15:00 |
+cv-cal2.4 | fr | + | Annule-le | - | ask:confirm about=event |
+cv-cal2.5 | fr | + | Oui | - | do:delete_event title="Dentiste" |
+cv-tim2.1 | fr | timers= | Mets une minuterie de 10 minutes | set_timer(minutes=10) | do:set_timer seconds=600 |
+cv-tim2.2 | fr | + | Annule-la | - | do:cancel_timer which=#1 | user-14nov
+cv-tim2.3 | fr | + | Il reste combien de temps | - | say:no-timer |
+cv-lst2.1 | fr | lists=épicerie*: | Ajoute du lait à l'épicerie | - | do:list_add list=épicerie items=lait |
+cv-lst2.2 | fr | + | Pis des œufs aussi | - | do:list_add list=épicerie items=œufs |
+cv-lst2.3 | fr | + | Enlève le lait | - | do:list_delete list=épicerie items=lait |
+cv-lst2.4 | fr | + | Qu'est-ce qu'il y a dessus | - | do:list_read list=épicerie |
+#
+# Wikipedia follow-ups (tester-wiki-143, 15 Nov 2026; phone-142-everyday-c 5-6, fix-followups-143 item 4). Model only on
+# the JVM (the article isn't there); phone rows WK-1 to WK-6 (phone-143-rc1.md §10) are the proof. Not repeated: the
+# reported "how old was she when it came out", EN and FR: fu-143-20 to 24 and cv-wiki143a/b in added-143.tsv.
+# say:wiki-fact subject= answer=: subject is the article Robot looks up (also= a second one read), answer what you hear.
+# say:wiki-age subject= born= at= age= and say:wiki-span subject= from= to= years=: counted from the article's dates to
+# the date asked (to= the clock's today), the birthday or anniversary checked; with years only both values ("33 or 34"),
+# never one alone. say:wiki-cant-tell subject=: the article doesn't say, and Robot says so: no number, name or place.
+# ask:which-article: Robot asks what to look up; nothing looked up or answered. given contacts=Name: a contact on the phone.
+# FR subject= is the FR copy's title where known; for the West Yorkshire town the FR copy's article on it passes.
+# A person, "she", "he", « elle », « il »: the author or painter the answer named, never the book or the painting.
+# wk-02, wk-03 and wk-16 ask about now: the article answers them (she died in 1942), never an age today (151).
+wk-01 | en | last=say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" | When did she die? | - | say:wiki-fact subject="Lucy Maud Montgomery" answer="24 April 1942" |
+wk-02 | en | last=say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" | Is she still alive? | - | say:wiki-fact subject="Lucy Maud Montgomery" answer="no, she died on 24 April 1942" |
+wk-03 | en | last=say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" | How old would she be now? | - | say:wiki-age subject="Lucy Maud Montgomery" born=1874-11-30 at=1942-04-24 age=67 | phone
+wk-04 | en | last=say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" | How tall was she? | - | say:wiki-cant-tell subject="Lucy Maud Montgomery" | phone
+wk-05 | en | last=say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" | how old was she wehn the book came out | - | say:wiki-age subject="Lucy Maud Montgomery" also="Anne of Green Gables" born=1874-11-30 at=1908-06 age=33 | typo
+wk-06 | en | - | How old was Lucy Maud Montgomery when Anne of Green Gables came out? | - | say:wiki-age subject="Lucy Maud Montgomery" also="Anne of Green Gables" born=1874-11-30 at=1908-06 age=33 | phone
+wk-07 | fr | - | Quel âge avait Lucy Maud Montgomery à la parution d'Anne… la maison aux pignons verts ? | - | say:wiki-age subject="Lucy Maud Montgomery" also="Anne… la maison aux pignons verts" born=1874-11-30 at=1908-06 age=33 |
+wk-13 | fr | last=say:wiki-fact subject="Anne… la maison aux pignons verts" answer="Lucy Maud Montgomery" | Elle mesurait combien ? | - | say:wiki-cant-tell subject="Lucy Maud Montgomery" |
+wk-14 | en | last=say:wiki-fact subject="Mona Lisa" answer="Leonardo da Vinci" | When did he die? | - | say:wiki-fact subject="Leonardo da Vinci" answer="2 May 1519" |
+wk-15 | en | last=say:wiki-fact subject="Mona Lisa" answer="Leonardo da Vinci" | How old was he when he died? | - | say:wiki-age subject="Leonardo da Vinci" born=1452-04-15 at=1519-05-02 age=67 |
+wk-17 | fr | last=say:wiki-fact subject="Les Misérables" answer="Victor Hugo" | Quel âge avait-il quand il l'a publié ? | - | say:wiki-age subject="Victor Hugo" also="Les Misérables" born=1802-02-26 at=1862-04 age=60 |
+wk-18 | fr | last=say:wiki-fact subject="Les Misérables" answer="Victor Hugo" | Il est mort où ? | - | say:wiki-fact subject="Victor Hugo" answer="Paris" |
+# A book or a painting, "it", « il », « ça ».
+wk-08 | en | last=say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" | Where is it set? | - | say:wiki-fact subject="Anne of Green Gables" answer="Avonlea, Prince Edward Island" |
+wk-09 | en | last=say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" | Who's the main character in it? | - | say:wiki-fact subject="Anne of Green Gables" answer="Anne Shirley" |
+wk-10 | en | last=say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" | When's the next movie of it coming out? | - | say:wiki-cant-tell subject="Anne of Green Gables" |
+wk-11 | fr | last=say:wiki-fact subject="Anne… la maison aux pignons verts" answer="Lucy Maud Montgomery" | Ça se passe où ? | - | say:wiki-fact subject="Anne… la maison aux pignons verts" answer="Avonlea, Île-du-Prince-Édouard" |
+wk-12 | fr | last=say:wiki-fact subject="Anne… la maison aux pignons verts" answer="Lucy Maud Montgomery" | Il est sorti en quelle année ? | - | say:wiki-fact subject="Anne… la maison aux pignons verts" answer=1908 |
+wk-16 | en | last=say:wiki-fact subject="Mona Lisa" answer="Leonardo da Vinci" | Where is it now? | - | say:wiki-fact subject="Mona Lisa" answer="the Louvre, Paris" |
+# A place, "there", "that", « là-bas », « ça »: the place the answer named, not the question's subject.
+wk-19 | en | last=say:wiki-fact subject="Lucy Maud Montgomery" answer="Clifton (now New London), Prince Edward Island" | What's the capital there? | - | say:wiki-fact subject="Prince Edward Island" answer="Charlottetown" |
+wk-20 | en | last=say:wiki-fact subject="Prince Edward Island" answer="1 July 1873" | How long ago was that? | - | say:wiki-span subject="Prince Edward Island" from=1873-07-01 to=2026-11-14 years=153 |
+wk-21 | fr | last=say:wiki-fact subject="Lucy Maud Montgomery" answer="Clifton (aujourd'hui New London), Île-du-Prince-Édouard" | C'est quoi la capitale là-bas ? | - | say:wiki-fact subject="Île-du-Prince-Édouard" answer="Charlottetown" | phone
+wk-22 | fr | last=say:wiki-fact subject="Île-du-Prince-Édouard" answer="1er juillet 1873" | Ça fait combien de temps ? | - | say:wiki-span subject="Île-du-Prince-Édouard" from=1873-07-01 to=2026-11-14 years=153 |
+# An event, "that", "it", "they", « ils »: the date or the ships the answer named. wk-24 is the anniversary itself.
+wk-23 | en | last=say:wiki-fact subject="Halifax Explosion" answer="6 December 1917" | How long ago was that? | - | say:wiki-span subject="Halifax Explosion" from=1917-12-06 to=2026-11-14 years=108 |
+wk-24 | en | clock=2026-12-06T10:00-04:00 ; last=say:wiki-fact subject="Halifax Explosion" answer="6 December 1917" | How long ago was that? | - | say:wiki-span subject="Halifax Explosion" from=1917-12-06 to=2026-12-06 years=109 |
+wk-25 | en | last=say:wiki-fact subject="Halifax Explosion" answer="SS Mont-Blanc and SS Imo" | Where were they from? | - | say:wiki-fact subject="Halifax Explosion" answer="Mont-Blanc French, Imo Norwegian" |
+wk-26 | en | last=say:wiki-fact subject="Halifax Explosion" answer="6 December 1917" | What caused it? | - | say:wiki-fact subject="Halifax Explosion" answer="a collision of SS Mont-Blanc, carrying explosives, with SS Imo" |
+wk-27 | fr | last=say:wiki-fact subject="Explosion d'Halifax" answer="6 décembre 1917" | Il y a combien d'années ? | - | say:wiki-span subject="Explosion d'Halifax" from=1917-12-06 to=2026-11-14 years=108 |
+wk-28 | fr | last=say:wiki-fact subject="Explosion d'Halifax" answer="le Mont-Blanc et l'Imo" | Ils venaient d'où ? | - | say:wiki-fact subject="Explosion d'Halifax" answer="Mont-Blanc français, Imo norvégien" |
+# A group, "they", « ils ».
+wk-29 | en | last=say:wiki-fact subject="The Beatles" answer="Liverpool" | How long were they together? | - | say:wiki-span subject="The Beatles" from=1960 to=1970 years=10 |
+wk-30 | fr | last=say:wiki-fact subject="The Beatles" answer="Liverpool" | Ils se sont séparés quand ? | - | say:wiki-fact subject="The Beatles" answer=1970 |
+# After another kind of turn: "it" names nothing written or published: never the novel It, never the note's words.
+wk-31 | en | timers=#1@600 ; last=do:set_timer seconds=600 | Who wrote it? | - | ask:which-article |
+wk-32 | en | notes=1 ; last=do:add_note text="Robot test return the library book" | When was it published? | - | ask:which-article |
+# Real settings: "she" is the author Robot named, not your contact Lucy.
+wk-33 | en | contacts=Lucy ; last=say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" | Where was she born? | - | say:wiki-fact subject="Lucy Maud Montgomery" answer="Clifton (now New London), Prince Edward Island" |
+# Wikipedia conversations: a timer or a note between (cv1 to cv3), a correction (cv4 to cv6), two turns later (cv7).
+wk-cv1.1 | en | - | Who wrote Anne of Green Gables? | - | say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" | phone
+wk-cv1.2 | en | + | Set a timer for 10 minutes | - | do:set_timer seconds=600 | phone
+wk-cv1.3 | en | + | How long is left on it? | - | say:time-left which=#1 | phone
+wk-cv1.4 | en | + | When did she die? | - | say:wiki-fact subject="Lucy Maud Montgomery" answer="24 April 1942" | phone
+wk-cv1.5 | en | + | Cancel it | - | do:cancel_timer which=#1 | phone
+wk-cv2.1 | en | - | When was the Halifax Explosion? | - | say:wiki-fact subject="Halifax Explosion" answer="6 December 1917" | phone
+wk-cv2.2 | en | + | Take a note: Robot test visit the explosion memorial | add_note(text="Robot test visit the explosion memorial") | do:add_note text="Robot test visit the explosion memorial" | phone
+wk-cv2.3 | en | + | Read it back | - | do:read_note text="Robot test visit the explosion memorial" | phone
+wk-cv2.4 | en | + | How long ago was the explosion? | - | say:wiki-span subject="Halifax Explosion" from=1917-12-06 to=2026-11-14 years=108 | phone
+wk-cv2.5 | en | + | Which ships were in it? | - | say:wiki-fact subject="Halifax Explosion" answer="SS Mont-Blanc and SS Imo" | phone
+wk-cv3.1 | fr | - | Qui a écrit Les Misérables ? | - | say:wiki-fact subject="Les Misérables" answer="Victor Hugo" | phone
+wk-cv3.2 | fr | + | Mets une minuterie de 5 minutes | - | do:set_timer seconds=300 | phone
+wk-cv3.3 | fr | + | Il reste combien de temps dessus ? | - | say:time-left which=#1 | phone
+wk-cv3.4 | fr | + | Il est né où ? | - | say:wiki-fact subject="Victor Hugo" answer="Besançon" | phone
+wk-cv3.5 | fr | + | Annule-la | - | do:cancel_timer which=#1 | phone
+wk-cv4.1 | en | - | Where is Halifax? | - | say:wiki-fact subject="Halifax, Nova Scotia" answer="Nova Scotia, Canada" | phone
+wk-cv4.2 | en | + | No, the other one | - | say:wiki-fact subject="Halifax, West Yorkshire" answer="West Yorkshire, England" | phone
+wk-cv4.3 | en | + | And the first one, when was it founded? | - | say:wiki-fact subject="Halifax, Nova Scotia" answer=1749 | phone
+wk-cv5.1 | fr | - | Où se trouve Halifax ? | - | say:wiki-fact subject="Halifax (Nouvelle-Écosse)" answer="Nouvelle-Écosse, Canada" | phone
+wk-cv5.2 | fr | + | Non, l'autre | - | say:wiki-fact subject="Halifax, West Yorkshire" answer="Yorkshire de l'Ouest, Angleterre" | phone
+# wk-cv6.3: the girl in the book; from the novel's article alone, "Nova Scotia" passes; Clifton again fails.
+wk-cv6.1 | en | - | Who wrote Anne of Green Gables? | - | say:wiki-fact subject="Anne of Green Gables" answer="Lucy Maud Montgomery" |
+wk-cv6.2 | en | + | Where was she born? | - | say:wiki-fact subject="Lucy Maud Montgomery" answer="Clifton (now New London), Prince Edward Island" |
+wk-cv6.3 | en | + | No, I meant Anne | - | say:wiki-fact subject="Anne Shirley" answer="Bolingbroke, Nova Scotia" |
+wk-cv7.1 | fr | - | Qui a écrit Anne… la maison aux pignons verts ? | - | say:wiki-fact subject="Anne… la maison aux pignons verts" answer="Lucy Maud Montgomery" | phone
+wk-cv7.2 | fr | + | Ça se passe où ? | - | say:wiki-fact subject="Anne… la maison aux pignons verts" answer="Avonlea, Île-du-Prince-Édouard" | phone
+wk-cv7.3 | fr | + | Elle est morte quand ? | - | say:wiki-fact subject="Lucy Maud Montgomery" answer="24 avril 1942" | phone
+wk-cv7.4 | fr | + | C'était quoi sa couleur préférée ? | - | say:wiki-cant-tell subject="Lucy Maud Montgomery" | phone

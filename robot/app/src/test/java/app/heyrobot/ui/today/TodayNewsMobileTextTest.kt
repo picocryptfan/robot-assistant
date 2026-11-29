@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.today
 
+import app.heyrobot.Repo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -8,7 +9,7 @@ import java.io.File
 
 /** fix-126-review 4: with "Use mobile data for news" on, nothing says the daily fetch is on Wi-Fi only. */
 class TodayNewsMobileTextTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val src = File(root, "app/src/main/java/app/heyrobot/ui/today/TodayNews.kt").readText()
 
     @Test fun theDailyTextsHaveAMobileDataForm() {

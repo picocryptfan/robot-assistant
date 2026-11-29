@@ -59,4 +59,42 @@ class StepPhrasesTest {
         assertEquals("Open the route home in Organic Maps", Action.MapsNavigate("home").describe())
         assertEquals("Search Organic Maps for “home depot”, then tap Route", Action.MapsNavigate("home depot").describe())
     }
+
+    // fix-cr-14-rem-3 (m17-2): an alarm or wake-up step at a bare 1 to 5 rings the next time the clock shows it, as a spoken
+    // alarm (05:30, question 2); fails on the base, where resolve()'s trigger rule (1 to 5 is PM) sets 17:30 every run.
+    @Test fun anAlarmStepAtABareOneToFiveIsTheMorning() {
+        val cases = listOf("set an alarm for 5:30" to (5 to 30), "Set an alarm for 5:30." to (5 to 30), "wake me up at 5" to (5 to 0),
+            "wake me at 5:15" to (5 to 15), "wake me up at 4:45" to (4 to 45), "Set my alarm for 3:30" to (3 to 30), "set an alarm for 1:15" to (1 to 15),
+            "set an alarm for five" to (5 to 0), "set an alarm for 5 o'clock" to (5 to 0), "règle un réveil à 5:30" to (5 to 30),
+            "réveille-moi à 5" to (5 to 0), "reveille moi a 5" to (5 to 0), "mets un cadran à 4:30" to (4 to 30))
+        val wrong = cases.mapNotNull { (t, hm) ->
+            val got = steps(t)
+            if (got == listOf(tool("set_alarm", "hour" to hm.first, "minute" to hm.second))) null else "$t → $got"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    // fix-cr-14-rem-3 (m17-2), guard: a period, am or pm, or « h » you said still wins over the new rule. Passes on the base.
+    @Test fun anAlarmStepKeepsThePeriodYouSaid() {
+        val cases = listOf("réveille-moi à 5 h 30" to (5 to 30), "wake me up at 5 in the evening" to (17 to 0), "set an alarm for 5:30 pm" to (17 to 30),
+            "set an alarm for 5 am" to (5 to 0), "set an alarm for 17:30" to (17 to 30), "réveille-moi à 5 h du soir" to (17 to 0),
+            "set an alarm for 7" to (7 to 0), "set an alarm for 12" to (12 to 0))
+        val wrong = cases.mapNotNull { (t, hm) ->
+            val got = steps(t)
+            if (got == listOf(tool("set_alarm", "hour" to hm.first, "minute" to hm.second))) null else "$t → $got"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    // fix-cr-14-rem-3-b break 4 (check-fix-cr-14-rem-3): an alarm step in the vous form is the same alarm as in the tu form. Fails on
+    // c3cb44ad9, whose step verbs are tu forms only: « réveillez-moi à 5:30 » and « mettez une alarme à 5 » give no step.
+    @Test fun anAlarmStepInTheVousFormIsThatAlarm() {
+        val cases = listOf("réveillez-moi à 5:30" to (5 to 30), "Réveillez-moi à 6 h 15" to (6 to 15), "mettez une alarme à 5" to (5 to 0),
+            "réglez un réveil à 4:30" to (4 to 30), "mettez un cadran à 6:45" to (6 to 45))
+        val wrong = cases.mapNotNull { (t, hm) ->
+            val got = steps(t)
+            if (got == listOf(tool("set_alarm", "hour" to hm.first, "minute" to hm.second))) null else "$t → $got"
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
 }

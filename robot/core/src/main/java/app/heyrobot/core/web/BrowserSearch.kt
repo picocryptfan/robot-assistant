@@ -5,6 +5,7 @@ import app.heyrobot.core.ActionStatus
 import app.heyrobot.core.AskWhy
 import app.heyrobot.core.BrowserSearchAction
 import app.heyrobot.core.Prepared
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.i18n.Phrase
 
 // Pure. 1.0: a search in your browser (Engines.kt). Your own words in a phrase that names an engine or your browser
@@ -109,7 +110,7 @@ object BrowserRouter {
         "^(?:dans |parmi )?(?:mes|nos) (?:notes?|contacts?|calendriers?|agendas?|messages?|textos?|courriels?|photos?|fichiers?)\\b")
 
     private fun body(question: String): String? {
-        val q = question.trim().replace(Regex("\\s+"), " ")
+        val q = question.trim().replace(Spaces.RUN, " ")
         if (q.length < 4 || q.length > 400) return null
         return TAIL.replace(LEAD.replace(q, "").trim(), "").trim()
     }

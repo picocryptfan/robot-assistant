@@ -105,6 +105,12 @@ object MusicDoor {
         } ?: (MusicPlayCode.REFUSED to null)
     }
 
+    /** Play in [pkg] (car mode's kept music app, fix-car-resume-143-b): its media service's play; false when it didn't answer. */
+    suspend fun resume(ctx: Context, pkg: String): Boolean {
+        val service = MusicApps.service(ctx, pkg) ?: return false
+        return connected(ctx, service) { c -> c.transportControls.play(); true } ?: false
+    }
+
     /** Whether your pinned music app says it's playing, from its own media service; false when it doesn't answer. */
     suspend fun reported(ctx: Context, app: MusicApp): Boolean {
         if (MusicApps.check(ctx, app) != MusicApps.PinNow.OK) return false

@@ -22,6 +22,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import app.heyrobot.assistant.RobotVoiceService
 import app.heyrobot.assistant.VoiceHub
+import app.heyrobot.assistant.PanelController
 import app.heyrobot.assistant.car.CarModeController
 import app.heyrobot.assistant.headset.HeadsetSession
 import app.heyrobot.core.RLog
@@ -259,11 +260,17 @@ object HandsFreeHub {
                 // The headset is about to go: sound would move to the phone's speaker. Stop at once (OutputGuard rule 3).
                 override fun onReceive(c: Context, i: Intent) { session?.deviceGone() }
             }.also { try { app.registerReceiver(it, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), null, main, Context.RECEIVER_NOT_EXPORTED) } catch (t: Throwable) { RLog.w("handsfree_noisy", t) } }
-            modeListener = AudioManager.OnModeChangedListener { if (callActive()) session?.callStarted() }
-                .also { try { am.addOnModeChangedListener(app.mainExecutor, it) } catch (t: Throwable) { RLog.w("handsfree_mode", t) } }
         } else if (!wantSession && noisy != null) {
             try { app.unregisterReceiver(noisy) } catch (_: Throwable) {}
             noisy = null
+        }
+        // polish-car-6 (C-6.1): the call watch is the turn's, not only a session's: a panel turn with no session (car mode on
+        // the phone's own mic and speaker, or any turn) stops its voice, its model and its microphone at a ring or a call.
+        val wantMode = running && (session != null || PanelController.shown)
+        if (wantMode && modeListener == null) {
+            modeListener = AudioManager.OnModeChangedListener { if (callActive()) session.let { s -> if (s != null) s.callStarted() else PanelController.callSeen() } }
+                .also { try { am.addOnModeChangedListener(app.mainExecutor, it) } catch (t: Throwable) { RLog.w("handsfree_mode", t) } }
+        } else if (!wantMode && modeListener != null) {
             modeListener?.let { try { am.removeOnModeChangedListener(it) } catch (_: Throwable) {} }
             modeListener = null
         }

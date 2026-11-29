@@ -183,9 +183,7 @@ object HandOffApps {
 
     /** The default SMS app's name ("Messages"), for the card; null if there is none. */
     fun smsAppName(ctx: Context): String? = try {
-        Telephony.Sms.getDefaultSmsPackage(ctx)?.let { pkg ->
-            ctx.packageManager.getApplicationLabel(ctx.packageManager.getApplicationInfo(pkg, 0)).toString()
-        }
+        Telephony.Sms.getDefaultSmsPackage(ctx)?.let { pkg -> AppLabels.of(ctx, pkg) }
     } catch (_: Exception) { null }
 
     fun smsIntent(): Intent = Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:"))
@@ -432,6 +430,8 @@ object AppPages {
     const val FILES_PACK = "files_pack"
     /** 1.5 L6: Settings › Robot to Robot › Requests (a card's notification, the panel's Open Requests). */
     const val LINK_REQUESTS = "link_requests"
+    /** r2r-pair-walkthrough S5, S6: a pairing notice opens the walk at its stored step. */
+    const val LINK_PAIR = "link_pair"
     /** 1.3 S3.4: the import screen, for a `.robotskill` Robot Files' share target read and holds (sys SkillShareFiles). */
     const val SKILL_IMPORT = "skill_import"
     /** 1.5: What's new, from its notice after an update (update WhatsNewNotice). */
@@ -546,7 +546,7 @@ object PeopleFiles {
 
     /** The device is locked (the unlock-only key can't be used). Unknown counts as locked. */
     private fun deviceLocked(ctx: Context): Boolean =
-        try { ctx.getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked } catch (_: Exception) { true }
+        Assistant.deviceLocked(ctx)
 
     /** Turning learning on trusts the Cheogram installed then: its signer is kept again at its next notification. */
     fun forgetCheogramSigner(ctx: Context) {

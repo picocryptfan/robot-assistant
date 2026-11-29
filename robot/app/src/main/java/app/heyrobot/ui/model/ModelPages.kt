@@ -165,7 +165,8 @@ internal fun measuredHere(m: BrainModel, b: ModelBackend, snap: Snapshot): Measu
     SpeedLog.measured(snap.speeds, SpeedKey.of(m, b, if (m == BrainModel.OWN) snap.own?.sha256 else m.sha256, snap.build))
 
 /** "Thu, 11 Oct 2026, 14:05": when a problem happened. */
-private fun dateTime(t: Long): String = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(t))
+/** A time for the problem and model pages, in the phone's language as it is now (a new format each call). */
+internal fun dateTime(t: Long): String = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(t))
 
 /** Settings › Model (the Model tab until 1.4, when Files took its place: files-1.4-plan.md Q1). */
 @Composable

@@ -44,17 +44,23 @@ data class HeadsetFile(val settings: HeadsetSettings = HeadsetSettings(), val sa
 
 /**
  * Settings › Car mode's file. [on]: "Car mode" itself, off until you turn it on (and it needs a car to start by itself);
- * [settings]: its rows, the places aside (places.json).
+ * [settings]: its rows, the places aside (places.json). car-directions-3 (plan N4): [directionsSeen], the maps app whose
+ * navigation notification reached Robot; [directionsRead], the one whose notification read as a turn (Settings' hints).
  */
-data class CarFile(val on: Boolean = false, val settings: CarSettings = CarSettings()) {
-    fun encode(): String = JSONObject().put("v", VERSION).put("on", on).put("car", settings.copy(home = null, work = null).toJson()).toString()
+data class CarFile(val on: Boolean = false, val settings: CarSettings = CarSettings(), val directionsSeen: String? = null, val directionsRead: String? = null) {
+    fun encode(): String = JSONObject().put("v", VERSION).put("on", on).put("car", settings.copy(home = null, work = null).toJson()).apply {
+        directionsSeen?.let { put("directionsSeen", it) }
+        directionsRead?.let { put("directionsRead", it) }
+    }.toString()
 
     companion object {
-        const val VERSION = 1
+        /** 2 (polish-car-1): "screenOn" in place of "keepScreenOn"; a version 1 file is read by CarSettings.screenOnOf. */
+        const val VERSION = 2
 
         fun decode(json: String?): CarFile {
             val o = try { json?.let(::JSONObject) } catch (_: Exception) { null } ?: return CarFile()
-            return CarFile(o.optBoolean("on", false), CarSettings.fromJson(o.optJSONObject("car")).copy(home = null, work = null))
+            return CarFile(o.optBoolean("on", false), CarSettings.fromJson(o.optJSONObject("car")).copy(home = null, work = null),
+                o.optString("directionsSeen").ifEmpty { null }, o.optString("directionsRead").ifEmpty { null })
         }
     }
 }

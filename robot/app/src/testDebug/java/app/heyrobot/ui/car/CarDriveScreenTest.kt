@@ -28,11 +28,14 @@ import app.heyrobot.core.everyday.MusicApp
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.semantics.SemanticsProperties
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -76,23 +79,22 @@ class CarDriveScreenTest {
     private val ask = CarTurnUi(ask = CarAskUi("Call Marie Martin?"))
 
     private fun draw(s: CarScreenState) { rule.show { CarModeScreen(s, actions) } }
-    private fun noProblems() = assertEquals(emptyList<String>(), rule.touchTargetProblems())
 
     // Art: large with the words beside or under it, small beside the title; words never over it.
-    @Test fun artInTheLargePanel() { draw(CarScreenState(music = withArt, layout = big)); rule.shot("car_art"); noProblems() }
-    @Test @Config(qualifiers = FR) fun artInTheLargePanelFrench() { draw(CarScreenState(music = withArt, layout = big)); rule.shot("car_art_fr"); noProblems() }
-    @Test @Config(qualifiers = WIDE) fun artOnItsSide() { draw(CarScreenState(music = withArt, layout = big)); rule.shot("car_art_landscape"); noProblems() }
-    @Test @Config(qualifiers = WIDE_FR) fun artOnItsSideFrench() { draw(CarScreenState(music = withArt, layout = big)); rule.shot("car_art_landscape_fr"); noProblems() }
-    @Test fun artBesideTheTitle() { draw(CarScreenState(music = withArt, layout = small)); rule.shot("car_art_small"); noProblems() }
-    @Test @Config(qualifiers = HALF) fun artBesideTheMap() { draw(CarScreenState(music = withArt, layout = small, beside = true)); rule.shot("car_art_split"); noProblems() }
-    @Test @Config(qualifiers = HALF_FR) fun artBesideTheMapFrench() { draw(CarScreenState(music = withArt, layout = small, beside = true)); rule.shot("car_art_split_fr"); noProblems() }
-    @Test @Config(qualifiers = WIDE_HALF) fun artBesideTheMapOnItsSide() { draw(CarScreenState(music = withArt, layout = small, beside = true)); rule.shot("car_art_split_landscape"); noProblems() }
-    @Test @Config(qualifiers = WIDE_HALF_FR) fun artBesideTheMapOnItsSideFrench() { draw(CarScreenState(music = withArt, layout = small, beside = true)); rule.shot("car_art_split_landscape_fr"); noProblems() }
+    @Test fun artInTheLargePanel() { draw(CarScreenState(music = withArt, layout = big)); rule.shot("car_art"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun artInTheLargePanelFrench() { draw(CarScreenState(music = withArt, layout = big)); rule.shot("car_art_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE) fun artOnItsSide() { draw(CarScreenState(music = withArt, layout = big)); rule.shot("car_art_landscape"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_FR) fun artOnItsSideFrench() { draw(CarScreenState(music = withArt, layout = big)); rule.shot("car_art_landscape_fr"); rule.assertNoTouchProblems() }
+    @Test fun artBesideTheTitle() { draw(CarScreenState(music = withArt, layout = small)); rule.shot("car_art_small"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = HALF) fun artBesideTheMap() { draw(CarScreenState(music = withArt, layout = small, beside = true)); rule.shot("car_art_split"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = HALF_FR) fun artBesideTheMapFrench() { draw(CarScreenState(music = withArt, layout = small, beside = true)); rule.shot("car_art_split_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_HALF) fun artBesideTheMapOnItsSide() { draw(CarScreenState(music = withArt, layout = small, beside = true)); rule.shot("car_art_split_landscape"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_HALF_FR) fun artBesideTheMapOnItsSideFrench() { draw(CarScreenState(music = withArt, layout = small, beside = true)); rule.shot("car_art_split_landscape_fr"); rule.assertNoTouchProblems() }
 
-    @Test fun noArtShowsTheAppsIcon() { draw(CarScreenState(music = withIcon, layout = big)); rule.shot("car_no_art"); noProblems() }
-    @Test @Config(qualifiers = FR) fun noArtShowsTheAppsIconFrench() { draw(CarScreenState(music = withIcon, layout = big)); rule.shot("car_no_art_fr"); noProblems() }
-    @Test @Config(qualifiers = WIDE) fun noArtOnItsSide() { draw(CarScreenState(music = withIcon, layout = big)); rule.shot("car_no_art_landscape"); noProblems() }
-    @Test @Config(qualifiers = WIDE_FR) fun noArtOnItsSideFrench() { draw(CarScreenState(music = withIcon, layout = big)); rule.shot("car_no_art_landscape_fr"); noProblems() }
+    @Test fun noArtShowsTheAppsIcon() { draw(CarScreenState(music = withIcon, layout = big)); rule.shot("car_no_art"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun noArtShowsTheAppsIconFrench() { draw(CarScreenState(music = withIcon, layout = big)); rule.shot("car_no_art_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE) fun noArtOnItsSide() { draw(CarScreenState(music = withIcon, layout = big)); rule.shot("car_no_art_landscape"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_FR) fun noArtOnItsSideFrench() { draw(CarScreenState(music = withIcon, layout = big)); rule.shot("car_no_art_landscape_fr"); rule.assertNoTouchProblems() }
 
     // The picture is the card, not an icon in it (the user, 2 Nov 2026).
     private fun artNode() = rule.onNodeWithContentDescription("Album art", substring = true, useUnmergedTree = true).fetchSemanticsNode()
@@ -122,7 +124,7 @@ class CarDriveScreenTest {
         rule.onNodeWithText("Harvest Moon", useUnmergedTree = true).fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
         assertEquals(Color.White, results.first().layoutInput.style.color)
         rule.shot(name)
-        noProblems()
+        rule.assertNoTouchProblems()
     }
     @Test fun overAWhitePicture() = over(android.graphics.Color.WHITE, dark = false, "car_art_white")
     @Test fun overAWhitePictureDark() = over(android.graphics.Color.WHITE, dark = true, "car_art_white_dark")
@@ -154,10 +156,10 @@ class CarDriveScreenTest {
         assertEquals(listOf("open"), calls)
         rule.shot("car_choose_line")
     }
-    @Test @Config(qualifiers = FR) fun noMusicAppChosenAsksForOneFrench() { draw(CarScreenState(layout = big)); rule.onNodeWithText("Choisis ton appli de musique").assertExists(); rule.shot("car_choose_line_fr"); noProblems() }
-    @Test @Config(qualifiers = HALF) fun chooseLineBesideTheMap() { draw(CarScreenState(layout = small, beside = true)); rule.shot("car_choose_line_split"); noProblems() }
-    @Test @Config(qualifiers = WIDE) fun chooseLineOnItsSide() { draw(CarScreenState(layout = big)); rule.shot("car_choose_line_landscape"); noProblems() }
-    @Test @Config(qualifiers = WIDE_HALF_FR) fun chooseLineBesideTheMapOnItsSideFrench() { draw(CarScreenState(layout = small, beside = true)); rule.shot("car_choose_line_split_landscape_fr"); noProblems() }
+    @Test @Config(qualifiers = FR) fun noMusicAppChosenAsksForOneFrench() { draw(CarScreenState(layout = big)); rule.onNodeWithText("Choisis ton appli de musique").assertExists(); rule.shot("car_choose_line_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = HALF) fun chooseLineBesideTheMap() { draw(CarScreenState(layout = small, beside = true)); rule.shot("car_choose_line_split"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE) fun chooseLineOnItsSide() { draw(CarScreenState(layout = big)); rule.shot("car_choose_line_landscape"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_HALF_FR) fun chooseLineBesideTheMapOnItsSideFrench() { draw(CarScreenState(layout = small, beside = true)); rule.shot("car_choose_line_split_landscape_fr"); rule.assertNoTouchProblems() }
 
     // Listening and reply lines.
     private val listeningNow = CarScreenState(music = song, layout = small, turn = listening)
@@ -165,18 +167,18 @@ class CarDriveScreenTest {
     @Test fun listeningLine() {
         draw(listeningNow)
         rule.onNodeWithText("what's the weather like in").assertExists()
-        // Talk says so to a screen reader, and has no words on it.
-        rule.onNodeWithContentDescription("Listening…").assertExists()
+        // Talk says so to a screen reader, as its state after its name (polish-car-2 T-1), and has no words on it.
+        rule.onNode(hasContentDescription("Talk") and SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Listening…")).assertExists()
         rule.shot("car_listening")
-        noProblems()
+        rule.assertNoTouchProblems()
     }
-    @Test @Config(qualifiers = FR) fun listeningLineFrench() { draw(listeningNow.copy(turn = CarTurnUi(listening = true))); rule.onNodeWithText("À l’écoute…").assertExists(); rule.shot("car_listening_fr"); noProblems() }
-    @Test @Config(qualifiers = HALF) fun listeningBesideTheMap() { draw(listeningNow.copy(beside = true)); rule.shot("car_listening_split"); noProblems() }
-    @Test @Config(qualifiers = WIDE) fun listeningOnItsSide() { draw(listeningNow); rule.shot("car_listening_landscape"); noProblems() }
-    @Test fun replyLine() { draw(replyNow); rule.shot("car_reply"); noProblems() }
-    @Test @Config(qualifiers = FR) fun replyLineFrench() { draw(replyNow.copy(turn = CarTurnUi(words = "Il fait 12 degrés à Halifax, avec un peu de pluie en fin de journée et du vent."))); rule.shot("car_reply_fr"); noProblems() }
-    @Test @Config(qualifiers = HALF) fun replyBesideTheMap() { draw(replyNow.copy(beside = true)); rule.shot("car_reply_split"); noProblems() }
-    @Test @Config(qualifiers = WIDE_HALF_FR) fun replyBesideTheMapOnItsSideFrench() { draw(replyNow.copy(beside = true, turn = CarTurnUi(words = "Il fait 12 degrés à Halifax, avec un peu de pluie en fin de journée et du vent."))); rule.shot("car_reply_split_landscape_fr"); noProblems() }
+    @Test @Config(qualifiers = FR) fun listeningLineFrench() { draw(listeningNow.copy(turn = CarTurnUi(listening = true))); rule.onNodeWithText("À l’écoute…").assertExists(); rule.shot("car_listening_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = HALF) fun listeningBesideTheMap() { draw(listeningNow.copy(beside = true)); rule.shot("car_listening_split"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE) fun listeningOnItsSide() { draw(listeningNow); rule.shot("car_listening_landscape"); rule.assertNoTouchProblems() }
+    @Test fun replyLine() { draw(replyNow); rule.shot("car_reply"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun replyLineFrench() { draw(replyNow.copy(turn = CarTurnUi(words = "Il fait 12 degrés à Halifax, avec un peu de pluie en fin de journée et du vent."))); rule.shot("car_reply_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = HALF) fun replyBesideTheMap() { draw(replyNow.copy(beside = true)); rule.shot("car_reply_split"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_HALF_FR) fun replyBesideTheMapOnItsSideFrench() { draw(replyNow.copy(beside = true, turn = CarTurnUi(words = "Il fait 12 degrés à Halifax, avec un peu de pluie en fin de journée et du vent."))); rule.shot("car_reply_split_landscape_fr"); rule.assertNoTouchProblems() }
 
     // Yes and Cancel.
     private val askNow = CarScreenState(music = song, layout = small, turn = ask)
@@ -186,7 +188,7 @@ class CarDriveScreenTest {
         rule.onNodeWithContentDescription("Cancel").assertHeightIsAtLeast(72.dp).performClick()
         assertEquals(listOf("yes", "cancel"), calls)
         rule.shot("car_ask")
-        noProblems()
+        rule.assertNoTouchProblems()
     }
     @Test fun aCardComesBeforeASheet() {
         draw(askNow.copy(sheet = CarSheet.Apps(emptyList())))
@@ -204,12 +206,12 @@ class CarDriveScreenTest {
         rule.onNodeWithContentDescription("Cancel").assertExists()
     }
     // fix-car-long-card: a long card scrolls in the pane, whole; one only a tap answers says Approve.
-    @Test fun aLongCardThatTakesATapShowsWholeWithApprove() { draw(askNow.copy(turn = CarTurnUi(ask = CarAskUi("Run in Termux?\n" + "ls -la ".repeat(40), whole = false, tapOnly = true)))); rule.onNodeWithContentDescription("Approve").assertExists(); rule.onNodeWithContentDescription("Cancel").assertExists(); noProblems() }
-    @Test @Config(qualifiers = FR) fun aLongCardThatTakesATapFrench() { draw(askNow.copy(turn = CarTurnUi(ask = CarAskUi("Lancer dans Termux ?\n" + "ls -la ".repeat(40), whole = false, tapOnly = true)))); rule.onNodeWithContentDescription("Approuver").assertExists(); noProblems() }
-    @Test @Config(qualifiers = FR) fun yesAndCancelFrench() { draw(askNow.copy(turn = CarTurnUi(ask = CarAskUi("Appeler Marie Martin ?")))); rule.onNodeWithContentDescription("Oui").assertExists(); rule.shot("car_ask_fr"); noProblems() }
-    @Test @Config(qualifiers = HALF) fun yesAndCancelBesideTheMap() { draw(askNow.copy(beside = true)); rule.shot("car_ask_split"); noProblems() }
-    @Test @Config(qualifiers = WIDE) fun yesAndCancelOnItsSide() { draw(askNow); rule.shot("car_ask_landscape"); noProblems() }
-    @Test @Config(qualifiers = WIDE_HALF_FR) fun yesAndCancelBesideTheMapOnItsSideFrench() { draw(askNow.copy(beside = true, turn = CarTurnUi(ask = CarAskUi("Appeler Marie Martin ?")))); rule.shot("car_ask_split_landscape_fr"); noProblems() }
+    @Test fun aLongCardThatTakesATapShowsWholeWithApprove() { draw(askNow.copy(turn = CarTurnUi(ask = CarAskUi("Run in Termux?\n" + "ls -la ".repeat(40), whole = false, tapOnly = true)))); rule.onNodeWithContentDescription("Approve").assertExists(); rule.onNodeWithContentDescription("Cancel").assertExists(); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun aLongCardThatTakesATapFrench() { draw(askNow.copy(turn = CarTurnUi(ask = CarAskUi("Lancer dans Termux ?\n" + "ls -la ".repeat(40), whole = false, tapOnly = true)))); rule.onNodeWithContentDescription("Approuver").assertExists(); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun yesAndCancelFrench() { draw(askNow.copy(turn = CarTurnUi(ask = CarAskUi("Appeler Marie Martin ?")))); rule.onNodeWithContentDescription("Oui").assertExists(); rule.shot("car_ask_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = HALF) fun yesAndCancelBesideTheMap() { draw(askNow.copy(beside = true)); rule.shot("car_ask_split"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE) fun yesAndCancelOnItsSide() { draw(askNow); rule.shot("car_ask_landscape"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_HALF_FR) fun yesAndCancelBesideTheMapOnItsSideFrench() { draw(askNow.copy(beside = true, turn = CarTurnUi(ask = CarAskUi("Appeler Marie Martin ?")))); rule.shot("car_ask_split_landscape_fr"); rule.assertNoTouchProblems() }
 
     // What Robot has to say takes the information panel for a few seconds: no strip at the top.
     @Test fun whatRobotSaysIsInTheInformationPanel() {
@@ -257,12 +259,12 @@ class CarDriveScreenTest {
         rule.onNodeWithContentDescription("Close").performClick()
         assertEquals(listOf("pick org.example.bus", "pick org.example.gas", "close"), calls)
         rule.shot("car_apps_some")
-        noProblems()
+        rule.assertNoTouchProblems()
     }
     @Test @Config(qualifiers = HALF_FR) fun appsBesideTheMapFrench() {
         draw(CarScreenState(beside = true, sheet = CarSheet.Apps(listOf(CarAppRow("org.example.bus", "Horaire des autobus", art)))))
         rule.shot("car_apps_split_fr")
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 
     // Music or podcasts.
@@ -273,12 +275,12 @@ class CarDriveScreenTest {
         rule.onNodeWithContentDescription("Podcast app").assertHeightIsAtLeast(72.dp).performClick()
         assertEquals(listOf("pick org.example.music", "pick org.example.pods"), calls)
         rule.shot("car_music_or_podcasts")
-        noProblems()
+        rule.assertNoTouchProblems()
     }
     @Test @Config(qualifiers = WIDE_HALF_FR) fun musicOrPodcastsBesideTheMapFrench() {
         draw(CarScreenState(beside = true, sheet = CarSheet.MusicOrPodcasts(CarAppRow("a.b", "Appli radio", art), CarAppRow("c.d", "Appli balados", art))))
         rule.shot("car_music_or_podcasts_split_landscape_fr")
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 
     // The way back to the map, in the fourth button's place or in the information panel.
@@ -300,7 +302,7 @@ class CarDriveScreenTest {
     }
     @Test @Config(qualifiers = HALF) fun afterARouteItReadsBackToDirections() {
         draw(CarScreenState(music = song, beside = true, directions = true, back = CarBeside.Back.FOURTH))
-        rule.onNodeWithContentDescription("Back to directions").assertExists()
+        rule.onNodeWithContentDescription("Back to map").assertExists()
     }
     @Test @Config(qualifiers = HALF) fun mapIsGoneOnceTheMapIsBack() {
         draw(CarScreenState(music = song, beside = true, back = CarBeside.Back.NONE))

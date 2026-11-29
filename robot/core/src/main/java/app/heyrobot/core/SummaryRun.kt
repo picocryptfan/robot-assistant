@@ -149,8 +149,8 @@ object SummaryCheckFor {
     fun links(summary: String, meta: TranscriptMeta, t: Transcript, zone: ZoneId): List<Pair<IntRange, Int>> {
         val byTime = LinkedHashMap<String, Int>()
         for (l in t.lines.sortedBy { it.t0 }) byTime.putIfAbsent(TranscriptExport.clock(meta, l.t0, zone), l.i)
-        return Regex("""\[(\d{1,2}):(\d{2})]""").findAll(summary).mapNotNull { m ->
-            val key = m.groupValues[1].padStart(2, '0') + ":" + m.groupValues[2]
+        return SummaryCheck.TIME_REF.findAll(summary).mapNotNull { m ->
+            val key = SummaryCheck.key(m)
             byTime[key]?.let { m.range to it }
         }.toList()
     }

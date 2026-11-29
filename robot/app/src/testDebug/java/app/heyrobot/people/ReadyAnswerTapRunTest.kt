@@ -7,18 +7,15 @@ import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import app.heyrobot.core.i18n.ReadyStrings
+import app.heyrobot.lock.clearLocks
+import app.heyrobot.lock.writeLockOnNow
 import app.heyrobot.sys.AppLanguage
 import java.time.Duration
 import android.service.notification.StatusBarNotification
 import androidx.test.core.app.ApplicationProvider
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.i18n.Langs
-import app.heyrobot.core.lock.LockFile
 import app.heyrobot.core.lock.LockFor
-import app.heyrobot.core.lock.LockRule
-import app.heyrobot.core.lock.LockSettings
-import app.heyrobot.core.lock.PhoneLock
-import app.heyrobot.core.TimeWindow
 import app.heyrobot.core.messages.ActionRef
 import app.heyrobot.core.messages.IncomingMessage
 import app.heyrobot.core.messages.MessageApp
@@ -28,13 +25,11 @@ import app.heyrobot.core.messages.ReadyAnswerSettings
 import app.heyrobot.core.messages.ReadySource
 import app.heyrobot.core.messages.ReplyOutcome
 import app.heyrobot.lock.LockEngine
-import app.heyrobot.lock.LockStore
 import app.heyrobot.lock.PhoneLockNow
 import app.heyrobot.sys.LockShade
 import app.heyrobot.sys.ReadyAnswerStore
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -42,10 +37,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.io.File
-import java.time.DayOfWeek
-import java.time.LocalTime
-import java.time.temporal.ChronoUnit
 
 /** review-ready-answers-b: the draft's notice and its Send, with Android's own notification classes. */
 @RunWith(RobolectricTestRunner::class)
@@ -63,15 +54,11 @@ class ReadyAnswerTapRunTest {
     @Before fun on() { ReadyAnswerStore.save(ctx, ReadyAnswerSettings(on = true)) }
 
     @After fun lockOff() {
-        File(LockStore.dir(ctx), LockStore.STATE).delete()
-        File(LockStore.dir(ctx), LockStore.LOCKS).delete()
-        LockEngine.refresh(ctx)
+        ctx.clearLocks()
     }
 
     private fun lockOn(who: LockFor) {
-        val t = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
-        val l = PhoneLock("lk_ready0", "Homework", LockRule.Time(TimeWindow(t.minusHours(1), t.plusHours(1)), DayOfWeek.entries.toSet()))
-        assertNotNull(LockStore.editLocks(ctx) { LockFile(LockSettings(on = true, forWho = who), listOf(l)) })
+        ctx.writeLockOnNow("lk_ready0", who = who)
         LockEngine.refresh(ctx)
         assertTrue(PhoneLockNow.on(ctx))
     }

@@ -7,6 +7,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.Assert.assertNotNull
+import org.json.JSONObject
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -78,7 +80,7 @@ class LockScheduleTest {
         assertEquals(1, LockSchedule.refresh(f, ended, clocks(at(2026, 10, 25, 23))).state.active.size)
         // Skipped before it starts.
         val skipped = LockSchedule.skipNext(bedtime, LockState(), at(2026, 10, 18, 21, 55))
-        assertEquals(LocalDate.of(2026, 10, 18), skipped.skip["lk_bed0"])
+        assertEquals(setOf(LocalDate.of(2026, 10, 18)), skipped.skip["lk_bed0"])
         assertTrue(LockSchedule.refresh(f, skipped, clocks(at(2026, 10, 18, 22, 1))).state.active.isEmpty())
         // Old skips are dropped.
         assertTrue(LockSchedule.refresh(f, skipped, clocks(at(2026, 10, 25, 12))).state.skip.isEmpty())
@@ -207,5 +209,77 @@ class LockScheduleTest {
         assertTrue(LockSchedule.wantsEvents(f, s, during))
         assertEquals("lk_bed0", LockSchedule.nextLock(f, LockState(), at(2026, 10, 19, 8))!!.lock.id)
         assertNull(LockSchedule.nextAlarm(file(), LockState(), c))
+    }
+
+
+    // fix-cr-14-a, m24-1: each lock must keep every skipped date. 2026-10-18 is a Sunday; the lock comes on every night.
+    private val nightly = time("lk_bed1", 22, 7)
+    private fun startedAt(f: LockFile, s: LockState, now: ZonedDateTime) = LockSchedule.refresh(f, s, clocks(now))
+
+    // m24-1: ended early with the code at 22:30, then "skip Bedtime" (the next one, Monday's). Fails on the base: skipNext
+    // writes Monday over Sunday's early end, so the refresh LockEngine.skip runs right after starts tonight's lock again.
+    @Test fun anEarlyEndThenASkipOfTheNextLeavesBothOff() {
+        val f = file(nightly)
+        val on = startedAt(f, LockState(), at(2026, 10, 18, 22, 1)).state
+        val ended = LockSchedule.endAll(on, clocks(at(2026, 10, 18, 22, 30)))
+        val skipped = LockSchedule.skipNext(nightly, ended, at(2026, 10, 18, 22, 31))
+        val now = startedAt(f, skipped, at(2026, 10, 18, 22, 31))
+        assertTrue("tonight's lock came back on after the skip", now.started.isEmpty() && now.state.active.isEmpty())
+        val night = startedAt(f, now.state, at(2026, 10, 19, 1))
+        assertTrue("tonight's lock came back on at 01:00", night.state.active.isEmpty())
+        val monday = startedAt(f, night.state, at(2026, 10, 19, 22, 30))
+        assertTrue("Monday's skipped lock came on", monday.started.isEmpty())
+        // Tuesday's isn't skipped, and "the next one" names it.
+        assertEquals(at(2026, 10, 20, 22).toInstant(), LockSchedule.nextLock(f, night.state, at(2026, 10, 19, 1))?.start?.toInstant())
+        assertEquals(listOf("lk_bed1"), startedAt(f, monday.state, at(2026, 10, 20, 22, 5)).started.map { it.lock })
+    }
+
+    // m24-1: the other order, "skip the next one" while tonight's is on, then ended with the code. Fails on the base: endAll
+    // writes Sunday over Monday's skip, so Monday's lock starts.
+    @Test fun aSkipOfTheNextThenAnEarlyEndLeavesBothOff() {
+        val f = file(nightly)
+        val on = startedAt(f, LockState(), at(2026, 10, 18, 22, 5)).state
+        val skipped = LockSchedule.skipNext(nightly, on, at(2026, 10, 18, 22, 10))
+        val ended = LockSchedule.endAll(skipped, clocks(at(2026, 10, 18, 22, 30)))
+        val now = startedAt(f, ended, at(2026, 10, 18, 22, 31))
+        assertTrue("tonight's lock came back on", now.state.active.isEmpty())
+        val monday = startedAt(f, startedAt(f, now.state, at(2026, 10, 19, 6)).state, at(2026, 10, 19, 22, 30))
+        assertTrue("Monday's skipped lock came on", monday.started.isEmpty())
+        assertEquals(listOf("lk_bed1"), startedAt(f, monday.state, at(2026, 10, 20, 22, 5)).started.map { it.lock })
+    }
+
+    // m24-1: "Skip this time" on the warning, then "skip the next one" by voice: tonight's and Monday's both skipped. Fails on
+    // the base: the second skip takes Monday and replaces Sunday, so tonight's lock starts.
+    @Test fun twoSkipsInARowSkipTwoNights() {
+        val f = file(nightly)
+        val first = LockSchedule.skipNext(nightly, LockState(), at(2026, 10, 18, 21, 50))
+        val second = LockSchedule.skipNext(nightly, first, at(2026, 10, 18, 21, 51))
+        val sunday = startedAt(f, second, at(2026, 10, 18, 22, 1))
+        assertTrue("Sunday's skipped lock came on", sunday.started.isEmpty())
+        val monday = startedAt(f, sunday.state, at(2026, 10, 19, 22, 1))
+        assertTrue("Monday's skipped lock came on", monday.started.isEmpty())
+        assertEquals(listOf("lk_bed1"), startedAt(f, monday.state, at(2026, 10, 20, 22, 1)).started.map { it.lock })
+    }
+
+    // m24-1: the state file (LockCodec) keeps both dates across a restart of the service. Fails on the base (the skip
+    // already replaced the early end before the file is written; with only the fix in LockSchedule it fails on the codec).
+    @Test fun bothSkipsSurviveTheStateFile() {
+        val f = file(nightly)
+        val on = startedAt(f, LockState(), at(2026, 10, 18, 22, 1)).state
+        val both = LockSchedule.skipNext(nightly, LockSchedule.endAll(on, clocks(at(2026, 10, 18, 22, 30))), at(2026, 10, 18, 22, 31))
+        val read = LockCodec.decodeState(LockCodec.encodeState(both))!!
+        assertTrue("tonight's lock came back on after a reread", startedAt(f, read, at(2026, 10, 18, 23)).state.active.isEmpty())
+        assertTrue("Monday's lock came on after a reread", startedAt(f, read, at(2026, 10, 19, 22, 30)).started.isEmpty())
+    }
+
+    // m24-1 guard: a 1.4.2 state file holds one date per lock ("skip":{"lk_bed1":"2026-10-18"}) and must still read and hold.
+    // Passes on the base (a guard for the new array form, not a sign of the bug).
+    @Test fun aStateFileFrom142WithOneSkipStillReads() {
+        val f = file(nightly)
+        val old = JSONObject(LockCodec.encodeState(LockState())).put("skip", JSONObject().put("lk_bed1", "2026-10-18")).toString()
+        val read = LockCodec.decodeState(old)
+        assertNotNull("a 1.4.2 state file read as damaged", read)
+        assertTrue(startedAt(f, read!!, at(2026, 10, 18, 22, 30)).state.active.isEmpty())
+        assertEquals(listOf("lk_bed1"), startedAt(f, read, at(2026, 10, 19, 22, 30)).started.map { it.lock })
     }
 }

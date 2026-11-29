@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant
 
-import android.Manifest
+import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -15,15 +15,19 @@ import app.heyrobot.core.RLog
 import app.heyrobot.core.i18n.Langs
 import app.heyrobot.core.i18n.LinkStrings
 import app.heyrobot.core.link.DeskYes
+import app.heyrobot.core.link.PairWalk
 import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.files.PeerArrivals
 import app.heyrobot.core.link.XferPaths
 import app.heyrobot.core.link.XferState
+import app.heyrobot.link.LinkCalendar
 import app.heyrobot.link.arrivalKeys
 import app.heyrobot.sys.FilesIntake
+import app.heyrobot.sys.Notices
 import app.heyrobot.sys.RobotFiles
 import app.heyrobot.core.link.DeskCard
 import app.heyrobot.core.link.DeskChoice
+import app.heyrobot.core.link.DeskAnswer
 import app.heyrobot.core.link.DeskNotice
 import app.heyrobot.core.link.DeskNoticeKind
 import app.heyrobot.core.link.DeskReplies
@@ -39,6 +43,7 @@ import app.heyrobot.core.VoiceEvent
 import app.heyrobot.core.VoiceLog
 import app.heyrobot.sys.AppLanguage
 import app.heyrobot.sys.AppPages
+import app.heyrobot.sys.PairHoldService
 import app.heyrobot.lock.PhoneLockNow
 import app.heyrobot.sys.Assistant
 import app.heyrobot.sys.LinkShade
@@ -144,7 +149,7 @@ object LinkNotices {
             shareLists(ctx, client)
             val now = synchronized(pending) { pending.toList().also { pending.clear() } }
             val owed = LinkShade.replyOwed(ctx)
-            if (now.isEmpty() && n.waiting == 0 && !owed) return
+            if (now.isEmpty() && n.waiting == 0 && !owed && !WalkHeld.any()) return
             if (!allowed(ctx)) return
             val l = AppLanguage.langs(ctx)
             val views = client.pairings().orEmpty()
@@ -159,9 +164,11 @@ object LinkNotices {
             }
             for (x in now.filter { it.kind != DeskNoticeKind.HANDLED && it.kind != DeskNoticeKind.CARDS && it.kind != DeskNoticeKind.REPLIED }) {
                 log(x)
+                if (x.kind == DeskNoticeKind.PAIRED && walkMoved(ctx, client, x.pairing, name(x.pairing), l)) continue
                 val text = news(x, name(x.pairing)) ?: continue
                 post(ctx, newsId(x.kind), text.render(l), null, emptyList())
             }
+            for (p in WalkHeld.due()) if (now.none { it.kind == DeskNoticeKind.PAIRED && it.pairing == p }) walkMoved(ctx, client, p, name(p), l)
             // L7: their Robots' answers: in the panel when it's open (PanelLink), else one notification, then said.
             if (owed || now.any { it.kind == DeskNoticeKind.REPLIED }) {
                 if (PanelController.shown) VoiceHub.main.post { PanelController.linkChanged() } else replies(ctx, client, l, views, people)
@@ -252,21 +259,13 @@ object LinkNotices {
         val title = LinkStrings.cardsFrom(total, "name" to name).render(l)
         val text = LinkCardText.summary(first.request, name, ZoneId.systemDefault()).render(l)
         val actions = if (total == 1) listOfNotNull(
-            LinkCardText.yes(buttonYes(first.yes))?.let { it.render(l) to Held(first.id, DeskChoice.YES, System.currentTimeMillis() + TTL_MS) },
+            LinkCardText.yes(buttonYes(first.yes), first.request, ZoneId.systemDefault(), System.currentTimeMillis() / 1000) { LinkCalendar(ctx).canAlert() }?.let { it.render(l) to Held(first.id, DeskChoice.YES, System.currentTimeMillis() + TTL_MS) },
             LinkStrings.decline().render(l) to Held(first.id, DeskChoice.DECLINE, System.currentTimeMillis() + TTL_MS)) else emptyList()
         synchronized(held) { shown = text to actions }
         post(ctx, CARDS_ID, title, text, actions)
     }
 
-    private fun allowed(ctx: Context): Boolean = try {
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        channel(ctx)
-        Assistant.granted(ctx, Manifest.permission.POST_NOTIFICATIONS) && nm.areNotificationsEnabled() &&
-            nm.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
-    } catch (t: Throwable) {
-        RLog.w("link_notice_allowed", t)
-        false
-    }
+    private fun allowed(ctx: Context): Boolean = Notices.allowed(ctx, CHANNEL, "link_notice_allowed", ::channel) // l10n: not text (a log tag)
 
     private fun channel(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -276,12 +275,51 @@ object LinkNotices {
         })
     }
 
-    /** False: it isn't up. */
-    private fun post(ctx: Context, id: Int, title: String, text: String?, actions: List<Pair<String, Held>>): Boolean {
+    /**
+     * r2r-pair-walkthrough S5, S6: a pairing whose walk is still open moved on (their hello taken, their answer in), so
+     * "Finish pairing", whose tap opens the walk, in place of "Paired with". After the 3-minute hold this is the only one;
+     * while the hold lasts it posts the same id, so one notice and one alert. While a page of Robot's shows it is held, and
+     * posted at the first pass with none (a pass every [HELD_RETRY_MS] while one waits), while its walk is still open. True:
+     * it was the walk's.
+     */
+    private fun walkMoved(ctx: Context, client: LinkClient, pairing: String, name: Phrase, l: Langs): Boolean {
+        val w = client.walks()?.get(pairing)?.takeIf { it.open } ?: return false
+        if (!WalkHeld.offer(pairing, mainShown(ctx))) { retryHeld(); return true }
+        val text = if (w.role == PairWalk.C) LinkStrings.walkSomeoneUsed() else LinkStrings.walkTheyAnswered("name" to name)
+        post(ctx, PairHoldService.MOVED_ID, text.render(l), null, emptyList(), AppPages.LINK_PAIR)
+        return true
+    }
+
+    /** Item 3: walk news held while a page of Robot's is in front, never dropped: each pass offers it again. */
+    internal object WalkHeld {
+        private val held = LinkedHashSet<String>()
+        /** [pairing]'s walk moved while a page is in front ([front]): true when it posts now, else it waits for [due]. */
+        fun offer(pairing: String, front: Boolean): Boolean = synchronized(held) {
+            if (front) { if (held.size < MAX_HELD) held += pairing; false } else { held -= pairing; true }
+        }
+        /** What waits, taken off: the pass offers each again. */
+        fun due(): List<String> = synchronized(held) { held.toList().also { held.clear() } }
+        fun any(): Boolean = synchronized(held) { held.isNotEmpty() }
+        private const val MAX_HELD = 50
+    }
+    private val retrying = java.util.concurrent.atomic.AtomicBoolean(false)
+    private const val HELD_RETRY_MS = 30_000L
+    /** One pass again in [HELD_RETRY_MS] while walk news waits (nothing else tells :voice that Robot's page left). */
+    private fun retryHeld() { if (retrying.compareAndSet(false, true)) VoiceHub.main.postDelayed({ retrying.set(false); kick() }, HELD_RETRY_MS) }
+
+    /** Main's process has a page in front (its own uid's processes only); unknown counts as not. */
+    private fun mainShown(ctx: Context): Boolean = try {
+        ctx.getSystemService(ActivityManager::class.java)?.runningAppProcesses?.any {
+            it.processName == ctx.packageName && it.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        } == true
+    } catch (_: Throwable) { false }
+
+    /** False: it isn't up. [page]: what its tap opens. */
+    private fun post(ctx: Context, id: Int, title: String, text: String?, actions: List<Pair<String, Held>>, page: String = AppPages.LINK_REQUESTS): Boolean {
         // F116: a lock that started while this pass ran; LinkShade has just taken these off and they wait for the end of it.
         if ((id == CARDS_ID || id == REPLIED_ID) && PhoneLockNow.on(ctx)) return false
         val open = PendingIntent.getActivity(ctx, id, Intent().setClassName(ctx.packageName, "app.heyrobot.ui.MainActivity") // l10n: not text (a class name)
-            .putExtra(AppPages.EXTRA, AppPages.LINK_REQUESTS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+            .putExtra(AppPages.EXTRA, page).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val l = AppLanguage.langs(ctx)
         val public = Notification.Builder(ctx, CHANNEL).setSmallIcon(R.drawable.ic_robot).setContentTitle(LinkStrings.notePublic().render(l)).build()
         val b = Notification.Builder(ctx, CHANNEL)
@@ -325,7 +363,7 @@ object LinkNotices {
             // F99: first, so the notice and its token last until the phone is open.
             if (Assistant.locked(ctx)) return@execute
             val client = LinkClient(ctx)
-            try { tap(ctx, token) { card, choice -> client.answer(card, choice) } } finally { client.close() }
+            try { tapHow(ctx, token) { card, choice -> client.answerHow(card, choice) } } finally { client.close() }
         }
     }
 
@@ -333,12 +371,18 @@ object LinkNotices {
      * The tap on [token], on the worker. Its token is spent only by an answer that went: when one doesn't, the notice says so and
      * keeps its buttons, so another tap tries again. True when it was answered.
      */
-    internal fun tap(ctx: Context, token: String, answer: (String, DeskChoice) -> Boolean): Boolean {
+    internal fun tap(ctx: Context, token: String, answer: (String, DeskChoice) -> Boolean): Boolean =
+        tapHow(ctx, token) { card, choice -> if (answer(card, choice)) DeskAnswer.DONE else DeskAnswer.NOT }
+
+    /** polish-r2r-4 P-4.1: [tap] with how it went (core DeskAnswer): a yes not on your calendar leaves a notice that says so. */
+    internal fun tapHow(ctx: Context, token: String, answer: (String, DeskChoice) -> Int): Boolean {
         val h = synchronized(held) { held[token] } ?: return false
         if (h.until < System.currentTimeMillis()) { synchronized(held) { held.remove(token) }; return false }
-        if (answer(h.card, h.choice)) {
+        val how = answer(h.card, h.choice)
+        if (how != DeskAnswer.NOT) {
             synchronized(held) { held.remove(token) }
-            cancel(ctx, CARDS_ID)
+            if (how == DeskAnswer.NO_CALENDAR) post(ctx, CARDS_ID, LinkStrings.acceptedNoCalendar().render(AppLanguage.langs(ctx)), null, emptyList())
+            else cancel(ctx, CARDS_ID)
             return true
         }
         val (text, actions) = synchronized(held) { shown } ?: (null to emptyList())

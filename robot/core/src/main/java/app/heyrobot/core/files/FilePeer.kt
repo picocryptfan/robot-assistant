@@ -41,6 +41,13 @@ class PeerOrigin(val pairing: String, val mode: Int, val why: String, val fields
 data class PeerSays(val key: String, val said: String, val reads: String?, val differs: Boolean = false)
 
 object FilePeer {
+    /**
+     * files-1.5-link job 6: the send card's line for a Robot paired over Anonymous mode, where a file takes much longer
+     * (Tor only, never direct); none for any other mode. How the file is sent doesn't change.
+     */
+    fun sendNote(mode: app.heyrobot.core.link.LinkMode): app.heyrobot.core.i18n.Phrase? =
+        if (mode == app.heyrobot.core.link.LinkMode.ANONYMOUS) app.heyrobot.core.i18n.LinkStrings.sendSlowAnonymous() else null
+
     /** A field holding what the other Robot said: this and the usual field's name. */
     const val PREFIX = "peer_" // l10n: not text (a field's code)
     private const val PEER = "peer" // l10n: not text (an index key)
@@ -54,6 +61,30 @@ object FilePeer {
 
     /** An entry's keys for [o], beside its known ones. */
     internal fun extra(o: PeerOrigin): Map<String, Any?> = mapOf(PEER to o.pairing, MODE to o.mode.toString(), WHY to o.why)
+
+    private const val SENT = "sent" // l10n: not text (an index key)
+    private const val OFFER = "offer" // l10n: not text (an index key)
+
+    /** The sends an entry keeps, newest last. */
+    const val MAX_SENDS = 20
+
+    /** One send of a file to another Robot, kept on its entry: the pairing, and the offer's id (null when the send gave none). */
+    data class Send(val pairing: String, val offer: String?)
+
+    /** files-1.5-link: the sends kept on [e], oldest first (Robot Files sent it; a person's page opens it from there). */
+    fun sends(e: FileEntry): List<Send> = (e.extra[SENT] as? List<*>).orEmpty().mapNotNull { m ->
+        val one = m as? Map<*, *> ?: return@mapNotNull null
+        Send(one[PEER] as? String ?: return@mapNotNull null, one[OFFER] as? String)
+    }
+
+    /** [index] with a send of [id] to [pairing] kept on its entry ([offer]: the offer's id); unchanged when the entry is gone. */
+    fun recordSent(index: FileIndex, id: FileId, pairing: String, offer: String?): FileIndex {
+        if (index.entry(id) == null) return index
+        val one = if (offer == null) mapOf(PEER to pairing) else mapOf(PEER to pairing, OFFER to offer)
+        return index.copy(entries = index.entries.map { e ->
+            if (e.id != id) e else e.copy(extra = e.extra + (SENT to ((e.extra[SENT] as? List<*>).orEmpty() + listOf(one)).takeLast(MAX_SENDS)))
+        })
+    }
 
     /** The pairing a file came through, or null for one that didn't come from another Robot. */
     fun peerOf(e: FileEntry): String? = (e.extra[PEER] as? String)?.takeIf { e.from.source == FileSource.ROBOT }

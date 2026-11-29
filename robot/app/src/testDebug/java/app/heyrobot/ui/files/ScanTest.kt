@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.files
 
+import app.heyrobot.ui.testing.await
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -30,7 +31,7 @@ import app.heyrobot.sys.SoftFileKeystore
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -105,14 +106,7 @@ class ScanTest {
         next?.invoke(bytes, i) ?: IntakeStep.Failed(IntakeProblem.IO)
     }, anyway = { IntakeStep.Failed(IntakeProblem.IO) }, drop = { dropped += it }, changed = { changed++ }, langs = { Langs.EN }, now = { 1_792_000_000_000L })
 
-    private fun waitUi(m: ScanModel, ok: (ScanUi) -> Boolean): ScanUi {
-        val end = System.nanoTime() + 10_000_000_000L
-        while (System.nanoTime() < end) {
-            if (ok(m.ui)) return m.ui
-            Thread.sleep(10)
-        }
-        throw AssertionError("ui is ${m.ui}")
-    }
+    private fun waitUi(m: ScanModel, ok: (ScanUi) -> Boolean): ScanUi = await(read = { m.ui }, ok = ok)
 
     private fun corners(m: ScanModel) = waitUi(m) { it is ScanUi.Corners } as ScanUi.Corners
     private fun ready(m: ScanModel) = waitUi(m) { it is ScanUi.Ready } as ScanUi.Ready
@@ -159,7 +153,7 @@ class ScanTest {
         assertTrue(e.name, e.name.startsWith("Scan 2026-10-14 ") && e.name.endsWith(".pdf"))
         assertArrayEquals("%PDF-1.7 scan of 2".toByteArray(), vault.open(e.id).use { it.readAll(1_000) })
         m.close()
-        Thread.sleep(100)
+        await(read = { reader.ended }) { it == 1 }
         assertEquals(1, reader.ended)
     }
 
@@ -241,7 +235,7 @@ class ScanTest {
                 val a = waitUi(m) { it is ScanUi.Asking } as ScanUi.Asking
                 assertTrue(a.where.render(Langs.EN), a.where.render(Langs.EN).startsWith("Inbox › Scan 2026-10-14 "))
                 m.close()
-                Thread.sleep(200)
+                await(read = { dropped.size }) { it == 1 }
                 assertEquals(1, dropped.size)
             }
         }
@@ -264,7 +258,7 @@ class ScanTest {
         val m = model()
         screen(m)
         rule.onNodeWithText("Take a photo of the first page, flat and in good light. You set its corners next.").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_scan")
         m.photo(byteArrayOf(1))
         rule.waitUntil(5_000) { m.ui is ScanUi.Corners }
@@ -279,7 +273,7 @@ class ScanTest {
         rule.waitUntil(5_000) { m.ui is ScanUi.Ready }
         rule.waitUntil(5_000) { runCatching { rule.onNodeWithText("1 page ready").assertExists() }.isSuccess }
         rule.onNodeWithText("Add a page").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_scan_pages")
     }
 
@@ -304,7 +298,7 @@ class ScanTest {
         rule.onNodeWithText("Garder cette page").performClick()
         rule.waitUntil(5_000) { m.ui is ScanUi.Ready }
         rule.waitUntil(5_000) { runCatching { rule.onNodeWithText("1 page prête").assertExists() }.isSuccess }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_scan_pages_fr")
     }
 }

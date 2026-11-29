@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui
 
+import app.heyrobot.Repo
 import app.heyrobot.Flat
 import app.heyrobot.Source
 import app.heyrobot.assertInOrder
@@ -14,7 +15,7 @@ import java.io.File
  * it). This guard reads the source, as nothing else can show that no other dialog window exists.
  */
 class DialogTouchesTest {
-    private val root = File(System.getProperty("robot.rootDir"), "app/src/main/java/app/heyrobot")
+    private val root = File(Repo.root, "app/src/main/java/app/heyrobot")
     private val secure = "ui/common/Secure.kt"
 
     @Test fun noDialogWindowBesidesTheOneThatRefusesCoveredTaps() {

@@ -13,7 +13,7 @@ import androidx.core.view.WindowInsetsCompat
 import app.heyrobot.core.LookSettings
 import app.heyrobot.ui.testing.setShotContent
 import app.heyrobot.ui.testing.shot
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.theme.RobotTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -66,7 +66,7 @@ class PanelLandscapeTest {
     @Test fun theFieldStaysWholeOverTheSuggestions() {
         show(PanelFixtures.idle)
         assertFieldWhole()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNode(hasSetTextAction()).performTextInput("What's the time in Lisbon")
         assertFieldWhole()
         rule.shot("panel_classic_landscape_keyboard")

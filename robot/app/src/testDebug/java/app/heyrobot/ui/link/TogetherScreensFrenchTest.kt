@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.link
 
+import app.heyrobot.ui.testing.waitForText
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -23,7 +24,7 @@ import org.robolectric.annotation.GraphicsMode
 class TogetherScreensFrenchTest {
     @get:Rule val rule = createComposeRule()
     private val log = ActionLog()
-    private fun waitFor(text: String) = rule.waitUntil(5_000) { rule.onAllNodes(hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String) = rule.waitForText(text, substring = true)
 
     @Test fun folders() {
         rule.show { FoldersScreen(TogetherFixtures.port(), log.actions, SnackbarHostState()) {} }

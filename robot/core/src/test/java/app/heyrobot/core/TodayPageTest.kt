@@ -90,10 +90,39 @@ class TodayPageTest {
     }
 
     @Test fun timesReadAsEachLanguageWritesThem() {
-        assertEquals("2:30", TodayPage.time(ms(14, 30), zone, Lang.EN))
-        assertEquals("12:05", TodayPage.time(ms(0, 5), zone, Lang.EN))
+        // m09-1: the expectation was wrong (no AM or PM in English); the base gives "2:30" and "12:05".
+        assertEquals("2:30 PM", TodayPage.time(ms(14, 30), zone, Lang.EN))
+        assertEquals("12:05 AM", TodayPage.time(ms(0, 5), zone, Lang.EN))
         assertEquals("14 h 30", TodayPage.time(ms(14, 30), zone, Lang.FR))
         assertEquals("9 h", TodayPage.time(ms(9), zone, Lang.FR))
+    }
+
+    // m09-1: a 6 AM flight and a 6 PM dinner, noon and midnight read apart in English; the base gives "6:00" and "12:00" twice.
+    @Test fun englishSaysMorningOrEvening() {
+        assertEquals("6:00 AM", TodayPage.time(ms(6), zone, Lang.EN))
+        assertEquals("6:00 PM", TodayPage.time(ms(18), zone, Lang.EN))
+        assertEquals("12:00 PM", TodayPage.time(ms(12), zone, Lang.EN))
+        assertEquals("12:00 AM", TodayPage.time(ms(0), zone, Lang.EN))
+        assertEquals("11:59 PM", TodayPage.time(ms(23, 59), zone, Lang.EN))
+    }
+
+    /** m09-1: the caller passes the phone's 24-hour setting as a fourth argument (core has no Context). Called by reflection so
+     *  this file still compiles on the base, where time() has no such argument. */
+    private fun time(at: Long, lang: Lang, h24: Boolean): String {
+        val m = TodayPage::class.java.methods.firstOrNull { it.name == "time" && it.parameterTypes.toList() ==
+            listOf(Long::class.javaPrimitiveType, ZoneId::class.java, Lang::class.java, Boolean::class.javaPrimitiveType) }
+            ?: throw AssertionError("m09-1: TodayPage.time(ms, zone, lang, h24: Boolean) doesn't exist, so the phone's 24-hour setting can't reach it")
+        return m.invoke(TodayPage, at, zone, lang, h24) as String
+    }
+
+    // m09-1: a phone on 24-hour time reads English as its own clock does; French is 24-hour either way. Fails on the base: no flag.
+    @Test fun aPhoneOn24HourTimeGetsItInEnglish() {
+        assertEquals("14:30", time(ms(14, 30), Lang.EN, h24 = true))
+        assertEquals("00:05", time(ms(0, 5), Lang.EN, h24 = true))
+        assertEquals("2:30 PM", time(ms(14, 30), Lang.EN, h24 = false))
+        assertEquals("14 h 30", time(ms(14, 30), Lang.FR, h24 = true))
+        assertEquals("14 h 30", time(ms(14, 30), Lang.FR, h24 = false))
+        assertEquals("0 h 05", time(ms(0, 5), Lang.FR, h24 = false))
     }
 
     @Test fun thePinnedNoteWinsWhileItExistsElseTheNewest() {

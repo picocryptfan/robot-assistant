@@ -18,6 +18,16 @@ class CalendarPickGoneTest {
     }
 
     // fix-calendar-lows (review 8): Robot's Settings are « Réglages » in French, « Paramètres » is Android's (l10n/glossary.tsv).
+    // fix-143-rc1 (review-143-rc1 L4): a start moved and the chosen calendar gone: the card says both.
+    @Test fun aMovedStartAndAGoneCalendarAreBothSaid() {
+        val moved = app.heyrobot.core.i18n.ToolStrings.repeatStartOff("day" to "Sat Nov 14", "first" to "Fri Nov 20")
+        val gone = app.heyrobot.core.i18n.ToolStrings.chosenCalendarGone("calendar" to "Test")
+        val both = CalendarPick.note(moved, gone)!!.en()
+        assertTrue(both, both.startsWith(moved.en()) && both.endsWith(gone.en()))
+        assertEquals(moved.en(), CalendarPick.note(moved, null)!!.en())
+        assertEquals(gone.en(), CalendarPick.note(null, gone)!!.en())
+    }
+
     @Test fun theFrenchLineNamesRobotsSettingsAsTheGlossarySays() {
         val fr = app.heyrobot.core.i18n.ToolStrings.chosenCalendarGone("calendar" to "Personnel").render(app.heyrobot.core.i18n.Langs.of(app.heyrobot.core.i18n.Lang.FR))
         assertTrue(fr, "Réglages" in fr)

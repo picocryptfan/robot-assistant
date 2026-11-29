@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import app.heyrobot.core.i18n.SkillStrings
 import app.heyrobot.R
+import app.heyrobot.sys.AppLabels
 import app.heyrobot.ui.pref.SwitchPreference
 import app.heyrobot.ui.theme.LocalLangs
 
@@ -29,7 +30,4 @@ fun OpenTickRows(opens: Set<String>, onUntick: (String) -> Unit) {
     }
 }
 
-private fun label(ctx: Context, pkg: String): String = try {
-    val pm = ctx.packageManager
-    pm.getApplicationInfo(pkg, 0).loadLabel(pm).toString().ifBlank { pkg }
-} catch (_: Exception) { pkg }
+private fun label(ctx: Context, pkg: String): String = (AppLabels.of(ctx, pkg) ?: pkg).ifBlank { pkg }

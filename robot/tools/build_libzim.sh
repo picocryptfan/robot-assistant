@@ -22,26 +22,15 @@
 # Usage: tools/build_libzim.sh          fetch, check and build
 #        tools/build_libzim.sh --clean  delete wiki/native/
 set -euo pipefail
-# A copy goes to a new file renamed into place, never written into the old one: a hard link to the old file elsewhere
-# (a worktree made by wt-local.sh) keeps its bytes, and a failed copy leaves the old file. cp_new SRC... DEST (a file, or
-# a folder that exists).
-cp_new() {
-  local d="${!#}" s t tmp
-  for s in "${@:1:$#-1}"; do
-    t=$d; [ -d "$d" ] && t="$d/${s##*/}"
-    # A hidden name (.NAME.new.PID): one left by a run cut short is never packaged (AGP skips dotfiles).
-    [[ $t == */* ]] && tmp="${t%/*}/.${t##*/}.new.$$" || tmp=".$t.new.$$"
-    cp -- "$s" "$tmp" || { rm -f -- "$tmp"; return 1; }
-    mv -f -- "$tmp" "$t" || return 1
-  done
-}
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${LIBZIM_WORK:-$HERE/wiki/native}"
 OUT="$HERE/wiki/src/main/jniLibs/arm64-v8a"
 CPP="$HERE/wiki/src/main/cpp"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
 NDK_VERSION=27.1.12297006
-API=34 # robotMinSdk
+API=$(sed -nE 's/.*robotMinSdk *= *([0-9]+).*/\1/p' "$HERE/build.gradle" | head -1)
+[ -n "$API" ] || { echo "no robotMinSdk in build.gradle" >&2; exit 1; }
 NDK="$SDK/ndk/$NDK_VERSION"
 JOBS="${LIBZIM_JOBS:-2}"
 
@@ -55,8 +44,6 @@ MESON_V=1.6.1; MESON_SHA=1eca49eb6c26d58bbee67fd3337d8ef557c0804e30a6d16bfdf269d
 # What this script builds, from any directory (verify_apk.sh refuses anything else in a release).
 BUILT_SHA=3e106b760ca83deac330876dba1b7e24f4e81ad61d411002eee0d7ec2f80651a
 
-sha() { sha256sum "$1" | cut -d' ' -f1; }
-check() { [ "$(sha "$1")" = "$2" ] || { echo "SHA-256 MISMATCH $1: $(sha "$1") != $2" >&2; exit 1; }; echo "ok  $(basename "$1")"; }
 fetch() { [ -f "$WORK/src/$1" ] || curl -sSfL -o "$WORK/src/$1" "$2"; check "$WORK/src/$1" "$3"; }
 
 if [ "${1:-}" = "--clean" ]; then rm -rf "$WORK"; echo "deleted $WORK"; exit 0; fi

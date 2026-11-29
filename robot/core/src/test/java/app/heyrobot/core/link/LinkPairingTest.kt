@@ -38,6 +38,16 @@ class LinkPairingTest {
         assertEquals(emptyList<PairingView>(), PairingView.decodeAll(PairingView.encodeAll(emptyList())))
     }
 
+    /** r2r-pair-walkthrough S22: your ask to switch to Private, not yet taken by their phone, crosses with the view. */
+    @Test fun anUnsentAskCrosses() {
+        val base = view()
+        val asked = PairingView(base.id, base.phase, base.mode, base.created, base.claimed, base.person, base.verified, base.verifiedAt, base.preset,
+            base.levels, lowerAsked = true, lowerOffered = false, lowerDeclinedAt = 0, movedClaimed = "", since = 0, lowerUnsent = true)
+        val back = PairingView.decodeAll(PairingView.encodeAll(listOf(asked, view())))!!
+        assertEquals(listOf(true, false), back.map { it.lowerUnsent })
+        assertEquals(listOf(true, false), back.map { it.lowerAsked })
+    }
+
     @Test fun aViewThatDoesNotReadWholeIsNothing() {
         val bytes = PairingView.encodeAll(listOf(view(), view()))
         assertNull(PairingView.decodeAll(bytes.copyOf(bytes.size - 1)))

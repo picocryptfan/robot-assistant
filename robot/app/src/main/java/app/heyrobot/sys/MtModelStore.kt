@@ -99,8 +99,8 @@ object MtModelStore {
         } catch (_: Exception) { emptyMap() }
     }
 
-    /** What this bundle's downloads under way will still take from the free space (for the other downloads' checks). */
-    fun pendingBytes(ctx: Context): Long = MtBundle.entries.sumOf { b ->
+    /** What the bundles' downloads under way, other than [except]'s, will still take from the free space (Downloads). */
+    fun pendingBytes(ctx: Context, except: MtBundle? = null): Long = MtBundle.entries.filter { it != except }.sumOf { b ->
         try {
             val ids = ids(ctx, b)
             if (ids.isEmpty()) 0L else {
@@ -168,7 +168,7 @@ object MtModelStore {
     fun startDownload(ctx: Context, b: MtBundle, anyNetwork: Boolean): String? {
         val rem = remaining(ctx, b)
         val staged = rem.filter { stagedComplete(ctx, b, it) }.map { it.name }.toSet()
-        val pending = VoiceModelStore.pendingBytes(ctx) + ModelStore.pendingBytes(ctx)
+        val pending = Downloads.pending(ctx, mt = b)
         MtModelLogic.refuseDownloadText(b, snapshot(ctx, b).status, rem, VoiceModelStore.freeBytes(ctx), staged, pending)?.let { return it.render(AppLanguage.langs(ctx)) }
         val dir = staging(ctx, b) ?: return ctx.getString(R.string.conv_mt_no_storage)
         dir.mkdirs()

@@ -3,6 +3,7 @@ package app.heyrobot.sys
 
 import android.content.Context
 import app.heyrobot.core.RLog
+import app.heyrobot.core.fileStamp
 import app.heyrobot.core.link.LinkSettings
 import app.heyrobot.core.link.LinkSettingsCodec
 import app.heyrobot.core.link.LinkSettingsFile
@@ -26,7 +27,7 @@ object LinkSettingsStore {
     /** Every write takes it, across processes, so each reads the file as it is and writes over it in one step. */
     fun lock(ctx: Context): File = File(Paths.dir(ctx), "link_settings.lock") // l10n: not text (a file name)
 
-    private fun stamp(f: File): Long = if (f.isFile) f.lastModified() * 31 + f.length() else 0L
+    private fun stamp(f: File): Long = fileStamp(f)
 
     /** The file as read (the defaults, off, when there is none). */
     fun read(ctx: Context): LinkSettingsFile {

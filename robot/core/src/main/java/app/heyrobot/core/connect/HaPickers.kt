@@ -162,8 +162,14 @@ object HaPick {
     }
 
     /** What [op] made from a pick does (Settings shows it before you save: "Locks, unlocks or opens"). */
-    fun effects(c: Connection, op: ConnOp): Set<SkillEffect> = ConnStep.effects(c, op, emptyMap()) +
-        (ConnOps.haCall(op)?.let { SkillEffects.homeAssistant(it, op.params[ConnOp.ENTITY]?.options.orEmpty()) }.orEmpty())
+    fun effects(c: Connection, op: ConnOp): Set<SkillEffect> {
+        val ha = ConnOps.haCall(op)
+        val options = op.params[ConnOp.ENTITY]?.options.orEmpty()
+        val all = ConnStep.effects(c, op, emptyMap()) + (ha?.let { SkillEffects.homeAssistant(it, options) }.orEmpty())
+        // ha-spoken-yes: your switch honoured on every entity it may send, so its only code was its domain's.
+        val voiced = ha != null && op.spokenYes && op.marks.isEmpty() && SkillEffect.RUNS_CODE !in SkillEffects.homeAssistant(ha, options, true)
+        return if (voiced) all - SkillEffect.RUNS_CODE + SkillEffect.CHANGES_HOME else all
+    }
 
     /**
      * [c] with its operation [opId] carrying your [marks] (money, security, tells people: ConnOp.MARKS, as the webhook
@@ -175,7 +181,22 @@ object HaPick {
     }
 
     /** [op] carrying your [marks] (ConnOp.MARKS only): the pick window's switches, set before you save (review's L1). */
-    fun marked(op: ConnOp, marks: Set<SkillEffect>): ConnOp = op.copy(marks = ConnOp.MARKS.keys.filterTo(LinkedHashSet()) { it in marks })
+    fun marked(op: ConnOp, marks: Set<SkillEffect>): ConnOp = ConnOp.MARKS.keys.filterTo(LinkedHashSet()) { it in marks }.let { m ->
+        // A mark holds it to a tap, so it also turns your spoken-yes switch off: taking the mark away later doesn't bring it back.
+        op.copy(marks = m, spokenYes = op.spokenYes && m.isEmpty())
+    }
+
+    /** ha-spoken-yes: [op] shows the switch "A spoken yes may approve this": a Home Assistant service SkillEffects.haVoiceable allows, with no mark of yours. */
+    fun voiceable(op: ConnOp): Boolean = op.marks.isEmpty() && ConnOps.haCall(op)?.let(SkillEffects::haVoiceable) == true
+
+    /** [op] with your spoken-yes switch [on]; always off where it isn't shown ([voiceable]). */
+    fun voiced(op: ConnOp, on: Boolean): ConnOp = op.copy(spokenYes = on && voiceable(op))
+
+    /** [c] with its operation [opId]'s spoken-yes switch [on]. Null when [c] has no such operation. */
+    fun withSpokenYes(c: Connection, opId: String, on: Boolean): Connection? {
+        if (c.op(opId) == null) return null
+        return c.copy(ops = c.ops.map { if (it.id == opId) voiced(it, on) else it })
+    }
 
     private fun entityParam(entities: List<String>) = OpParam(ParamType.CHOICE, entities, default = entities.singleOrNull())
 

@@ -22,6 +22,12 @@ object Calculate {
     const val MAX_TOKENS = 64
     const val MAX_DEPTH = 16
 
+    // The number shapes lex reads.
+    private val THOUSANDS = Regex("\\d{1,3}(,\\d{3})+(\\.\\d+)?")
+    private val COMMA_DECIMAL = Regex("\\d+,\\d{1,2}")
+    private val DECIMAL = Regex("\\d*\\.?\\d+")
+    private val TRAILING_POINT = Regex("\\d+\\.")
+
     /**
      * [ask] worked out, the reply in [lang]'s words (the turn's): the expression read back and its result, a conversion, or
      * why there is none ("You can't divide by zero.", "Robot couldn't read that sum.").
@@ -77,9 +83,9 @@ object Calculate {
                     val raw = s.substring(i, j)
                     // "1,500.25" groups thousands; "64,50" is a decimal comma (two digits after it, as French writes cents).
                     val n = when {
-                        Regex("\\d{1,3}(,\\d{3})+(\\.\\d+)?").matches(raw) -> raw.replace(",", "")
-                        Regex("\\d+,\\d{1,2}").matches(raw) -> raw.replace(',', '.')
-                        Regex("\\d*\\.?\\d+").matches(raw) || Regex("\\d+\\.").matches(raw) -> raw.trimEnd('.')
+                        THOUSANDS.matches(raw) -> raw.replace(",", "")
+                        COMMA_DECIMAL.matches(raw) -> raw.replace(',', '.')
+                        DECIMAL.matches(raw) || TRAILING_POINT.matches(raw) -> raw.trimEnd('.')
                         else -> return null
                     }
                     if (n.count { it.isDigit() } > SumWords.MAX_DIGITS) return null

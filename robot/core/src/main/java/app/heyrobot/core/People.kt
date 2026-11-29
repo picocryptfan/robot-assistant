@@ -6,7 +6,6 @@ import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.i18n.ToolStrings
 import app.heyrobot.core.i18n.UiLabel
 import app.heyrobot.core.i18n.UiStrings
-import java.text.Normalizer
 import java.util.Locale
 
 // Pure. Who "Mom" is: the contacts' names (the phone's and Robot's People, PeopleStore.kt) ranked against the name the
@@ -92,8 +91,10 @@ object ContactMatcher {
 
     /** Lower case, accents off, split on anything that isn't a letter or digit. */
     fun words(s: String): List<String> =
-        Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
-            .split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        Fold.plain(s)
+            .split(NON_WORD).filter { it.isNotEmpty() }
+
+    private val NON_WORD = Regex("[^\\p{L}\\p{N}]+")
 
     /**
      * How [query] matches [name], or null. Exact (case and accents aside), then the name starting with it ("Alex" →
@@ -101,13 +102,22 @@ object ContactMatcher {
      * one or two letters off ("Smyth" → "Smith") for names of 4 letters or more: under that ("Mom"/"Tom", "Dan"/"Don")
      * it would be a guess.
      */
-    fun kind(query: String, name: String): NameMatch? {
+    fun kind(query: String, name: String): NameMatch? = kind(Asked(query), name)
+
+    /** A query's words, worked out once for every name [rank] compares it with. */
+    private class Asked(query: String) {
         val q = words(query).filter { it !in FILLER }
+        val qs = q.joinToString(" ")
+        val qc = qs.replace(" ", "")
+    }
+
+    private fun kind(a: Asked, name: String): NameMatch? {
+        val q = a.q
         val n = words(name)
         if (q.isEmpty() || n.isEmpty()) return null
-        val qs = q.joinToString(" ")
+        val qs = a.qs
         val ns = n.joinToString(" ")
-        val qc = qs.replace(" ", "")
+        val qc = a.qc
         return when {
             qs == ns || qc == ns.replace(" ", "") -> NameMatch.EXACT
             qc.length >= 2 && ns.startsWith(qs) -> NameMatch.PREFIX
@@ -131,14 +141,18 @@ object ContactMatcher {
      * said exactly (a possessive aside: "ma mère" for "mère") is [NameMatch.ALIAS] when [aliasOk] allows it for that
      * contact (someone the asking tool can reach), else EXACT; otherwise an alias counts like a nickname.
      */
-    fun rank(query: String, contacts: List<ContactName>, aliasOk: (ContactName) -> Boolean = { true }): List<ContactMatch> = contacts
+    fun rank(query: String, contacts: List<ContactName>, aliasOk: (ContactName) -> Boolean = { true }): List<ContactMatch> {
+        val asked = Asked(query)
+        val alias = aliasWords(query)
+        return contacts
         .mapNotNull { c ->
-            val said = c.aliases.any { sameAlias(query, it) }
+            val said = alias.isNotEmpty() && c.aliases.any { alias == aliasWords(it) }
             val k = if (said && aliasOk(c)) NameMatch.ALIAS
-            else (listOf(c.name) + c.nicknames + c.aliases).mapNotNull { kind(query, it) }.plus(if (said) listOf(NameMatch.EXACT) else emptyList()).minOrNull()
+            else (listOf(c.name) + c.nicknames + c.aliases).mapNotNull { kind(asked, it) }.plus(if (said) listOf(NameMatch.EXACT) else emptyList()).minOrNull()
             k?.let { ContactMatch(c.id, c.name, it, c.learned) }
         }
         .sortedWith(compareBy<ContactMatch> { it.kind.ordinal }.thenBy { it.name.length }.thenBy { it.name.lowercase(Locale.ROOT) })
+    }
 
     /**
      * The contacts a request means: only the best kind of match there is (a remembered alias wins over every name, one
@@ -357,6 +371,8 @@ object Preferred {
 object Addresses {
     private val ADDRESS = Regex("""^[^\s@<>()",;:\[\]]+@[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?(?:\.[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?)+$""")
 
+    private val PHONE_LIKE = Regex("""^\+?[\d\s().\-]+$""")
+
     /** user@domain.tld: an email address. */
     fun isAddress(s: String): Boolean = ADDRESS.matches(s.trim())
 
@@ -369,13 +385,20 @@ object Addresses {
     /** Only digits and the usual separators, with 3 to 15 digits: a number to text, not a name. */
     fun isPhone(s: String): Boolean {
         val t = PhoneNumbers.normalize(s)
-        return t.isNotEmpty() && Regex("""^\+?[\d\s().\-]+$""").matches(t) && PhoneNumbers.digits(t).length in 3..15
+        return t.isNotEmpty() && PHONE_LIKE.matches(t) && PhoneNumbers.digits(t).length in 3..15
     }
 }
 
 object PhoneNumbers {
     const val DEFAULT_GATEWAY = "cheogram.com"
     private val GATEWAY_LOCAL = Regex("""^\+\d{7,15}$""")
+
+    private val BIDI = Regex("[\u200E\u200F\u202A-\u202E\u2066-\u2069]")
+    private val ODD_SPACE = Regex("[\u00A0\u2007\u202F]")
+    private val EXTENSION = Regex("""(?i)\s*(?:ext\.?|x|#|;|,|/|p|w).*$""")
+    private val E164 = Regex("""^\+[1-9]\d{6,14}$""")
+    private val REGION = Regex("^[A-Z]{2}$")
+    private val GATEWAY_HOST = Regex("""^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$""")
     /** The North American Numbering Plan's regions: their 10-digit numbers are +1 numbers. */
     private val NANP = setOf("US", "CA", "AG", "AI", "AS", "BB", "BM", "BS", "DM", "DO", "GD", "GU", "JM", "KN", "KY", "LC",
         "MP", "MS", "PR", "SX", "TC", "TT", "VC", "VG", "VI")
@@ -386,14 +409,14 @@ object PhoneNumbers {
      * A number as dialled: bidi marks and odd spaces out, and no extension or second number ("x23", "ext. 23", ";23",
      * ",23", "/ 0102"): only the number itself is texted.
      */
-    fun normalize(raw: String): String = raw.replace(Regex("[\u200E\u200F\u202A-\u202E\u2066-\u2069]"), "")
-        .replace(Regex("[\u00A0\u2007\u202F]"), " ")
-        .replace(Regex("""(?i)\s*(?:ext\.?|x|#|;|,|/|p|w).*$"""), "").trim()
+    fun normalize(raw: String): String = raw.replace(BIDI, "")
+        .replace(ODD_SPACE, " ")
+        .replace(EXTENSION, "").trim()
 
-    fun isE164(s: String): Boolean = Regex("""^\+[1-9]\d{6,14}$""").matches(s)
+    fun isE164(s: String): Boolean = E164.matches(s)
 
     /** A two-letter region (ISO 3166), upper case, or null. */
-    fun region(s: String?): String? = s?.trim()?.uppercase(Locale.ROOT)?.takeIf { Regex("^[A-Z]{2}$").matches(it) }
+    fun region(s: String?): String? = s?.trim()?.uppercase(Locale.ROOT)?.takeIf { REGION.matches(it) }
 
     /**
      * The phone's own region, for numbers written without a country code when none is set: the SIM's country, else
@@ -403,7 +426,7 @@ object PhoneNumbers {
 
     /** A plain domain name ("cheogram.com"), lower case; anything else is [DEFAULT_GATEWAY]. */
     fun gateway(s: String?): String = s?.trim()?.lowercase(Locale.ROOT)
-        ?.takeIf { Regex("""^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$""").matches(it) } ?: DEFAULT_GATEWAY
+        ?.takeIf { GATEWAY_HOST.matches(it) } ?: DEFAULT_GATEWAY
 
     /** The "+digits" a number's address at the SMS gateway [gateway] stands for ("+15145550101@cheogram.com"); null for any other address (F6). */
     fun atGateway(jid: String, gateway: String): String? {

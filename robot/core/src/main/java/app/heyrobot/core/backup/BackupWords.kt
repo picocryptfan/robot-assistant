@@ -37,7 +37,7 @@ object BackupWords {
         // auto-open-plan §4: shown in Settings' row, never on its own.
         BackupCategory.OPEN_APPS -> BackupStrings.settings
         // C10: English until C11's French (the connections area); Connection keys is shown in Keys and private codes' row.
-        BackupCategory.CONNECTIONS -> app.heyrobot.core.i18n.ConnStrings.title
+        BackupCategory.CONNECTIONS, BackupCategory.CONN_VOICE -> app.heyrobot.core.i18n.ConnStrings.title
         BackupCategory.CONN_KEYS -> app.heyrobot.core.i18n.ConnStrings.backupKeys
     }
 

@@ -3,10 +3,9 @@ package app.heyrobot.ui
 
 import app.heyrobot.core.i18n.AndroidPath
 import app.heyrobot.core.i18n.UiStrings
+import app.heyrobot.sys.Clips
 import app.heyrobot.ui.theme.LocalLangs
 import app.heyrobot.ui.theme.str
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Context
 import android.os.Bundle
@@ -305,7 +304,7 @@ private fun resultText(r: ShizukuResult): String = when (r.outcome) {
 }
 
 private fun copy(ctx: Context, label: String, text: String) {
-    try { ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text)) } catch (_: Exception) {}
+    try { Clips.copy(ctx, label, text) } catch (_: Exception) {}
 }
 
 /** Copy, with what it copies for TalkBack ([label]). */

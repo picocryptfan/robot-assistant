@@ -3,8 +3,6 @@ package app.heyrobot.core
 
 import org.json.JSONObject
 import java.io.File
-import java.text.Normalizer
-import java.util.Locale
 import java.util.UUID
 
 // Pure (java.io, org.json). Robot Notes (docs/phase-2.md "Notes"): one JSON file per note in app-private storage, like
@@ -77,9 +75,7 @@ object NoteSearch {
     /** Said with [LAST] ("the most recent", « la plus récente »): dropped with it. */
     private val MOST = setOf("most", "plus") // l10n: not text (words a search reads)
 
-    fun words(s: String): List<String> =
-        Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
-            .split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+    fun words(s: String): List<String> = ContactMatcher.words(s)
 
     /**
      * The notes that match [query], best first: each query word found in the title counts twice, in the text once

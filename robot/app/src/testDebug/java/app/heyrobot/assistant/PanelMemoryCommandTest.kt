@@ -1,15 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant
 
-import android.os.Handler
-import android.os.Looper
 import app.heyrobot.core.ActionStatus
 import app.heyrobot.core.ChatTurn
 import app.heyrobot.core.Confirmations
-import app.heyrobot.core.Cue
 import app.heyrobot.core.DoneReason
 import app.heyrobot.core.RawToolCall
-import app.heyrobot.core.RobotSettings
 import app.heyrobot.core.ToolName
 import app.heyrobot.core.TurnResult
 import app.heyrobot.core.TurnRole
@@ -21,7 +17,6 @@ import app.heyrobot.core.memory.MemorySettings
 import app.heyrobot.core.messages.MessageQuarantine
 import app.heyrobot.sys.FileMemoryVault
 import app.heyrobot.sys.SoftMemoryKeys
-import app.heyrobot.voice.SpeechToText
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
@@ -54,40 +49,12 @@ import java.time.ZoneOffset
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PanelMemoryCommandTest {
-    private class FakeStt : SpeechToText {
-        override var available = true
-        var starts = 0
-        var cancels = 0
-        override fun start(listener: SpeechToText.Listener, shortAnswer: Boolean) { starts++ }
-        override fun stop() {}
-        override fun cancel() { cancels++ }
-        override fun release() {}
-    }
-
     private val scope = MainScope()
     private val state = MutableStateFlow(PanelState("c", turns = listOf(UiTurn("r1", TurnRole.ASSISTANT, "", streaming = true))))
     private val replies = PanelReplies(state)
     private val screen = PanelScreenShare(scope, state, { true }, { 0L }, { Langs.EN }) { true to true }
     private val stt = FakeStt()
-    private val cardVoice = PanelCardVoice(state, replies, screen, object : PanelCardVoice.Port {
-        override val main = Handler(Looper.getMainLooper())
-        override val stt: SpeechToText get() = this@PanelMemoryCommandTest.stt
-        override val settings = RobotSettings()
-        override val speaking = false
-        override val shown = true
-        override val spokenTurn = true
-        override val turnLangs = Langs.EN
-        override fun screenLangs() = Langs.EN
-        override val routineTapOnly: Pair<String, String>? = null
-        override fun wakePaused(paused: Boolean) {}
-        override fun notify(text: String) {}
-        override fun speakRobot(text: String) {}
-        override fun said(p: Phrase) = p.render(Langs.EN)
-        override fun speak(text: String) {}
-        override fun cue(c: Cue) {}
-        override fun confirm(actionId: String, yes: Boolean) {}
-        override fun choose(actionId: String, index: Int) {}
-    })
+    private val cardVoice = PanelCardVoice(state, replies, screen, quietCardVoicePort(stt, spokenTurn = true))
     private val chat = mutableListOf<ChatTurn>()
     private val confirmations = Confirmations()
     private var locked = false
@@ -98,7 +65,7 @@ class PanelMemoryCommandTest {
     private var textAtCard: String? = null
     private var cardTurn = TurnResult(DoneReason.END)
 
-    private val memory = PanelMemoryCommand(state, replies, cardVoice, chat, object : PanelMemoryCommand.Port {
+    private val memory = PanelMemoryCommand(replies, cardVoice, chat, object : PanelMemoryCommand.Port {
         override val turnLangs = Langs.EN
         override fun locked() = locked
         override val confirmations get() = this@PanelMemoryCommandTest.confirmations
@@ -216,7 +183,7 @@ class PanelMemoryCommandTest {
         assertEquals(Phase.CONFIRMING, state.value.phase)
         assertEquals(listOf("say Which one should I forget?"), calls)
         // Answered by voice: listening for it now.
-        assertEquals(1, stt.starts)
+        assertEquals(1, stt.starts.size)
         assertEquals(Phase.LISTENING, state.value.cardHearing)
         // A pick ticked to remember is still that pick.
         confirmations.choose(card.id, card.choices.indexOf("Julie likes tulips"), remember = true)

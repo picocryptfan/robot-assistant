@@ -416,7 +416,9 @@ fun ConnectionPageScreen(c: Connection, d: ConnData, act: ConnSettingsActions, s
                         }
                     })
                     // Your marks, as the webhook form has them: a switch to a door's motor marked security asks every time.
-                    MarkSwitches(op.marks) { m -> HaPick.withMarks(c, op.id, m)?.let { save(it) } }
+                    MarkSwitches(op.marks, op.spokenYes.takeIf { HaPick.voiceable(op) }, { on -> HaPick.withSpokenYes(c, op.id, on)?.let { save(it) } }) { m ->
+                        HaPick.withMarks(c, op.id, m)?.let { save(it) }
+                    }
                 }
                 PreferenceItem(stringResource(R.string.conn_add_op), stringResource(R.string.conn_add_op_summary), RIcons.Add,
                     onClick = { act.window(c.id, ConnWindow.MODE_PICK, null) })
@@ -749,7 +751,9 @@ internal val ARG_LIMITS_SAVER = androidx.compose.runtime.saveable.Saver<Map<Stri
     restore = { l -> l.chunked(2).associate { (k, v) -> k to v } })
 /** Your marks (money, security, tells people, deletes): the webhook form's, each Home Assistant operation's and the pick window's. */
 @Composable
-internal fun MarkSwitches(marks: Set<SkillEffect>, onChange: (Set<SkillEffect>) -> Unit) {
+internal fun MarkSwitches(marks: Set<SkillEffect>, spokenYes: Boolean? = null, onSpokenYes: (Boolean) -> Unit = {}, onChange: (Set<SkillEffect>) -> Unit) {
+    // ha-spoken-yes: shown only where HaPick.voiceable allows it (null: hidden), so never for a lock, a door or a marked operation.
+    if (spokenYes != null) SwitchPreference(stringResource(R.string.conn_op_spoken_yes), stringResource(R.string.conn_op_spoken_yes_summary), spokenYes, onCheckedChange = onSpokenYes)
     for ((m, label) in listOf(SkillEffect.MONEY to R.string.conn_mark_money, SkillEffect.SECURITY to R.string.conn_mark_security,
         SkillEffect.MESSAGES_SOMEONE to R.string.conn_mark_tells, SkillEffect.DELETES to R.string.conn_mark_deletes)) {
         SwitchPreference(stringResource(label), null, m in marks) { on -> onChange(if (on) marks + m else marks - m) }

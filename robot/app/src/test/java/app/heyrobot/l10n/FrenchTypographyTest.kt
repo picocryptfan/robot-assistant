@@ -15,9 +15,14 @@ import org.junit.Test
 class FrenchTypographyTest {
     private fun visible(s: String) = s.replace("\u00A0", "⍽").replace("\u202F", "·")
 
+    /** The English examples the French setup guide shows ("Try saying…" in English): English text keeps English typography. */
+    private val englishExamples = listOf("calendar", "reminder", "link", "meeting", "interpreter", "memory", "messages", "brief", "web")
+        .map { "values-fr-rCA/strings_guide.xml" to "guide_can_${it}_fr" }.toSet()
+
     @Test fun frenchValuesFollowTheOqlf() {
         val problems = mutableListOf<String>()
         for (f in L10nFiles.frenchFiles()) for (e in L10nFiles.entries("values-fr-rCA", f)) for ((k, v) in e.values) {
+            if ((e.file to e.name) in englishExamples) continue
             val masked = L10nFiles.maskPlaceholders(v)
             val fixed = FrTypo.fix(masked)
             if (fixed != masked) problems += "${e.file}: ${e.name}${if (k.isEmpty()) "" else "[$k]"}: \"${visible(masked)}\" should be \"${visible(fixed)}\""

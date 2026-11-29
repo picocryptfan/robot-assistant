@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui
 
+import app.heyrobot.Repo
 import app.heyrobot.Source
 import app.heyrobot.assistant.car.CarCoveredLine
 import org.junit.Assert.assertEquals
@@ -16,7 +17,7 @@ import java.io.File
  * never refuse its own Yes and Send.
  */
 class CoveredPartialTest {
-    private val root = File(System.getProperty("robot.rootDir"))
+    private val root = Repo.root
     private val src = File(root, "app/src/main/java/app/heyrobot")
     private fun code(name: String) = Source.strip(File(src, name).readText(), keepStrings = false)
     private fun part(c: String, from: String, until: String): String {

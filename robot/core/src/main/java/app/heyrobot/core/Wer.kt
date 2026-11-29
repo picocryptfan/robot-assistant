@@ -45,7 +45,7 @@ object Wer {
         return t.split(NOT_WORD).map { it.trim('\'') }.filter { it.isNotEmpty() }
     }
 
-    fun stripAccents(w: String): String = Normalizer.normalize(w, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+    fun stripAccents(w: String): String = Fold.marks(w)
 
     fun score(reference: String, hypothesis: String): WerResult {
         val r = words(reference)

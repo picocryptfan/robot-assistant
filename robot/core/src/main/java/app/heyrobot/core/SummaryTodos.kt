@@ -104,7 +104,7 @@ object SummaryTodos {
     }
 
     private fun clean(line: String): String = line.replace(BULLET, "").replace(REF, "").replace("**", "").replace("__", "")
-        .replace(Regex("""\s+"""), " ").trim().trim('*', '_').trim()
+        .replace(Spaces.RUN, " ").trim().trim('*', '_').trim()
 
     /** Lower case, accents off, markup and bullets off: for the headings and the month check. */
     private fun plain(s: String): String = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("""\p{M}+"""), "")
@@ -130,7 +130,7 @@ object SummaryTodos {
     /** [item] without its date words and the "for" or « pour » left hanging, at most [TITLE_MAX] characters. */
     private fun title(item: String, said: String?): String {
         var t = if (said == null) item else item.replaceFirst(said, " ")
-        t = t.replace(Regex("""\s+"""), " ").trim()
+        t = Spaces.oneLine(t)
         var before: String
         do { before = t; t = t.replace(DANGLING, "").trim() } while (t != before)
         t = t.trim(' ', ',', ';', ':', '.', '–', '—', '-')

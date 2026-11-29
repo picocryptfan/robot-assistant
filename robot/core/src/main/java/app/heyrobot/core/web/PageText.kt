@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.web
 
+import app.heyrobot.core.Spaces
 import java.nio.charset.Charset
 import java.util.Locale
 
@@ -43,6 +44,10 @@ object PageText {
     const val MIN_TEXT = 300
 
     private val MD_HEADING = Regex("^\\s{0,3}#{1,6}\\s+")
+    private val MD_IMAGE = Regex("!\\[([^\\]]{0,300})]\\([^)]{0,2000}\\)")
+    private val MD_LINK = Regex("\\[([^\\]]{0,300})]\\([^)]{0,2000}\\)")
+    private val MD_LIST_MARK = Regex("^\\s*(?:[*+-]|\\d{1,3}[.)])\\s+")
+    private val MD_EMPHASIS = Regex("(\\*\\*|__|\\*|`)")
     private val BR_BREAK = Regex("\\n\\s*\\n")
     private val SPACE = Regex("[ \\t\\r\\n\\f\\u00A0\\u1680\\u2000-\\u200A\\u202F\\u205F\\u3000]+")
     private val BLANK_LINES = Regex("\\n\\s*\\n+")
@@ -65,12 +70,14 @@ object PageText {
     }
 
     private fun charset(s: String?): Charset? {
-        val name = s?.let { Regex("charset\\s*=\\s*[\"']?([A-Za-z0-9._:-]{1,40})", RegexOption.IGNORE_CASE).find(it)?.groupValues?.get(1) } ?: return null
+        val name = s?.let { CHARSET.find(it)?.groupValues?.get(1) } ?: return null
         return try { Charset.forName(name) } catch (_: Exception) { null }
     }
 
-    private fun metaCharset(head: String): String? =
-        Regex("<meta[^>]{0,200}charset\\s*=\\s*[\"']?[A-Za-z0-9._:-]{1,40}", RegexOption.IGNORE_CASE).find(head)?.value
+    private val CHARSET = Regex("charset\\s*=\\s*[\"']?([A-Za-z0-9._:-]{1,40})", RegexOption.IGNORE_CASE)
+    private val META_CHARSET = Regex("<meta[^>]{0,200}charset\\s*=\\s*[\"']?[A-Za-z0-9._:-]{1,40}", RegexOption.IGNORE_CASE)
+
+    private fun metaCharset(head: String): String? = META_CHARSET.find(head)?.value
 
     /** A page's HTML as its readable text. */
     fun html(html: String): PageContent {
@@ -98,11 +105,11 @@ object PageText {
     fun markdownToText(md: String): String {
         val lines = Entities.decode(md).lines().map { line ->
             val heading = MD_HEADING.containsMatchIn(line)
-            line.replace(Regex("!\\[([^\\]]{0,300})]\\([^)]{0,2000}\\)"), "")
-                .replace(Regex("\\[([^\\]]{0,300})]\\([^)]{0,2000}\\)"), "$1")
-                .replace(Regex("^\\s{0,3}#{1,6}\\s+"), "")
-                .replace(Regex("^\\s*(?:[*+-]|\\d{1,3}[.)])\\s+"), "• ")
-                .replace(Regex("(\\*\\*|__|\\*|`)"), "")
+            line.replace(MD_IMAGE, "")
+                .replace(MD_LINK, "$1")
+                .replace(MD_HEADING, "")
+                .replace(MD_LIST_MARK, "• ")
+                .replace(MD_EMPHASIS, "")
                 .trim()
                 .let { if (heading && it.isNotEmpty()) "§$it" else it }
         }
@@ -193,6 +200,16 @@ object PageText {
         "img", "input", "embed", "frameset", "noembed", "noframes", "noscript", "plaintext", "script", "style", "xmp", "head", "title")
     /** Scope boundaries: a block end tag doesn't reach past these. */
     private val SCOPE = setOf("applet", "caption", "html", "table", "td", "th", "marquee", "object", "template", "svg", "math")
+    /** The boundaries the walker's implied ends use: HTML's button, list and dl scopes, and the table ones. */
+    private val BUTTON_SCOPE = SCOPE + "button"
+    private val LIST_SCOPE = SCOPE + setOf("ul", "ol", "menu")
+    private val DL_SCOPE = SCOPE + "dl"
+    private val ROW_SCOPE = setOf("table", "tbody", "thead", "tfoot", "html", "template")
+    private val CELL_SCOPE = setOf("tr", "table", "html", "template")
+    private val BODY_SCOPE = setOf("table", "html", "template")
+    /** A table end tag that may close past a table part open inside it. */
+    private val TABLE_ENDS = setOf("td", "th", "tr", "tbody", "thead", "tfoot", "table", "caption")
+    private val TABLE_PARTS = setOf("td", "th", "tr", "tbody", "thead", "tfoot")
     /** What may stand in <head> without ending it. */
     private val HEAD_CONTENT = setOf("meta", "link", "title", "style", "script", "noscript", "base", "template", "head")
     private val HEADINGS = setOf("h1", "h2", "h3", "h4", "h5", "h6")
@@ -396,13 +413,13 @@ object PageText {
             // Implied ends (HTML's tree construction, the parts that decide what is hidden). Anything that belongs in the
             // body ends an open <head> (whose content is dropped).
             if (name !in HEAD_CONTENT && isOpen("head")) closeIfInScope("head", emptySet())
-            if (name in CLOSES_P) closeIfInScope("p", boundary = SCOPE + "button")
+            if (name in CLOSES_P) closeIfInScope("p", boundary = BUTTON_SCOPE)
             when (name) {
-                "li" -> closeIfInScope("li", boundary = SCOPE + setOf("ul", "ol", "menu"))
-                "dt", "dd" -> { closeIfInScope("dt", SCOPE + "dl"); closeIfInScope("dd", SCOPE + "dl") }
-                "tr" -> closeIfInScope("tr", setOf("table", "tbody", "thead", "tfoot", "html", "template"))
-                "td", "th" -> { closeIfInScope("td", setOf("tr", "table", "html", "template")); closeIfInScope("th", setOf("tr", "table", "html", "template")) }
-                "tbody", "thead", "tfoot" -> closeIfInScope("tr", setOf("table", "html", "template"))
+                "li" -> closeIfInScope("li", boundary = LIST_SCOPE)
+                "dt", "dd" -> { closeIfInScope("dt", DL_SCOPE); closeIfInScope("dd", DL_SCOPE) }
+                "tr" -> closeIfInScope("tr", ROW_SCOPE)
+                "td", "th" -> { closeIfInScope("td", CELL_SCOPE); closeIfInScope("th", CELL_SCOPE) }
+                "tbody", "thead", "tfoot" -> closeIfInScope("tr", BODY_SCOPE)
             }
             if (name in HEADINGS && stack.lastOrNull()?.name in HEADINGS) pop(stack.size - 1)
             if (name == "a" && isOpen("a")) closeIfInScope("a", SPECIAL)
@@ -463,7 +480,7 @@ object PageText {
             for (k in stack.indices.reversed()) {
                 val n = stack[k].name
                 if (n == name) { pop(k); return }
-                if (n in boundary && !(name in setOf("td", "th", "tr", "tbody", "thead", "tfoot", "table", "caption") && n in setOf("td", "th", "tr", "tbody", "thead", "tfoot"))) return
+                if (n in boundary && !(name in TABLE_ENDS && n in TABLE_PARTS)) return
             }
         }
 
@@ -508,17 +525,21 @@ object PageText {
         if (attrs["aria-hidden"]?.trim()?.lowercase(Locale.ROOT) == "true") return true
         attrs["style"]?.let { if (styleHides(it)) return true }
         attrs["role"]?.trim()?.lowercase(Locale.ROOT)?.let { if (it in HIDING_ROLES) return true }
-        val classes = attrs["class"]?.lowercase(Locale.ROOT)?.split(Regex("\\s+"))?.filter { it.isNotEmpty() } ?: emptyList()
+        val classes = attrs["class"]?.lowercase(Locale.ROOT)?.split(Spaces.RUN)?.filter { it.isNotEmpty() } ?: emptyList()
         if (classes.any { it in HIDING_CLASSES }) return true
         val names = (classes + listOfNotNull(attrs["id"]?.lowercase(Locale.ROOT))).joinToString(" ")
         if (names.isEmpty()) return false
         if (ALWAYS_UNLIKELY.any { names.contains(it) }) return true
         if (names.contains("cookie") && COOKIE_WITH.any { names.contains(it) }) return true
-        val words = names.split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }.toSet()
+        val words = names.split(NON_ALNUM).filter { it.isNotEmpty() }.toSet()
         return words.any { it in UNLIKELY } && words.none { it in MAYBE }
     }
 
     private val LENGTH = Regex("^(-?[0-9]*\\.?[0-9]+)([a-z%]*)$")
+    private val NON_ALNUM = Regex("[^a-z0-9]+")
+    /** The CSS sizes and offsets [styleHides] checks. */
+    private val SIZES = listOf("width", "height", "max-width", "max-height")
+    private val OFFSETS = listOf("left", "top", "right", "bottom")
 
     /** An inline style that hides the element's text. */
     internal fun styleHides(style: String): Boolean {
@@ -526,7 +547,7 @@ object PageText {
         for (d in style.lowercase(Locale.ROOT).replace("!important", "").split(';')) {
             val colon = d.indexOf(':')
             if (colon <= 0) continue
-            decl[d.substring(0, colon).trim()] = d.substring(colon + 1).trim().replace(Regex("\\s+"), " ")
+            decl[d.substring(0, colon).trim()] = d.substring(colon + 1).trim().replace(Spaces.RUN, " ")
         }
         fun num(v: String?): Pair<Double, String>? = v?.let { LENGTH.find(it.trim())?.let { m -> m.groupValues[1].toDouble() to m.groupValues[2] } }
         fun zero(v: String?) = num(v)?.first == 0.0
@@ -536,12 +557,12 @@ object PageText {
         decl["opacity"]?.let { o -> num(o)?.let { (n, unit) -> if ((if (unit == "%") n / 100 else n) < 0.1) return true } }
         decl["font-size"]?.let { f -> num(f)?.let { (n, unit) -> if (n <= 0.0 || (unit == "px" && n < 3) || (unit == "pt" && n < 2) || ((unit == "em" || unit == "rem") && n < 0.2)) return true } }
         decl["font"]?.let { if (it.startsWith("0 ") || it.startsWith("0/") || it.startsWith("0px")) return true }
-        if (listOf("width", "height", "max-width", "max-height").any { zero(decl[it]) }) return true
+        if (SIZES.any { zero(decl[it]) }) return true
         decl["clip"]?.let { if (it.replace(" ", "").let { c -> c.startsWith("rect(0") || c.startsWith("rect(1px,1px,1px,1px") }) return true }
         decl["clip-path"]?.let { if (it.contains("inset(50%") || it.contains("inset(100%") || it.contains("circle(0")) return true }
         decl["transform"]?.let { if (it.contains("scale(0)") || it.contains("scale(0,") || it.contains("scalex(0)") || it.contains("scaley(0)")) return true } // l10n: not text (CSS values)
         val positioned = decl["position"] == "absolute" || decl["position"] == "fixed"
-        if (positioned && listOf("left", "top", "right", "bottom").any { num(decl[it])?.let { (n, unit) -> n <= -999 && unit != "%" } == true }) return true
+        if (positioned && OFFSETS.any { num(decl[it])?.let { (n, unit) -> n <= -999 && unit != "%" } == true }) return true
         num(decl["text-indent"])?.let { (n, _) -> if (n <= -999) return true }
         val color = decl["color"]
         if (color == "transparent" || color == "rgba(0,0,0,0)" || color == "rgba(0, 0, 0, 0)") return true

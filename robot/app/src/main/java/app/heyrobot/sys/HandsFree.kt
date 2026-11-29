@@ -110,7 +110,7 @@ data class HandsFreeFacts(
     val callPhone: Boolean,
     /** Do Not Disturb access: the "Driving (Robot)" rule. */
     val dndAccess: Boolean,
-    /** Organic Maps is installed: navigation opens its route preview. */
+    /** Organic Maps is installed: navigation opens the place there (its card's Route to starts from where you are). */
     val organicMaps: Boolean,
     /** Who answers the headset button now. */
     val buttonHandlers: Map<String, ButtonHandler>,

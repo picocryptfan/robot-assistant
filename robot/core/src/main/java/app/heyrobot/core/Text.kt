@@ -25,21 +25,45 @@ data class AppMatch(val app: AppEntry, val kind: MatchKind) {
     val loose: Boolean get() = kind == MatchKind.CONTAINS
 }
 
+/**
+ * The accent fold most routers share: NFD, then the combining marks (\p{Mn}) out. Each caller keeps its own extra steps
+ * (apostrophes, punctuation, lowercase before or after) so its results stay the same; \p{M} folds are not this one.
+ */
+object Fold {
+    private val MARKS = Regex("\\p{Mn}+")
+
+    /** [s] with its accents taken off ("Montréal" → "Montreal"). */
+    fun marks(s: String): String = MARKS.replace(Normalizer.normalize(s, Normalizer.Form.NFD), "")
+
+    /** [marks], then lowercased in Locale.ROOT ("Montréal" → "montreal"). */
+    fun plain(s: String): String = marks(s).lowercase(Locale.ROOT)
+}
+
+/** Runs of whitespace, compiled once for the many places that collapse them to one space. */
+object Spaces {
+    val RUN = Regex("\\s+")
+
+    /** [s] with each run of whitespace made one space, then trimmed ("  a \n b " → "a b"). */
+    fun oneLine(s: String): String = s.replace(RUN, " ").trim()
+}
+
 object AppMatcher {
     private val FILLER = setOf("app", "the", "application", "my", "open")
+    private val NON_ALNUM = Regex("[^a-z0-9]+")
 
     fun normalize(s: String): String {
-        val noAccents = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
-        return noAccents.lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() && it !in FILLER }.joinToString(" ")
+        val noAccents = Fold.marks(s)
+        return noAccents.lowercase(Locale.ROOT).split(NON_ALNUM).filter { it.isNotEmpty() && it !in FILLER }.joinToString(" ")
     }
 
     /**
      * How [query] matches [label], or null. A name that only looks like a label (one or two letters off: "files"
      * against "Tiles") never matches: opening the wrong app is worse than saying it isn't installed.
      */
-    fun kind(query: String, label: String): MatchKind? {
-        val q = normalize(query)
-        val l = normalize(label)
+    fun kind(query: String, label: String): MatchKind? = kindOf(normalize(query), normalize(label))
+
+    /** [kind] on names [normalize] has already prepared. */
+    private fun kindOf(q: String, l: String): MatchKind? {
         if (q.isEmpty() || l.isEmpty()) return null
         val qc = q.replace(" ", "")
         val lc = l.replace(" ", "")
@@ -54,7 +78,9 @@ object AppMatcher {
     }
 
     /** 0 = no match, 100 = the same name. */
-    fun score(query: String, label: String): Int = when (kind(query, label)) {
+    fun score(query: String, label: String): Int = points(kind(query, label))
+
+    private fun points(k: MatchKind?): Int = when (k) {
         MatchKind.EXACT -> 100
         MatchKind.PREFIX -> 80
         MatchKind.WORD -> 60
@@ -63,10 +89,10 @@ object AppMatcher {
     }
 
     /** The best match, or null if nothing matches well enough. Ties go to the shorter label. */
-    fun match(query: String, apps: List<AppEntry>): AppMatch? = apps
-        .mapNotNull { a -> kind(query, a.label)?.let { AppMatch(a, it) } }
+    fun match(query: String, apps: List<AppEntry>): AppMatch? = normalize(query).let { q -> apps
+        .mapNotNull { a -> kindOf(q, normalize(a.label))?.let { AppMatch(a, it) } }
         .sortedWith(compareBy<AppMatch> { it.kind.ordinal }.thenBy { it.app.label.length })
-        .firstOrNull()
+        .firstOrNull() }
 
     fun best(query: String, apps: List<AppEntry>): AppEntry? = match(query, apps)?.app
 
@@ -75,7 +101,8 @@ object AppMatcher {
      * more ("maps" with Organic Maps and Here Maps): Robot asks which (a PICK card) rather than opening the shorter. Else empty.
      */
     fun rivals(query: String, apps: List<AppEntry>): List<AppEntry> {
-        val scored = apps.map { it to score(query, it.label) }.filter { it.second > 0 }
+        val q = normalize(query)
+        val scored = apps.map { it to points(kindOf(q, normalize(it.label))) }.filter { it.second > 0 }
         val top = scored.maxOfOrNull { it.second } ?: return emptyList()
         val close = scored.filter { it.second >= top - 10 }.sortedWith(compareByDescending<Pair<AppEntry, Int>> { it.second }.thenBy { it.first.label.length })
         return if (close.size >= 2) close.map { it.first } else emptyList()
@@ -107,7 +134,7 @@ object ScreenText {
         val seen = HashSet<String>()
         for (p in pieces) {
             for (raw in sanitize(p).split('\n')) {
-                val line = raw.replace(Regex("\\s+"), " ").trim()
+                val line = Spaces.oneLine(raw)
                 if (line.isEmpty() || !seen.add(line)) continue
                 lines += line
             }

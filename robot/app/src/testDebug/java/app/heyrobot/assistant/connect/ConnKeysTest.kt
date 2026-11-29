@@ -14,11 +14,9 @@ import app.heyrobot.core.connect.SecretPart
 import app.heyrobot.sys.ConnFiles
 import app.heyrobot.sys.ConnKeyFiles
 import app.heyrobot.sys.KeystoreSecret
-import app.heyrobot.sys.SecretKeys
+import app.heyrobot.sys.SoftSecretKeys
 import java.io.File
 import java.security.KeyStoreException
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,23 +39,7 @@ import org.robolectric.annotation.Config
 class ConnKeysTest {
     private val ctx: Context = ApplicationProvider.getApplicationContext()
 
-    private class FakeKeystore : SecretKeys {
-        val held = HashMap<String, SecretKey>()
-        var failure: Throwable? = null
-
-        override fun get(alias: String): SecretKey? {
-            failure?.let { throw it }
-            return held[alias]
-        }
-
-        override fun create(alias: String): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { held[alias] = it }
-
-        override fun delete(alias: String) {
-            held.remove(alias)
-        }
-    }
-
-    private val keystore = FakeKeystore()
+    private val keystore = SoftSecretKeys()
     private val before = KeystoreSecret.keys
     private val logged = mutableListOf<String>()
 

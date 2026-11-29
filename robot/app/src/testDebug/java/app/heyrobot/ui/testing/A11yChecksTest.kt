@@ -39,7 +39,7 @@ class A11yChecksTest {
                 IconButton(onClick = {}) { Icon(RIcons.Close, "Close") }
             }
         }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun anUnlabelledTargetIsCaught() {

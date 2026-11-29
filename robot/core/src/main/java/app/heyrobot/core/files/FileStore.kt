@@ -251,37 +251,21 @@ class FileStore(
         val part = File(mine, "${id.hex}$SEALED_EXT$PART_EXT")
         val whole = File(mine, "${id.hex}$SEALED_EXT")
         INFLIGHT.add(whole.absolutePath)
-        var written = 0L
+        val written = LongArray(1)
         try {
             mine.mkdirs()
             val md = MessageDigest.getInstance("SHA-256")
-            sealTo(part, SealPurpose.FILE, id, create = false).use { w ->
-                val buf = ByteArray(BUFFER)
-                var nextCheck = FileLimits.SPACE_CHECK
-                while (true) {
-                    val k = input.read(buf)
-                    if (k < 0) break
-                    w.write(buf, 0, k)
-                    md.update(buf, 0, k)
-                    written += k
-                    if (written >= nextCheck) {
-                        val free = free()
-                        if (free < FileLimits.FREE_MARGIN) throw FileException(FileProblem.LOW_SPACE, FileLimits.spaceToAdd(written) - free)
-                        nextCheck += FileLimits.SPACE_CHECK
-                    }
-                }
-                buf.fill(0)
-            }
+            sealStream(part, id, input, md, written)
             step(FileStep.PART_WRITTEN)
             if (!part.renameTo(whole)) throw IOException()
             syncDir(mine)
             step(FileStep.STAGED)
-            return Staged(id, written, md.digest().joinToString("") { "%02x".format(it) }, whole)
+            return Staged(id, written[0], md.digest().joinToString("") { "%02x".format(it) }, whole)
         } catch (x: Exception) {
             destroy(part)
             destroy(whole)
             INFLIGHT.remove(whole.absolutePath)
-            throw failure(x, written)
+            throw failure(x, written[0])
         }
     }
 
@@ -617,39 +601,51 @@ class FileStore(
         val head = ByteArray(app.heyrobot.core.parse.FileSniff.PREFIX)
         // FX3: the second look intake takes, as the bytes stream by.
         val watch = app.heyrobot.core.parse.FileSniff.Watch()
-        var written = 0L
+        val written = LongArray(1)
         try {
-            sealTo(part, SealPurpose.FILE, id, create = false).use { w ->
-                val buf = ByteArray(BUFFER)
-                var nextCheck = FileLimits.SPACE_CHECK
-                while (true) {
-                    val k = input.read(buf)
-                    if (k < 0) break
-                    w.write(buf, 0, k)
-                    md.update(buf, 0, k)
-                    watch.feed(buf, 0, k)
-                    if (written < head.size) System.arraycopy(buf, 0, head, written.toInt(), minOf(k.toLong(), head.size - written).toInt())
-                    written += k
-                    if (written >= nextCheck) {
-                        val free = free()
-                        if (free < FileLimits.FREE_MARGIN) throw FileException(FileProblem.LOW_SPACE, FileLimits.spaceToAdd(written) - free)
-                        nextCheck += FileLimits.SPACE_CHECK
-                    }
-                }
-                buf.fill(0)
+            sealStream(part, id, input, md, written) { buf, k, before ->
+                watch.feed(buf, 0, k)
+                if (before < head.size) System.arraycopy(buf, 0, head, before.toInt(), minOf(k.toLong(), head.size - before).toInt())
             }
             destroy(whole)
             if (!part.renameTo(whole)) throw IOException()
             syncDir(staging)
-            val first = head.copyOf(minOf(written, head.size.toLong()).toInt())
-            val type = app.heyrobot.core.parse.FileSniff.sniff(first, written).let { t -> watch.hidden(t) ?: t }
-            return Resealed(written, md.digest().joinToString("") { "%02x".format(it) }, first, type)
+            val first = head.copyOf(minOf(written[0], head.size.toLong()).toInt())
+            val type = app.heyrobot.core.parse.FileSniff.sniff(first, written[0]).let { t -> watch.hidden(t) ?: t }
+            return Resealed(written[0], md.digest().joinToString("") { "%02x".format(it) }, first, type)
         } catch (x: Exception) {
             destroy(part)
-            throw failure(x, written)
+            throw failure(x, written[0])
         } finally {
             head.fill(0)
             watch.clear()
+        }
+    }
+
+    /**
+     * Seals [input], read to its end, into [part] with [id]'s fresh stream key, hashing it into [md] as it streams: never
+     * held whole, the free space checked every 8 MiB. [written] holds the bytes written so far (the caller reads it in its
+     * catch); [onChunk] sees each chunk after it is written and hashed, with the count before it.
+     */
+    private fun sealStream(part: File, id: FileId, input: InputStream, md: MessageDigest, written: LongArray,
+        onChunk: (buf: ByteArray, k: Int, before: Long) -> Unit = { _, _, _ -> }) {
+        sealTo(part, SealPurpose.FILE, id, create = false).use { w ->
+            val buf = ByteArray(BUFFER)
+            var nextCheck = FileLimits.SPACE_CHECK
+            while (true) {
+                val k = input.read(buf)
+                if (k < 0) break
+                w.write(buf, 0, k)
+                md.update(buf, 0, k)
+                onChunk(buf, k, written[0])
+                written[0] += k
+                if (written[0] >= nextCheck) {
+                    val free = free()
+                    if (free < FileLimits.FREE_MARGIN) throw FileException(FileProblem.LOW_SPACE, FileLimits.spaceToAdd(written[0]) - free)
+                    nextCheck += FileLimits.SPACE_CHECK
+                }
+            }
+            buf.fill(0)
         }
     }
 

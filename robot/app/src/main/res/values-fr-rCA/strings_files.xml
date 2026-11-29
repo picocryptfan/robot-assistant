@@ -39,6 +39,8 @@
     </plurals>
     <string name="files_not_started_over">Rien n’a changé. Réessaie.</string>
 
+    <string name="files_from_robots">Fichiers d’autres Robots</string>
+    <string name="files_from_robots_detail">La page de chaque personne dans Robot à Robot dit si son Robot peut t’envoyer des fichiers et liste ce qui est arrivé.</string>
     <string name="files_backup">Rappel de sauvegarde</string>
     <string name="files_backup_detail">%s peut te le rappeler chaque mois</string>
     <string name="files_footer">Tes fichiers ne s’affichent jamais sur l’écran de verrouillage, et la sauvegarde d’Android ne les prend jamais. Les documents médicaux et les pièces d’identité ne vont jamais à une IA externe.</string>

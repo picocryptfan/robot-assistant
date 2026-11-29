@@ -27,7 +27,7 @@ import app.heyrobot.core.TodayView
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -37,6 +37,7 @@ import androidx.compose.ui.test.swipeDown
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.shadows.ShadowSettings
 import androidx.compose.ui.test.onAllNodesWithText
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -135,6 +136,24 @@ class TodayScreenTest {
     }
 
     /** No text on the page is cut short or runs past the screen's edges. */
+    // m09-1: Today's rows read "2:30" and "5:00" with no PM in English on the base.
+    @Test fun todaysRowsSayAmOrPm() {
+        page()
+        rule.onNode(hasText("2:30 PM", substring = true)).assertExists()
+        rule.onNode(hasText("5:00 PM", substring = true)).assertExists()
+    }
+
+    // m09-1: a phone on 24-hour time gets "14:30" on Today too (the page reads DateFormat.is24HourFormat); "2:30" on the base.
+    @Test fun todayFollowsThePhones24HourSetting() {
+        ShadowSettings.set24HourTimeFormat(true)
+        try {
+            page()
+            rule.onNode(hasText("14:30", substring = true)).assertExists()
+            rule.onNode(hasText("17:00", substring = true)).assertExists()
+            rule.onNode(hasText("2:30", substring = true)).assertDoesNotExist()
+        } finally { ShadowSettings.set24HourTimeFormat(false) }
+    }
+
     private fun nothingCut() {
         val width = rule.onRoot().fetchSemanticsNode().size.width
         val cut = rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("text") { it.config.getOrNull(SemanticsActions.GetTextLayoutResult) != null }, useUnmergedTree = true)
@@ -150,7 +169,7 @@ class TodayScreenTest {
 
     private fun checks() {
         rule.waitForIdle()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         nothingCut()
     }
 
@@ -287,7 +306,7 @@ class TodayScreenTest {
         checks()
         rule.onNode(hasText("Today: ", substring = true)).assertExists()
         rule.onNode(hasText("high of 9", substring = true)).assertExists()
-        tap("Updated 6:32")
+        tap("Updated 6:32 AM")
         assertEquals(listOf("weather"), taps)
     }
 

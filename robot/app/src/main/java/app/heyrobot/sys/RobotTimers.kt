@@ -34,8 +34,9 @@ object RobotTimers {
         }
     }
 
-    /** A timer of [seconds] set now. */
-    fun set(ctx: Context, seconds: Long, now: Long = System.currentTimeMillis()) = update(ctx) { TimerAsk.added(it, now, seconds) }
+    /** A timer of [seconds] set now in the clock app; l09-1: Today lists it too (the model's tool, the ask's Allow, a step). */
+    fun set(ctx: Context, seconds: Long, now: Long = System.currentTimeMillis()) =
+        update(ctx) { TimerAsk.added(it, now, seconds) }.also { TodaySource.timerSet(ctx, seconds, now) }
 
     /** "Cancel the timer" now: the running ones are marked (whether you cancelled them in the clock, Robot can't see). */
     fun cancelAsked(ctx: Context, now: Long = System.currentTimeMillis()) = update(ctx) { TimerAsk.cancelAsked(it, now) }

@@ -51,6 +51,8 @@
     <string name="update_skipped">Tu as ignoré cette version&#160;: Robot ne t’en parlera pas.</string>
     <string name="update_ready">Téléchargée et vérifiée.</string>
     <string name="update_install">Installer</string>
+    <!-- 1.4.3: the Install button while Android takes the update (until its installer shows). -->
+    <string name="update_install_busy">Installation…</string>
     <string name="update_unskip">Ne plus ignorer</string>
     <string name="update_skip">Ignorer cette version</string>
     <string name="update_github">La voir sur GitHub</string>

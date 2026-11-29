@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
+import app.heyrobot.Repo
 import app.heyrobot.core.Routine
 import app.heyrobot.core.RoutineStep
 import app.heyrobot.core.RoutineStore
@@ -21,7 +22,7 @@ import java.time.LocalTime
 class RoutineSkillsStartTest {
     @get:Rule val tmp = TemporaryFolder()
 
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
 
     @Test fun itRunsInTheTwoProcessesThatWriteRoutinesAndSkills() {
         assertTrue(RoutineSkillsStart.runsIn("app.heyrobot.assistant"))

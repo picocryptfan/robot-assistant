@@ -135,4 +135,11 @@
     <string name="voice_keep_listening">Keep listening after an answer</string>
     <string name="voice_keep_listening_on">After a spoken question, a beep and 5 seconds to start the next one, 3 more at most in a row. Stopping an answer, a call, “that’s all” or saying nothing ends it.</string>
     <string name="voice_keep_listening_off">Off. Robot can’t tell your voice from others, so it could answer a TV or someone nearby.</string>
+    <string name="voice_battery_card_title">Battery low</string>
+    <string name="voice_battery_card_detail">Your battery is at %1$d%%. To stretch it, Robot can pause the wake word until you next charge the phone. It comes back on its own when you charge, or sooner in Robot’s Settings › Wake word.</string>
+    <string name="voice_battery_card_later">Not now</string>
+    <string name="voice_battery_pause">Pause until charged</string>
+    <string name="voice_paused_low">Paused until the phone charges</string>
+    <string name="voice_paused_low_detail">The battery was low. The wake word comes back when you charge the phone.</string>
+    <string name="voice_resume">Resume</string>
 </resources>

@@ -110,11 +110,18 @@ object TodayPage {
     fun marks(events: List<CalendarEvent>, d: LocalDate, zone: ZoneId): Int =
         CalendarFormat.inRange(events, DayRange(d.atStartOfDay(zone), d.plusDays(1).atStartOfDay(zone))).size
 
-    /** An event's time on the screen: "2:30" in English, "14 h 30" in French (the glossary's form). */
-    fun time(ms: Long, zone: ZoneId, lang: Lang): String {
+    /**
+     * An event's time on the screen: "2:30 PM" in English, "14:30" when the phone is on 24-hour time ([h24], the caller reads
+     * DateFormat.is24HourFormat: core has no Context), and "14 h 30" in French either way (the glossary's form).
+     */
+    fun time(ms: Long, zone: ZoneId, lang: Lang, h24: Boolean = false): String {
         val t = Instant.ofEpochMilli(ms).atZone(zone).toLocalTime()
-        return if (lang == Lang.FR) (if (t.minute == 0) "${t.hour} h" else "${t.hour} h ${"%02d".format(t.minute)}")
-        else "${if (t.hour % 12 == 0) 12 else t.hour % 12}:${"%02d".format(t.minute)}"
+        val mm = t.minute.toString().padStart(2, '0')
+        return when {
+            lang == Lang.FR -> if (t.minute == 0) "${t.hour} h" else "${t.hour} h $mm"
+            h24 -> "${t.hour.toString().padStart(2, '0')}:$mm"
+            else -> "${if (t.hour % 12 == 0) 12 else t.hour % 12}:$mm ${if (t.hour < 12) "AM" else "PM"}" // l10n: not text (English clock marks)
+        }
     }
 
     /** A title as the page shows it: cleaned and cut as the brief's are; empty means untitled. */

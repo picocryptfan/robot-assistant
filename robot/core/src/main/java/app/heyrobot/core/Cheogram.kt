@@ -35,7 +35,7 @@ object CheogramLinks {
     fun pick(name: String?, uri: String?, account: String?): CheogramPick? {
         val jid = XmppLink.jid(uri) ?: return null
         val acct = account?.trim()?.lowercase(Locale.ROOT)?.takeIf { Addresses.isAddress(it) }
-        val n = name?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.isNotEmpty() } ?: jid.substringBeforeLast('@')
+        val n = name?.replace(Spaces.RUN, " ")?.trim()?.takeIf { it.isNotEmpty() } ?: jid.substringBeforeLast('@')
         return CheogramPick(ToolCalls.safeTake(n, People.MAX_NAME), jid, acct)
     }
 
@@ -73,7 +73,7 @@ object CheogramNotices {
         val (account, contact) = CheogramLinks.shortcut(shortcutId) ?: return null
         if (account.equals(contact, ignoreCase = true)) return null
         val name = senders.lastOrNull { (_, key) -> key?.trim()?.equals(contact, ignoreCase = true) == true }?.first
-            ?.replace(Regex("\\s+"), " ")?.trim() ?: return null
+            ?.replace(Spaces.RUN, " ")?.trim() ?: return null
         if (name.isEmpty() || name.equals(contact, ignoreCase = true) || name.equals(contact.substringBeforeLast('@'), ignoreCase = true)) return null
         if (Addresses.isPhone(name) || Addresses.isAddress(name)) return null
         if (!Addresses.isJid(contact)) return null
@@ -107,7 +107,7 @@ object CheogramSigners {
     }
 
     fun parse(text: String?): Map<String, String> = text.orEmpty().lines().mapNotNull { line ->
-        val parts = line.trim().split(Regex("\\s+"))
+        val parts = line.trim().split(Spaces.RUN)
         if (parts.size == 2 && parts[0].isNotEmpty() && unhex(parts[1])?.size == 32) parts[0] to parts[1].lowercase(Locale.ROOT) else null
     }.toMap()
 

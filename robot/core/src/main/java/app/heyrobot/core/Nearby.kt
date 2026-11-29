@@ -8,7 +8,6 @@ import app.heyrobot.core.i18n.UiLabel
 import app.heyrobot.core.i18n.UiStrings
 import org.json.JSONArray
 import org.json.JSONObject
-import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.asin
 import kotlin.math.cos
@@ -300,7 +299,7 @@ object Nearby {
      */
     fun sendable(query: String): Boolean {
         val q = query.trim()
-        return q.isNotEmpty() && q.length <= 60 && q.split(Regex("\\s+")).size <= 6 && !q.contains('@') && !Regex("\\d{3,}").containsMatchIn(q)
+        return q.isNotEmpty() && q.length <= 60 && q.split(Spaces.RUN).size <= 6 && !q.contains('@') && !Regex("\\d{3,}").containsMatchIn(q)
     }
 
     /**
@@ -481,16 +480,13 @@ object Nearby {
 }
 
 /**
- * Organic Maps' own link for a route (its map/mwm_url.cpp, "route"): every one of sll, saddr, dll, daddr and type, in that
- * order, or Organic Maps refuses the link. It has no "my position" start, so the start is where Robot found the phone;
- * Organic Maps then picks walking or driving itself (RoutingController.prepare, Router.getBest).
+ * The place a route opens (M-3.1): Organic Maps' Start refuses a route whose start isn't My Position, and its om://route
+ * link has no "my position" start (docs/ops/reports/phone-om-directions-b.md), so routes open the place with [geo],
+ * then Route to and Start. Don't bring om://route back for routes.
  */
 object OrganicMapsRoute {
     /** Six decimals: these never leave the phone (Organic Maps is offline). */
     private fun c(v: Double) = String.format(Locale.US, "%.6f", v)
-
-    fun uri(fromLat: Double, fromLon: Double, fromName: String, toLat: Double, toLon: Double, toName: String): String =
-        "om://route?sll=${c(fromLat)},${c(fromLon)}&saddr=${UriText.strict(fromName)}&dll=${c(toLat)},${c(toLon)}&daddr=${UriText.strict(toName)}&type=vehicle"
 
     /** Any maps app: the place itself, named. */
     fun geo(lat: Double, lon: Double, name: String): String = "geo:${c(lat)},${c(lon)}?q=${c(lat)},${c(lon)}(${UriText.strict(name)})"
@@ -503,7 +499,7 @@ object NearestAsk {
         RegexOption.IGNORE_CASE,
     )
 
-    private fun plain(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+    private fun plain(s: String) = Fold.plain(s)
         .replace(Regex("[^a-z0-9]+"), " ").trim()
 
     /** [raw] (a query or destination, before MapsQuery.clean) says nearest or closest. */

@@ -271,6 +271,9 @@ class FileFieldsTest {
         assertEquals(LocalDate.of(2026, 10, 17), bill.due)
         // With no date line, the first date no due or period label marks.
         assertEquals(LocalDate.of(2026, 9, 2), check("Hydro\nDate d'échéance : 2026-10-17\n2026-09-02\nTotal 5.00").date)
+        // simplify-14 m22-2: every due and expiry label marks a date that isn't the document's.
+        assertEquals(LocalDate.of(2026, 9, 2), check("Hydro\nPayer au plus tard le 2026-10-17\n2026-09-02\nTotal 5.00").date)
+        assertEquals(LocalDate.of(2026, 9, 2), check("Club\nValable jusqu'au 2026-10-17\n2026-09-02\nTotal 5.00").date)
         // A receipt from the future isn't one.
         assertNull(check("Shop\n2027-01-01\nTotal 10.00").date)
     }

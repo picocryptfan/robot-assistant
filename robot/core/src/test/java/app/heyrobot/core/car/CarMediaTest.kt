@@ -90,18 +90,14 @@ class CarMediaTest {
     private fun links(p: MapsPlan) = (p as MapsPlan.Open).links
 
     @Test fun automaticWithOrganicMapsOpensItsRoute() {
-        val l = links(MapsChoice.route(null, null, organic = true, here, "Your position", home, "Home"))
-        assertEquals(listOf(MapsChoice.ORGANIC_MAPS, MapsChoice.ORGANIC_MAPS), l.map { it.pkg })
-        assertTrue(l[0].uri.startsWith("om://route?sll=45.400000,-73.500000"))
-        assertTrue(l[1].uri.startsWith("geo:45.500000,-73.600000"))
+        val l = links(MapsChoice.route(null, null, organic = true, home, "Home"))
+        // M-3.1: the place only, as geo:, with no start point (Organic Maps' Start refuses one).
+        assertEquals(listOf(MapsLink(app.heyrobot.core.OrganicMapsRoute.geo(45.5, -73.6, "Home"), MapsChoice.ORGANIC_MAPS)), l)
         assertEquals(MapsChoice.ORGANIC_MAPS, MapsChoice.app(null, null, organic = true, geoDefault = "com.example.maps"))
-        // Without the position: the place, still in Organic Maps.
-        assertEquals(listOf(MapsLink(app.heyrobot.core.OrganicMapsRoute.geo(45.5, -73.6, "Home"), MapsChoice.ORGANIC_MAPS)),
-            links(MapsChoice.route(null, null, organic = true, null, "Your position", home, "Home")))
     }
 
     @Test fun automaticWithoutOrganicMapsOpensThePhonesDefault() {
-        val l = links(MapsChoice.route(null, null, organic = false, here, "Your position", home, "Home"))
+        val l = links(MapsChoice.route(null, null, organic = false, home, "Home"))
         assertEquals(listOf(MapsLink(app.heyrobot.core.OrganicMapsRoute.geo(45.5, -73.6, "Home"), null)), l)
         assertEquals("com.example.maps", MapsChoice.app(null, null, organic = false, geoDefault = "com.example.maps"))
         assertEquals(listOf(MapsLink("geo:0,0?q=gas", null)), links(MapsChoice.search(null, null, organic = false, "gas")))
@@ -110,26 +106,64 @@ class CarMediaTest {
 
     @Test fun aPickedAppGetsEveryRoute() {
         // Organic Maps installed too: the picked app wins, with the place (it documents no route link), and never our position.
-        val l = links(MapsChoice.route(maps, AppPin.OK, organic = true, here, "Your position", home, "Home"))
+        val l = links(MapsChoice.route(maps, AppPin.OK, organic = true, home, "Home"))
         assertEquals(listOf(MapsLink(app.heyrobot.core.OrganicMapsRoute.geo(45.5, -73.6, "Home"), "net.osmand")), l)
         assertEquals("net.osmand", MapsChoice.app(maps, AppPin.OK, organic = true))
         assertEquals(listOf(MapsLink("geo:0,0?q=gas", "net.osmand")), links(MapsChoice.search(maps, AppPin.OK, organic = true, "gas")))
         // Google Maps: its documented directions link first.
         val g = MapsApp(MapsChoice.GOOGLE_MAPS, sha, "Maps")
-        val gl = links(MapsChoice.route(g, AppPin.OK, organic = false, here, "Your position", home, "Home"))
+        val gl = links(MapsChoice.route(g, AppPin.OK, organic = false, home, "Home"))
         assertEquals("google.navigation:q=45.500000,-73.600000&mode=d", gl[0].uri)
         assertFalse(gl[0].uri.contains("45.400000"))
-        // Organic Maps picked: its route.
+        // Organic Maps picked: the place, as geo: (M-3.1).
         val o = MapsApp(MapsChoice.ORGANIC_MAPS, sha, "Organic Maps")
-        assertTrue(links(MapsChoice.route(o, AppPin.OK, organic = true, here, "Your position", home, "Home"))[0].uri.startsWith("om://route"))
+        assertTrue(links(MapsChoice.route(o, AppPin.OK, organic = true, home, "Home"))[0].uri.startsWith("geo:45.500000,-73.600000"))
     }
 
     @Test fun aPickedAppReplacedGetsNothingAndOneGoneFallsBackToAutomatic() {
-        assertEquals(MapsPlan.Repick("OsmAnd"), MapsChoice.route(maps, AppPin.REPLACED, organic = true, here, "Your position", home, "Home"))
+        assertEquals(MapsPlan.Repick("OsmAnd"), MapsChoice.route(maps, AppPin.REPLACED, organic = true, home, "Home"))
         assertEquals(MapsPlan.Repick("OsmAnd"), MapsChoice.search(maps, AppPin.REPLACED, organic = true, "gas"))
         assertNull(MapsChoice.app(maps, AppPin.REPLACED, organic = true, geoDefault = "net.osmand"))
-        assertEquals(MapsChoice.ORGANIC_MAPS, links(MapsChoice.route(maps, AppPin.GONE, organic = true, here, "Your position", home, "Home"))[0].pkg)
+        assertEquals(MapsChoice.ORGANIC_MAPS, links(MapsChoice.route(maps, AppPin.GONE, organic = true, home, "Home"))[0].pkg)
         assertEquals(MapsChoice.ORGANIC_MAPS, MapsChoice.app(maps, AppPin.GONE, organic = true))
+    }
+
+    // M-3.1 (polish-mkt-3, docs/plans/2.0-cut.md must 5): "navigate home" with Organic Maps picked (or Automatic, which
+    // picks it) and where you are known. Organic Maps refuses Start on its om://route link when the link holds a start
+    // point (docs/ops/reports/phone-om-directions-b.md); home as a geo: link, then Route to and Start from My Position,
+    // works (phone-om-directions-c.md). So Robot opens home in Organic Maps with no start point of its own. Fails on the
+    // base: the first link is om://route?sll=…&saddr=… (CarMedia.kt:130), not geo:.
+    @Test fun navigateHomeInOrganicMapsOpensHomeWithNoStartPoint() {
+        val organic = MapsApp(MapsChoice.ORGANIC_MAPS, sha, "Organic Maps")
+        val work = 45.45 to -73.55
+        val ask = app.heyrobot.core.StepPhrases.steps("navigate home").steps
+        assertEquals(1, ask.size)
+        // The person's words, two other ways to say it, and the French: each is the same ask as "navigate home".
+        for (t in listOf("navigate home", "take me home", "directions home",
+                "ramène-moi à la maison", "l'itinéraire vers la maison", "ramène-moi chez nous"))
+            assertEquals(t, ask, app.heyrobot.core.StepPhrases.steps(t).steps)
+        assertEquals(NavDestination.Home, app.heyrobot.core.SavedPlace.of("home"))
+        assertEquals(NavDestination.Home, app.heyrobot.core.SavedPlace.of("la maison"))
+        assertEquals(NavDestination.Work, app.heyrobot.core.SavedPlace.of("work"))
+        fun check(what: String, picked: MapsApp?, to: Pair<Double, Double>, toName: String, at: String) {
+            val l = links(MapsChoice.route(picked, if (picked != null) AppPin.OK else null, organic = true, to, toName))
+            assertTrue(what, l.isNotEmpty())
+            // The place opened is the saved one, as a geo: link Organic Maps can Route to from My Position.
+            assertTrue("$what: ${l[0].uri}", l[0].uri.startsWith("geo:$at"))
+            for (k in l) {
+                assertFalse("$what: ${k.uri}", k.uri.startsWith("om://route"))
+                assertFalse("$what: ${k.uri}", k.uri.contains("sll=") || k.uri.contains("saddr="))
+                assertFalse("$what: ${k.uri}", k.uri.contains("45.400000")) // where you are: never a start Robot sets
+                assertEquals(what, MapsChoice.ORGANIC_MAPS, k.pkg) // still the app you picked
+            }
+        }
+        for (p in listOf(organic, null)) {
+            val set = if (p == null) "Automatic, Organic Maps installed" else "Organic Maps picked"
+            check("$set, EN", p, home, "Home", "45.500000,-73.600000")
+            check("$set, FR", p, home, "Maison", "45.500000,-73.600000")
+            // Work's place through the same function (not a follow-up turn, "now take me to work"): the same rule.
+            check("$set, then work", p, work, "Work", "45.450000,-73.550000")
+        }
     }
 
     // ------------------------------------------------------------------ the directions tile

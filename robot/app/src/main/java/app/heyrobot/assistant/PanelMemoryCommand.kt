@@ -14,8 +14,6 @@ import app.heyrobot.core.memory.MemoryReplies
 import app.heyrobot.core.memory.MemoryRoute
 import app.heyrobot.core.messages.MessageQuarantine
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 
 // VOICE PROCESS. Memory's commands in the panel (0.7, core MemoryRouting): "remember that …", "forget that", "what do you
@@ -26,11 +24,10 @@ import kotlinx.coroutines.withContext
 // waiting is answered by voice through PanelCardVoice. Its caller runs on the main thread, as before.
 
 /**
- * A memory command over PanelController's [state] and [chat] (the same list, read live); [cardVoice]: answering the pick
+ * A memory command over PanelController's [replies] and [chat] (the same list, read live); [cardVoice]: answering the pick
  * card by voice; [port]: what it needs of PanelController.
  */
 internal class PanelMemoryCommand(
-    private val state: MutableStateFlow<PanelState>,
     private val replies: PanelReplies,
     private val cardVoice: PanelCardVoice,
     private val chat: List<ChatTurn>,
@@ -88,17 +85,17 @@ internal class PanelMemoryCommand(
             replies.upsertAction(replyId, UiAction(id, ToolName.FORGET, MemoryReplies.cardWhichText().render(turnLangs), ActionStatus.PENDING, null,
                 choices = MemoryPanel.pickLabels(a.pick)))
             port.sayInto(replyId, a.text)
-            state.update { it.copy(phase = Phase.CONFIRMING) }
+            replies.thinking(confirming = true)
             cardVoice.waiting()
             val pick = try {
                 port.confirmations.ask(id)
             } finally {
                 cardVoice.stop()
-                state.value.turns.firstOrNull { it.id == replyId }?.actions?.firstOrNull { it.id == id }?.let { replies.upsertAction(replyId, it.copy(status = ActionStatus.DECLINED)) }
+                replies.card(replyId, id)?.let { replies.upsertAction(replyId, it.copy(status = ActionStatus.DECLINED)) }
             }
-            state.update { it.copy(phase = Phase.THINKING) }
+            replies.thinking(confirming = false)
             val chosen = a.pick.getOrNull(if (pick >= Confirmations.REMEMBER) pick - Confirmations.REMEMBER else pick)
-            state.update { st -> st.copy(turns = st.turns.map { t -> if (t.id != replyId) t else t.copy(text = "", actions = t.actions.filter { it.id != id }) }) }
+            replies.dropPick(replyId, id)
             a = withContext(Dispatchers.IO) { MemoryPanel.forgetPicked(chosen, a.fr) }
         }
         a.card?.let { replies.upsertAction(replyId, it.copy(id = port.newId())) }

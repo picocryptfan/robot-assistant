@@ -40,6 +40,31 @@ The design documents linked under `docs/` in this file (and `docs/plans/`) are p
 
 Licence: GPL-3.0-only, see `../LICENSE`. Third-party parts and their licences: `THIRD_PARTY.md`.
 
+## What's new in 2.0
+
+Robot 2.0.0 is the release candidates' build from `release/2.0`: car mode and reminders you can depend on, a calendar read as it is, and Robot to Robot that gets through. It carries everything 1.4.3 had fixed, because 1.4.3 was never published. `docs/release-notes-2.0.0.md` is its list (CHANGELOG.md has it too, and `docs/release-notes-1.4.2.md` is 1.4.2's). Not in 2.0: messages and a Chats tab; requests heard or answered by voice or in the car; reminders listed, moved or cancelled by voice; reminders on a phone with no calendar; choosing how long before an event you're told; Robot to Robot's later polish.
+
+- Car mode: `CarVoice` gives way to a maps app's turn instructions and says the cut sentence again; "stop", a tap, a volume key or the headset button ends the answer with no "Want more?"; no voice commands over a call; a call by name asks which one; "navigate home" opens the maps app at once; the car screen's Screen on and Theme settings; pick up where you left off, the Directions slot read from the navigation notification, and a fourth button that switches two apps (1.4.3's).
+- Reminders and alarms: their own notification channel with sound, vibration and a heads-up, and Robot's own alert where no app rings; repeats keep their repeat; "I'll remind you" only when an alert is set; "when I get home" gets an honest answer; timers Robot keeps itself (`own_timers.json`, Settings › Routines › Robot keeps your timers).
+- Calendar: declined invitations out, private events in, the week in day order; a reminder doesn't block busy time; deleting an event Robot added asks first and can be undone.
+- Robot to Robot: both phones linked on a new pairing, a request that reaches a sleeping phone (Waiting to send, Sent, Delivered), a shared reminder at its time, one mode on both phones, only busy times shared, everyday English and French asks, TalkBack names on requests.
+
+### On the phone (2.0.0)
+
+Silent unless a step says it needs sound. Each step names what you should see or hear.
+
+1. Update in place: install Robot-2.0.0.apk over 1.4.2. Settings › About says 2.0.0 and nothing you had is gone.
+2. Car mode, stop: turn car mode on, ask something long, then say "stop" (or tap Stop). Robot stops at once: no "Want more?", no chime, no open microphone, and your radio comes back. Needs sound.
+3. Car mode, turn instructions: with your maps app navigating, let it speak a turn in the middle of an answer. Robot's voice stops, then says the cut sentence again once the instruction is done. Needs your maps app and sound.
+4. Car mode, calls: ring the phone (a second phone) in car mode. Robot runs no voice command during the call. Say "call" and a name two people in People share: Robot asks which one.
+5. Car mode, "navigate home" with Organic Maps picked: your maps app opens at once on home (Route to, then Start); with no home saved, Robot asks for it. "What's next" reads your next event.
+6. Reminders: say "remind me at 7 to call Sam" and "remind me every Monday at 9 to take out the bins". Each card shows the time and the repeat you said. Confirm one a minute ahead: it rings with a sound and a vibration. Needs sound.
+7. Reminders, honest answers: "remind me to take the groceries in when I get home" says Robot can't tell when you get somewhere and offers your next unlock or plugging in. A reminder with no time says "No alert is set".
+8. Calendar: add a declined invitation and a private event, then ask "what's on next week?". The declined one is left out, the private one is in, and the days come in order. Delete an event Robot added: it asks first.
+9. Timers: "set a pasta timer for 8 minutes", then "what timers do I have" and "how long is left on it"; "cancel it" shows one card. Needs sound only to hear it ring.
+10. Robot to Robot, with two paired phones: pairing walks you through on both phones; ask the other Robot something ("ask Sam's robot when Sam is free Friday"). The other phone shows a card even if it was asleep, and yours shows Waiting to send, then Delivered. A shared reminder rings on the other phone at its time. Both phones keep one mode. The same asks in French. Needs a second phone.
+11. Safety: with a Phone lock on, "step by step" and a question about your screenshots say "That's closed during the phone lock."
+
 ## What's new in 1.4
 
 Robot 1.4.2 (14 Nov 2026) fixes dictated notes in 1.4.0 and 1.4.1 and adds repeating events, a spoken remove that ticks a list item off, and fixes to Later, car mode, the flashlight and helpers; the notes in docs/release-notes-1.4.2.md are its list, docs/release-notes-1.4.1.md is 1.4.1's, and docs/release-notes-1.4.0.md is the full list of 1.4.
@@ -1119,7 +1144,7 @@ unknown keys and without any item `SecretDetector` flags (L4). Their looser lock
 (LS12). A newer `lists.json` is skipped; a 1.1.1 or older reader skips the category by name (the committed fixture
 `backup-v1-lists.robotbackup`). Since LS12 the manifest names each category in words, by language (`"name":{"en":
 "Lists","fr":"Listes"}`, dropped before it passes 4 KiB), and a preview names a part it doesn't know by that word ("Links
-needs Robot 1.5.0 or later: …"); a 1.1.1 or older reader ignores the key and still says "Part of this backup needs a
+needs Robot 2.0.0 or later: …"); a 1.1.1 or older reader ignores the key and still says "Part of this backup needs a
 newer Robot".
 
 ### Tests
@@ -6075,7 +6100,7 @@ the mic nor a spoken yes answers a card; typed answers still work. Logged as `ca
 
 | Choice | What happens |
 |---|---|
-| **Ask the first time** (default, for new installs and upgrades) | The first time, a card that always shows, whatever the level: "Find the nearest “pharmacy” online (OpenStreetMap) and open the route in Organic Maps", and "To find the closest one, Robot would send “pharmacy” and your area (about 1 km) to OpenStreetMap's Nominatim. Nothing else leaves the phone." Buttons **Allow always** (from now on: Always), **Just this time**, **No, search the map** (Organic Maps' search this time), and a **Don't ask again** tick box that keeps the answer chosen (No with it ticked: Never). A tap only: a spoken yes says to tap; "no" or "cancel" declines it. |
+| **Ask the first time** (default, for new installs and upgrades) | The first time, a card that always shows, whatever the level: "Find the nearest “pharmacy” online (OpenStreetMap) and open it in your maps app", and "To find the closest one, Robot would send “pharmacy” and your area (about 1 km) to OpenStreetMap's Nominatim. Nothing else leaves the phone." Buttons **Allow always** (from now on: Always), **Just this time**, **No, search the map** (Organic Maps' search this time), and a **Don't ask again** tick box that keeps the answer chosen (No with it ticked: Never). A tap only: a spoken yes says to tap; "no" or "cancel" declines it. |
 | **Always** | Robot goes online without that card (the level and When Robot asks first still apply). |
 | **Never** | Organic Maps' search; nothing goes online. |
 
@@ -6095,13 +6120,13 @@ it may go online, Robot
    or an email; anything else is Organic Maps' search). `sys/NominatimClient.kt` is the only other HTTP code
    (`ProcessIsolationTest`); `core/Nearby.kt` builds the URL, paces and caches the searches (`NearbySearch`) and reads
    the answer, tested against answers recorded from Nominatim and against every failure (`NearbySearchTest`);
-3. takes the closest by straight-line distance from the phone's position, and opens Organic Maps' route to it:
-   `om://route?sll=<you>&saddr=Your position (approximate)&dll=<place>&daddr=<name>&type=vehicle` (Organic Maps'
-   `map/mwm_url.cpp` wants all five, in that order; there is no "my position" start, so the route starts where Robot
-   found you, and Organic Maps picks walking or driving by itself), `geo:` as a fallback.
+3. takes the closest by straight-line distance from the phone's position, and opens it in your maps app with no start
+   point (M-3.1): Organic Maps gets the place as `geo:<place>?q=<place>(<name>)`, whose Route to and Start go from My
+   Position (its Start refuses an `om://route` link's start point, so Robot sends none); Google Maps gets its
+   directions link, then `geo:`; any other app `geo:`.
 
-The card says "Find the nearest “pharmacy” online (OpenStreetMap) and open the route in Organic Maps" while it runs;
-afterwards its saved line is "Opened Organic Maps' route to the nearest one OpenStreetMap knows, about 1.2 km away in a
+The card says "Find the nearest “pharmacy” online (OpenStreetMap) and open it in your maps app" while it runs;
+afterwards its saved line is "Opened in your maps app the nearest one OpenStreetMap knows, about 1.2 km away in a
 straight line." and its body (shown, never saved) "Familiprix · about 450 m", the street, and "Sent to OpenStreetMap:
 “pharmacy” near 45.53, -73.60" and "Data © OpenStreetMap contributors, ODbL". Like the weather, it makes the
 conversation personal ("your location") and is content for When Robot asks first. "Nearest" counts from the model's
@@ -6191,9 +6216,8 @@ inside Robot's own activity and is unchanged.
     this time and No, search the map; a spoken "yes" says to tap. Just this time: the route; the card again next time.
     No with "Don't ask again" ticked: the search, and Settings › Actions shows Never; set Ask the first time there:
     the card again. Allow always: Settings shows Always, and no card next time. With the route: the card shows the
-    place, how far, what was sent and "Data © OpenStreetMap contributors, ODbL"; Organic Maps accepts the `om://route`
-    link and shows the route preview from about where you are. Note the time, whether the place is really the
-    nearest, and what tapping Start does from an approximate start. "The closest gas station", "la pharmacie la plus
+    place, how far, what was sent and "Data © OpenStreetMap contributors, ODbL"; Organic Maps shows the place's
+    card; Route to, then Start, go from My Position. Note the time and whether the place is really the nearest. "The closest gas station", "la pharmacie la plus
     proche". Data off or the Network toggle off: "No internet: Robot couldn't reach OpenStreetMap, so Robot opened
     Organic Maps' search instead: …". Location denied, Stop mid-lookup, and a network slow enough to hit the 20 s
     deadline: Organic Maps opens once, never twice. "The nearest pharmacy near 5692 Avenue du Parc": a plain search
@@ -7466,8 +7490,9 @@ one asking. Design: `../docs/plans/routines-headset-car-design.md` §1 and §4; 
   learned from a notification, more than three numbers, or no usable answer twice: the call tool's own card shows on
   the screen ("Check who it is on the screen.", "Several people match. Pick one on the screen.", "It's on the screen."),
   as when you type "call Mom" (1.0; it was kept for when you park).
-- **Navigation** ("navigate home", "take me to work", "le poste d'essence le plus proche"): Organic Maps' route preview
-  to your saved Home or Work ("Route ready in your maps app. Tap Start to go.": a link can't start navigation by
+- **Navigation** ("navigate home", "take me to work", "le poste d'essence le plus proche"): your saved Home or Work
+  opened in your maps app ("Opened in your maps app."; Organic Maps shows the place, then Route to and Start; no
+  location is read for it; a link can't start navigation by
   itself), the nearest place's 0.4.0 flow, or a search you pick from in the maps app.
 - **What's next** (your calendar), **music** (play, pause, next, previous: a media key to the current player), "repeat",
   "stop listening", "end car mode".
@@ -7487,7 +7512,7 @@ one asking. Design: `../docs/plans/routines-headset-car-design.md` §1 and §4; 
   Without that access, or with no session, it shows the song your music app (Settings › Actions › Music) is playing, asked of
   that app alone, as "what's playing" does, with no prompt. Previous, Play or Pause and Next are media keys, which Android sends to the app that played last. With nothing
   to show it names your music app, whose Play starts it, else "Play something in your music app". The maps button
-  opens your maps app beside the car screen, and reads "Back to directions" once Robot opened a route this drive. Pick
+  opens your maps app beside the car screen, and reads "Back to map" once Robot opened a place or a route in your maps app this drive. Pick
   your maps app in Settings › Actions › Maps: Automatic is Organic Maps when it's installed, else your phone's app for
   map links; a picked app opens every route Robot opens (Google Maps through its navigation link, others through a
   geo: link, without your position). A picked app now signed by someone else opens nothing until you pick it again. In

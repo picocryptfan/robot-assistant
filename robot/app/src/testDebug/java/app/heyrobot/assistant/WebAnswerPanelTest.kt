@@ -18,7 +18,7 @@ import app.heyrobot.core.web.WebSource
 import app.heyrobot.core.web.WikipediaWire
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -60,7 +60,7 @@ class WebAnswerPanelTest {
     @Test fun theCardsLinesAndItsSourcesOpenOnATap() {
         val actions = RecordingActions()
         rule.showPanel(state, actions)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Searched the web · your SearXNG").assertExists()
         rule.onNodeWithText("Read 1 page from this phone · Sent to your SearXNG: “who won the stanley cup this year”").assertExists()
         rule.onNodeWithText("example.org: needs JavaScript").assertExists()
@@ -77,7 +77,7 @@ class WebAnswerPanelTest {
 
     @Test fun classic() {
         rule.showPanel(state)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("panel_classic_web_answer")
     }
 }

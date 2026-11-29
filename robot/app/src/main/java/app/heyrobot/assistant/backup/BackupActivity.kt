@@ -330,7 +330,7 @@ class BackupActivity : ComponentActivity() {
             // Shown in Keys and private codes' row, never on its own.
             BackupCategory.CONN_KEYS -> s.names.joinToString(", ")
             // skills-backup-b: shown in Skills' row, never on its own.
-            BackupCategory.SKILL_TRUST, BackupCategory.SKILL_OPENS -> s.count.toString()
+            BackupCategory.SKILL_TRUST, BackupCategory.SKILL_OPENS, BackupCategory.CONN_VOICE -> s.count.toString()
             // moments-backup: shown in Routines' row, never on its own.
             BackupCategory.MOMENTS -> s.count.toString()
             // auto-open-plan §4: shown in Settings' row, never on its own.

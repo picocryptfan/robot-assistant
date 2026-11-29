@@ -55,7 +55,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
@@ -71,6 +74,7 @@ import app.heyrobot.core.EventKind
 import app.heyrobot.core.RLog
 import app.heyrobot.sys.Assistant
 import app.heyrobot.core.TodayPage
+import app.heyrobot.ui.today.clockTime
 import app.heyrobot.core.calendar.AgendaDay
 import app.heyrobot.core.calendar.CalendarAgenda
 import app.heyrobot.core.calendar.LeaveBy
@@ -122,7 +126,7 @@ data class CalendarView(
     /** Private events: Loaded, Locked or Unreadable (the line says which). */
     val privateState: PrivateState,
     val robotAdded: Set<Long>,
-    /** The next event from now, today or later in the window, for leave-by. */
+    /** The next event from now, later today only (m09-2: a line with no day never names one days away), for leave-by. */
     val next: CalendarEvent?,
 )
 
@@ -132,7 +136,8 @@ enum class PrivateState { OK, LOCKED, UNREADABLE }
 class CalendarRead(val from: LocalDate, val all: List<CalendarEvent>, val readable: Boolean, val privateState: PrivateState, val robotAdded: Set<Long>) {
     fun view(now: ZonedDateTime): CalendarView {
         val ms = now.toInstant().toEpochMilli()
-        val next = if (from <= now.toLocalDate()) all.filter { !it.allDay && it.begin >= ms }.minByOrNull { it.begin } else null
+        val tomorrow = now.toLocalDate().plusDays(1).atStartOfDay(now.zone).toInstant().toEpochMilli()
+        val next = if (from <= now.toLocalDate()) all.filter { !it.allDay && it.begin >= ms && it.begin < tomorrow }.minByOrNull { it.begin } else null
         return CalendarView(now, from, CalendarAgenda.days(all, from, now.zone), readable, privateState, robotAdded, next)
     }
 }
@@ -142,11 +147,16 @@ class CalendarActions(
     val history: () -> Unit = {},
     val allow: () -> Unit = {},
     val jump: (LocalDate) -> Unit = {},
-    val openInApp: (CalendarEvent) -> Unit = {},
+    /** feat-calendar-series-delete: false when no app took it, and the tab shows its own detail. */
+    val openInApp: (CalendarEvent) -> Boolean = { true },
     val addInApp: () -> Unit = {},
     val directions: (String) -> Unit = {},
     val save: (EventDraft) -> PrivateRefusal? = { null },
     val delete: (EventDraft) -> Unit = {},
+    /** feat-calendar-series-delete: a series Robot added, deleted whole (its event row). Null when deleted, else why not (feat-calendar-series-delete-b). */
+    val deleteSeries: suspend (EventDraft) -> PrivateRefusal? = { null },
+    /** feat-calendar-series-delete: how phone event (id) repeats, read off the main thread; null when it doesn't. */
+    val series: (Long) -> Calendars.Series? = { null },
     val startOver: () -> Unit = {},
 )
 
@@ -162,15 +172,23 @@ data class EventDraft(
     val allDay: Boolean = false,
     /** fix-calendar-repeat-b: a phone event's occurrence begin (Instances.BEGIN): a change to a series' occurrence is to it alone. */
     val instance: Long? = null,
+    /** fix-cr-14-rem-12 (l05-1): the event's last day, in days after [date], for an event over a day; moving [date] keeps it. */
+    val lastDay: Int = 0,
 ) {
     val isNew: Boolean get() = key == null && phoneId == 0L
 
-    /** Start and end in [zone]: an all-day event midnight to midnight UTC, as the provider stores it; an end before the start is the next day. */
+    /** The form's time picker: a new [start] ([first]) keeps the length when the end is after it; a new end is set alone. */
+    fun at(first: Boolean, t: LocalTime): EventDraft =
+        if (first) copy(start = t, end = if (end > start) t.plusMinutes(java.time.Duration.between(start, end).toMinutes()) else end) else copy(end = t)
+
+    /** Start and end in [zone]: an all-day event midnight to midnight UTC, as the provider stores it, through [lastDay];
+     *  a timed one ends on its [lastDay], or within a day: an end before the start is the next day. */
     fun span(zone: ZoneId): Pair<Long, Long> = if (allDay) {
-        date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() to date.plusDays(1).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() to date.plusDays(lastDay + 1L).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
     } else {
         val b = date.atTime(start).atZone(zone)
-        val e = date.atTime(end).atZone(zone).let { if (end < start) it.plusDays(1) else it }
+        val e = if (lastDay > 0) date.plusDays(lastDay.toLong()).atTime(end).atZone(zone)
+            else date.atTime(end).atZone(zone).let { if (end < start) it.plusDays(1) else it }
         b.toInstant().toEpochMilli() to e.toInstant().toEpochMilli()
     }
 
@@ -178,9 +196,14 @@ data class EventDraft(
         fun of(e: CalendarEvent, zone: ZoneId): EventDraft {
             val b = if (e.allDay) Instant.ofEpochMilli(e.begin).atZone(ZoneOffset.UTC) else Instant.ofEpochMilli(e.begin).atZone(zone)
             val en = Instant.ofEpochMilli(e.end).atZone(zone)
-            return EventDraft(e.key, if (e.kind == EventKind.PHONE) e.id else 0, e.title, e.location.orEmpty(), b.toLocalDate(),
-                b.toLocalTime().withSecond(0).withNano(0), en.toLocalTime().withSecond(0).withNano(0), e.allDay,
-                if (e.kind == EventKind.PHONE) e.begin else null)
+            // l05-1: the last day, so an edit keeps an event over a day whole; all-day ends are midnight UTC, exclusive.
+            val last = if (e.allDay) java.time.temporal.ChronoUnit.DAYS.between(b.toLocalDate(), Instant.ofEpochMilli(e.end).atZone(ZoneOffset.UTC).toLocalDate()) - 1
+                else if (!en.toLocalDateTime().isBefore(b.toLocalDateTime().plusDays(1))) java.time.temporal.ChronoUnit.DAYS.between(b.toLocalDate(), en.toLocalDate()) else 0L
+            // fix-20-rc2-cal (CAL-5): an all-day event has no times (its ends are midnight UTC): switched off, 9:00 to 10:00 that day.
+            val (from, to) = if (e.allDay) LocalTime.of(9, 0) to LocalTime.of(10, 0)
+                else b.toLocalTime().withSecond(0).withNano(0) to en.toLocalTime().withSecond(0).withNano(0)
+            return EventDraft(e.key, if (e.kind == EventKind.PHONE) e.id else 0, e.title, e.location.orEmpty(), b.toLocalDate(), from, to, e.allDay,
+                if (e.kind == EventKind.PHONE) e.begin else null, last.coerceIn(0L, 3660L).toInt())
         }
     }
 }
@@ -220,10 +243,12 @@ fun CalendarTab(a: AppActions, modifier: Modifier) {
         allow = a.askCalendar,
         jump = { from = it },
         openInApp = { e -> CalendarSource.openInApp(ctx, e) },
-        addInApp = { CalendarSource.start(ctx, Calendars.editorIntent()) },
-        directions = { p -> CalendarSource.start(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(LeaveBy.geo(p)))) },
+        addInApp = { CalendarSource.start(ctx, Calendars.editorIntent()); Unit },
+        directions = { p -> CalendarSource.start(ctx, Intent(Intent.ACTION_VIEW, Uri.parse(LeaveBy.geo(p)))); Unit },
         save = { d -> CalendarSource.save(ctx, d, zone).also { if (it == null) changes++ } },
         delete = { d -> scope.launch { val r = withContext(Dispatchers.IO) { CalendarSource.delete(ctx, d) }; if (r == PrivateRefusal.SERIES_CHANGED_IN_APP) a.say(ctx.getString(refusalText(r))); changes++ } },
+        deleteSeries = { d -> withContext(Dispatchers.IO) { CalendarSource.delete(ctx, d.copy(instance = null)) }.also { changes++ } },
+        series = { id -> Calendars.series(ctx, id) },
         startOver = {
             scope.launch {
                 val ok = withContext(Dispatchers.IO) { CalendarSource.startOver(ctx) }
@@ -262,6 +287,7 @@ object CalendarSource {
             if (d.title.isBlank()) return PrivateRefusal.NO_TITLE
             if (e < b || (d.allDay && e <= b)) return PrivateRefusal.ENDS_BEFORE
             return Calendars.update(ctx, d.phoneId, d.title.trim(), d.place.trim(), b, e, d.allDay, zone, d.instance)
+                .also { if (it == null) app.heyrobot.sys.OwnAlerts.changed(ctx, d.phoneId) } // check-polish-rem-alerts 4
         }
         val ev = PrivateEvent(d.key ?: PrivateEdits.newId(), d.title, b, e, d.allDay, d.place)
         val (load, edit) = PrivateEventsFiles.vault(ctx).update { f, now -> PrivateEdits.save(f, ev, now) }
@@ -273,23 +299,26 @@ object CalendarSource {
 
     /** fix-calendar-lows-b: null when deleted (or a private event), else why the phone's event wasn't. */
     fun delete(ctx: Context, d: EventDraft): PrivateRefusal? {
-        if (d.phoneId > 0) return Calendars.delete(ctx, d.phoneId, d.instance).also { if (it == null && Calendars.row(ctx, d.phoneId) == null) PrivateEventsFiles.forgetAdded(ctx, d.phoneId) }
+        if (d.phoneId > 0) return Calendars.delete(ctx, d.phoneId, d.instance).also {
+            if (it == null && Calendars.row(ctx, d.phoneId) == null) PrivateEventsFiles.forgetAdded(ctx, d.phoneId)
+            if (it == null) app.heyrobot.sys.OwnAlerts.changed(ctx, d.phoneId) // check-polish-rem-alerts 4: no alarm left behind
+        }
         val key = d.key ?: return null
         PrivateEventsFiles.vault(ctx).update { f, _ -> PrivateEdits.delete(f, key) }
         return null
     }
 
     /** Your calendar app at the event (or at its time when it has no id). */
-    fun openInApp(ctx: Context, e: CalendarEvent) {
+    fun openInApp(ctx: Context, e: CalendarEvent): Boolean {
         val i = if (e.id > 0) Intent(Intent.ACTION_VIEW, android.content.ContentUris.withAppendedId(android.provider.CalendarContract.Events.CONTENT_URI, e.id))
             .putExtra(android.provider.CalendarContract.EXTRA_EVENT_BEGIN_TIME, e.begin).putExtra(android.provider.CalendarContract.EXTRA_EVENT_END_TIME, e.end)
         else Intent(Intent.ACTION_VIEW, android.content.ContentUris.appendId(android.provider.CalendarContract.CONTENT_URI.buildUpon().appendPath("time"), e.begin).build()) // l10n: not text (the provider's path)
-        start(ctx, i)
+        return start(ctx, i)
     }
 
-    fun start(ctx: Context, i: Intent) {
-        try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (t: Throwable) { RLog.w("calendar_start", t) }
-    }
+    /** False when no app took [i] (fix-calendar-occ-tap: it only logged, and the tap did nothing). */
+    fun start(ctx: Context, i: Intent): Boolean =
+        try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (t: Throwable) { RLog.w("calendar_start", t); false }
 }
 
 /** One column, at most this wide on a large inner screen. */
@@ -303,8 +332,14 @@ const val CALENDAR_LIST = "calendar_list"
 @Composable
 fun CalendarScreen(v: CalendarView, lang: Lang, t: CalendarActions, modifier: Modifier = Modifier) {
     var editing by remember { mutableStateOf<EventDraft?>(null) }
+    var detail by remember { mutableStateOf<CalendarEvent?>(null) }
     var adding by remember { mutableStateOf(false) }
     var picking by remember { mutableStateOf(false) }
+    // polish-rem-6 (R-6.4): a private event just deleted, offered back (Undo writes it again, same id, through the vault).
+    var undo by remember { mutableStateOf<EventDraft?>(null) }
+    var undoWhy by remember { mutableStateOf<PrivateRefusal?>(null) }
+    val undoScope = rememberCoroutineScope()
+    LaunchedEffect(editing, adding) { if (editing != null || adding) { undo = null; undoWhy = null } }
     val zone = v.now.zone
     val today = v.now.toLocalDate()
     var confirmStartOver by remember { mutableStateOf(false) }
@@ -341,7 +376,7 @@ fun CalendarScreen(v: CalendarView, lang: Lang, t: CalendarActions, modifier: Mo
                     }
                 }
             }
-            items(v.days, key = { it.date.toString() }) { d -> DayPart(d, today, zone, lang, v.robotAdded, t) { editing = it } }
+            items(v.days, key = { it.date.toString() }) { d -> DayPart(d, today, zone, lang, v.robotAdded, t, { detail = it }) { editing = it } }
             item(key = "more") {
                 FlowRow(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { t.jump(v.from.minusDays(CalendarAgenda.DAYS.toLong())) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.today_calendar_earlier)) }
@@ -349,11 +384,22 @@ fun CalendarScreen(v: CalendarView, lang: Lang, t: CalendarActions, modifier: Mo
                 }
             }
         }
+        undo?.let { u ->
+            androidx.compose.material3.Surface(Modifier.align(Alignment.BottomCenter).padding(16.dp), shape = MaterialTheme.shapes.medium, tonalElevation = 6.dp, shadowElevation = 3.dp) {
+                // check-polish-rem-6 finding 2: a polite live region, so TalkBack says "Event deleted" and Undo when it comes up.
+                Row(Modifier.semantics { liveRegion = LiveRegionMode.Polite }.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(stringResource(undoWhy?.let { refusalText(it) } ?: R.string.today_calendar_deleted), Modifier.weight(1f, fill = false), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { undoScope.launch { val r = withContext(Dispatchers.IO) { t.save(u) }; if (r == null) undo = null else undoWhy = r } },
+                        modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.today_calendar_undo)) }
+                }
+            }
+        }
     }
     if (picking) PickDate(v.from, onPick = { picking = false; t.jump(it) }, onCancel = { picking = false })
     if (adding) AddChoice(onPrivate = { adding = false; editing = EventDraft(date = v.from.takeIf { it > today } ?: today) },
         onApp = { adding = false; t.addInApp() }, onCancel = { adding = false })
-    editing?.let { d -> EventForm(d, t.save, { t.delete(d); editing = null }, { editing = null }) }
+    editing?.let { d -> val s = seriesOf(d.phoneId, v.now, t); EventForm(d, t.save, { t.delete(d); editing = null; undo = d.takeIf { it.phoneId <= 0 } }, { editing = null }, s?.first, { t.deleteSeries(d) }, s?.second ?: 0) }
+    detail?.let { e -> EventDetail(e, v.now, lang, t) { detail = null } }
 }
 
 private fun locale(lang: Lang): Locale = if (lang == Lang.FR) Locale.CANADA_FRENCH else Locale.CANADA
@@ -368,7 +414,7 @@ private fun LeaveByLine(v: CalendarView, lang: Lang, t: CalendarActions) {
     val place = LeaveBy.place(e) ?: return
     val label = stringResource(R.string.today_calendar_directions_label, place)
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Text(stringResource(R.string.today_calendar_next, title(e), TodayPage.time(e.begin, v.now.zone, lang)), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.today_calendar_next, title(e), clockTime(e.begin, v.now.zone, lang)), style = MaterialTheme.typography.titleMedium)
         Text(place, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FilledTonalButton(onClick = { t.directions(place) }, modifier = Modifier.heightIn(min = 48.dp).semantics { contentDescription = label }) {
             Icon(RIcons.Navigate, null); Spacer(Modifier.padding(start = 4.dp)); Text(stringResource(R.string.today_calendar_directions))
@@ -379,7 +425,10 @@ private fun LeaveByLine(v: CalendarView, lang: Lang, t: CalendarActions) {
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.StripDay(d: AgendaDay, today: Boolean, lang: Lang, t: CalendarActions) {
     val name = d.date.dayOfWeek.getDisplayName(TextStyle.SHORT, locale(lang))
-    val said = d.date.format(DateTimeFormatter.ofPattern("EEEE d MMMM", locale(lang))) // l10n: not text (a date pattern)
+    val date = d.date.format(DateTimeFormatter.ofPattern("EEEE d MMMM", locale(lang))) // l10n: not text (a date pattern)
+    val day = if (today) stringResource(R.string.today_calendar_today_date, date) else date
+    val said = if (d.events.isEmpty()) stringResource(R.string.today_day_none, day)
+        else androidx.compose.ui.res.pluralStringResource(R.plurals.today_day_events, d.events.size, day, d.events.size)
     Column(Modifier.weight(1f).heightIn(min = 56.dp).clickable { t.jump(d.date) }.clearAndSetSemantics { contentDescription = said },
         horizontalAlignment = Alignment.CenterHorizontally) {
         Text(name, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -390,7 +439,8 @@ private fun androidx.compose.foundation.layout.RowScope.StripDay(d: AgendaDay, t
 }
 
 @Composable
-private fun DayPart(d: AgendaDay, today: LocalDate, zone: ZoneId, lang: Lang, robotAdded: Set<Long>, t: CalendarActions, edit: (EventDraft) -> Unit) {
+private fun DayPart(d: AgendaDay, today: LocalDate, zone: ZoneId, lang: Lang, robotAdded: Set<Long>, t: CalendarActions, detail: (CalendarEvent) -> Unit,
+    edit: (EventDraft) -> Unit) {
     val date = d.date.format(DateTimeFormatter.ofPattern("EEEE d MMMM", locale(lang))).replaceFirstChar { it.titlecase(locale(lang)) } // l10n: not text (a date pattern)
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Text(if (d.date == today) stringResource(R.string.today_calendar_today_date, date) else date, Modifier.semantics { heading() },
@@ -401,20 +451,29 @@ private fun DayPart(d: AgendaDay, today: LocalDate, zone: ZoneId, lang: Lang, ro
         val open = stringResource(R.string.today_open_calendar)
         for (e in d.events) {
             val mine = CalendarAgenda.editable(e, robotAdded)
-            val time = if (e.allDay) stringResource(R.string.today_all_day) else TodayPage.time(e.begin, zone, lang)
+            val time = if (e.allDay) stringResource(R.string.today_all_day) else clockTime(e.begin, zone, lang)
             val whose = when {
                 e.kind == EventKind.PRIVATE -> stringResource(R.string.today_calendar_private)
                 mine -> stringResource(R.string.today_calendar_added_by_robot)
                 else -> e.calendar.orEmpty()
             }
             Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = if (mine) change else open) {
-                if (mine) edit(EventDraft.of(e, zone)) else t.openInApp(e)
+                if (mine) edit(EventDraft.of(e, zone)) else if (!t.openInApp(e)) detail(e)
             }.semantics(mergeDescendants = true) {}.padding(vertical = 6.dp), verticalAlignment = Alignment.Top) {
                 Text(time, Modifier.widthIn(min = 72.dp).padding(end = 12.dp), style = MaterialTheme.typography.bodyLarge)
                 Column(Modifier.weight(1f)) {
                     Text(title(e), style = MaterialTheme.typography.bodyLarge)
                     e.location?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
                     if (whose.isNotEmpty()) Text(whose, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    // polish-rem-6 (R-6.3): when it alerts, with a bell, so a reminder reads apart from an event (TalkBack reads the line).
+                    e.alert?.let { a ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(RIcons.Bell, null, Modifier.height(16.dp).requiredWidth(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.padding(start = 4.dp))
+                            Text(stringResource(R.string.today_calendar_alert_at, clockTime(a, zone, lang)), style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }
@@ -449,7 +508,7 @@ private fun AddChoice(onPrivate: () -> Unit, onApp: () -> Unit, onCancel: () -> 
                 Text(stringResource(R.string.today_calendar_add_private), style = MaterialTheme.typography.titleMedium)
                 Text(stringResource(R.string.today_calendar_add_private_detail), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(stringResource(R.string.today_calendar_add_app), Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = onApp).padding(vertical = 12.dp),
+            Text(stringResource(R.string.today_calendar_add_app), Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button, onClick = onApp).padding(vertical = 12.dp),
                 style = MaterialTheme.typography.titleMedium)
         }
     }, confirmButton = {}, dismissButton = { TextButton(onClick = onCancel) { Text(stringResource(R.string.today_calendar_cancel)) } })
@@ -458,8 +517,12 @@ private fun AddChoice(onPrivate: () -> Unit, onApp: () -> Unit, onCancel: () -> 
 /** The small form: a private event, or one Robot added. Nothing is saved until Save. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun EventForm(start: EventDraft, save: (EventDraft) -> PrivateRefusal?, onDelete: () -> Unit, onDone: () -> Unit) {
+fun EventForm(start: EventDraft, save: (EventDraft) -> PrivateRefusal?, onDelete: () -> Unit, onDone: () -> Unit, series: String? = null,
+    onDeleteSeries: suspend () -> PrivateRefusal? = { null }, changedDays: Int = 0) {
     var d by remember { mutableStateOf(start) }
+    var askSeries by remember { mutableStateOf(false) }
+    var askOne by remember { mutableStateOf(false) }
+    var seriesFailed by remember { mutableStateOf(false) }
     val title = androidx.compose.foundation.text.input.rememberTextFieldState(start.title)
     val place = androidx.compose.foundation.text.input.rememberTextFieldState(start.place)
     var why by remember { mutableStateOf<PrivateRefusal?>(null) }
@@ -486,12 +549,38 @@ fun EventForm(start: EventDraft, save: (EventDraft) -> PrivateRefusal?, onDelete
                 OutlinedButton(onClick = { pickTime = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.today_calendar_starts_at, clock(d.start))) }
                 OutlinedButton(onClick = { pickTime = false }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text(stringResource(R.string.today_calendar_ends_at, clock(d.end))) }
             }
-            why?.let { Text(stringResource(refusalText(it)), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
-            if (!d.isNew) TextButton(onClick = onDelete, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.today_calendar_delete)) }
+            // Always on screen, empty until a refusal: TalkBack says a live region's change, not a node that appears.
+            Text(why?.let { stringResource(refusalText(it)) } ?: "", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+            // polish-rem-6 (R-6.4): an event Robot added to your calendar goes once you say so; a private one at once, with Undo.
+            if (!d.isNew && !askOne) TextButton(onClick = { if (start.phoneId > 0) askOne = true else onDelete() }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(if (series != null) R.string.today_calendar_delete_one else R.string.today_calendar_delete))
+            }
+            if (askOne) {
+                Text(stringResource(R.string.today_calendar_delete_ask), style = MaterialTheme.typography.bodyMedium)
+                TextButton(onClick = onDelete, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.today_calendar_delete_yes)) }
+                TextButton(onClick = { askOne = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.today_calendar_delete_keep)) }
+            }
+            // feat-calendar-series-delete: a series Robot added goes whole only once the form has named it, in place.
+            if (!d.isNew && series != null) {
+                if (!askSeries) TextButton(onClick = { askSeries = true }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.today_calendar_delete_series)) }
+                else {
+                    Text(if (changedDays > 0) androidx.compose.ui.res.pluralStringResource(R.plurals.today_calendar_delete_series_ask_changed, changedDays, changedDays, series)
+                        else stringResource(R.string.today_calendar_delete_series_ask, series), style = MaterialTheme.typography.bodyMedium)
+                    // feat-calendar-series-delete-b: a refused or failed delete keeps the form open and says so.
+                    if (seriesFailed) Text(stringResource(R.string.today_calendar_series_not_deleted), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { scope.launch { if (onDeleteSeries() == null) onDone() else seriesFailed = true } }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.today_calendar_delete_series_yes)) }
+                    TextButton(onClick = { askSeries = false; seriesFailed = false }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.today_calendar_keep_series)) }
+                }
+            }
             }
         }
     }, confirmButton = {
-        TextButton(onClick = { val e = d.copy(title = title.text.toString(), place = place.text.toString()); scope.launch { val r = withContext(Dispatchers.IO) { save(e) }; if (r == null) onDone() else why = r } }, modifier = Modifier.heightIn(min = 48.dp)) {
+        TextButton(onClick = { why = null; val e = d.copy(title = title.text.toString(), place = place.text.toString()); scope.launch {
+            // The reason empty for 250 ms from the tap: TalkBack gets changes about every 100 ms, so the same reason twice is a
+            // change it says. Timed from the tap, beside the save, not from the save's answer (fix-20-merge-c 1).
+            val gap = launch { kotlinx.coroutines.delay(250) }
+            val r = withContext(Dispatchers.IO) { save(e) }
+            if (r == null) { gap.cancel(); onDone() } else { gap.join(); why = r } } }, modifier = Modifier.heightIn(min = 48.dp)) {
             Text(stringResource(R.string.today_calendar_save))
         }
     }, dismissButton = { TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.today_calendar_cancel)) } })
@@ -503,11 +592,44 @@ fun EventForm(start: EventDraft, save: (EventDraft) -> PrivateRefusal?, onDelete
         AlertDialog(onDismissRequest = { pickTime = null }, text = { Box(Modifier.verticalScroll(rememberScrollState())) { TimeInput(s) } }, confirmButton = {
             TextButton(onClick = {
                 val t = LocalTime.of(s.hour, s.minute)
-                d = if (first) d.copy(start = t, end = if (d.end > d.start) t.plusMinutes(java.time.Duration.between(d.start, d.end).toMinutes()) else d.end) else d.copy(end = t)
+                d = d.at(first, t)
                 pickTime = null
             }) { Text(stringResource(R.string.today_calendar_ok)) }
         }, dismissButton = { TextButton(onClick = { pickTime = null }) { Text(stringResource(R.string.today_calendar_cancel)) } })
     }
+}
+
+/** feat-calendar-series-delete: how phone event [id] repeats ("Every Friday, from Fri Nov 20"), "Repeats" for a rule Robot can't word; null when it doesn't. */
+@Composable
+private fun seriesLine(id: Long, now: ZonedDateTime, t: CalendarActions): String? = seriesOf(id, now, t)?.first
+
+/** feat-calendar-series-delete-b: [seriesLine] and how many of the series' days were changed (its exception rows). */
+@Composable
+private fun seriesOf(id: Long, now: ZonedDateTime, t: CalendarActions): Pair<String, Int>? {
+    val s by androidx.compose.runtime.produceState<Calendars.Series?>(null, id) { value = if (id > 0) withContext(Dispatchers.IO) { t.series(id) } else null }
+    val repeats = stringResource(R.string.today_calendar_repeats)
+    return s?.let { r ->
+        val first = Instant.ofEpochMilli(r.start).atZone(if (r.allDay) ZoneOffset.UTC else now.zone).toLocalDate()
+        (app.heyrobot.core.EventText.seriesLine(r.rrule, first, now.year)?.str() ?: repeats) to r.changed
+    }
+}
+
+/** feat-calendar-series-delete: an event no app opened, as Robot reads it (title, day, time, how it repeats, place); read-only. */
+@Composable
+private fun EventDetail(e: CalendarEvent, now: ZonedDateTime, lang: Lang, t: CalendarActions, onDone: () -> Unit) {
+    val zone = now.zone
+    val repeat = seriesLine(e.id, now, t)
+    val day = Instant.ofEpochMilli(e.begin).atZone(if (e.allDay) ZoneOffset.UTC else zone).toLocalDate()
+    val date = day.format(DateTimeFormatter.ofPattern("EEEE d MMMM", locale(lang))).replaceFirstChar { it.titlecase(locale(lang)) } // l10n: not text (a date pattern)
+    AlertDialog(onDismissRequest = onDone, title = { Text(title(e)) }, text = {
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(date, style = MaterialTheme.typography.bodyLarge)
+            Text(if (e.allDay) stringResource(R.string.today_all_day) else clockTime(e.begin, zone, lang), style = MaterialTheme.typography.bodyLarge)
+            repeat?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+            e.location?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+            Text(stringResource(R.string.today_calendar_no_app), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }, confirmButton = { TextButton(onClick = onDone, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.today_calendar_ok)) } })
 }
 
 /**

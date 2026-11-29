@@ -121,8 +121,8 @@ internal object PanelPageSummary {
      * [host]: the skills' host, for the helper's card (W-18).
      */
     suspend fun handle(replyId: String, ask: PageSummaryAsk, host: PanelSkills.Host, picked: PageSummaryRouter.Picked?, markContent: () -> Unit) {
-        val l = host.langs(null, when (ask.lang) { "fr" -> Lang.FR; "en" -> Lang.EN; else -> null }) // l10n: not text (language codes)
-        val lang = ask.lang.ifEmpty { if (l.say == Lang.FR) "fr" else "en" } // l10n: not text (language codes)
+        val l = host.langs(null, Lang.ofId(ask.lang))
+        val lang = ask.lang.ifEmpty { l.say.id }
         val started = System.currentTimeMillis()
         var end = PageSumEnd.STOPPED
         var from = 0
@@ -195,6 +195,7 @@ internal object PanelPageSummary {
                 is LocalSummary.Outcome.Done -> {
                     end = PageSumEnd.DONE
                     parts = plan.parts
+                    host.modelWords(replyId)
                     val notes = listOfNotNull(
                         if (plan.cut) WebStrings.pageFirstParts("n" to plan.parts, "of" to plan.of) else null,
                         if (plan.otherLanguage) WebStrings.pageOtherLanguage() else null,

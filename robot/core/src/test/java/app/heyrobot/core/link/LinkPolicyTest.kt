@@ -42,6 +42,12 @@ class LinkPolicyTest {
         for (c in listOf(LinkCapability.FREE_BUSY, LinkCapability.REMINDERS, LinkCapability.QUESTIONS)) assertEquals(LinkLevel.OFF, other[c])
     }
 
+    /** review-files-link-asks L4: nothing answers a file request on its own (D17's choosing isn't built), so it's never offered. */
+    @Test fun aFileRequestIsNeverAnsweredOnItsOwn() {
+        assertFalse(LinkCapability.FILE_REQUESTS.autoAllowed)
+        assertEquals(listOf(LinkLevel.OFF, LinkLevel.ASK), LinkPolicy.levels(LinkCapability.FILE_REQUESTS))
+    }
+
     @Test fun moneyAndContactCardsAreNeverAnsweredOnTheirOwn() {
         for (cap in listOf(LinkCapability.PAYMENTS, LinkCapability.CONTACT_CARDS)) {
             assertFalse(cap.autoAllowed)

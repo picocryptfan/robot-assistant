@@ -98,8 +98,10 @@ class FilesIntake(private val vault: FilesVault, private val source: SharedSourc
     /** F6: each file added, for the voice log (FILE_IN: how it came, whether it is dangerous; codes only). */
     private val log: ((FileInCode, Int) -> Unit)? = null,
     /** F12: whether a file is out of sight (travel mode): a copy of it isn't "already here" (that would name its drawer). */
-    private val outOfSight: (FileEntry) -> Boolean = { false }) {
-    private val copier = IntakeCopy({ input, declared -> vault.stage(input, declared) }, vault::discard, times)
+    private val outOfSight: (FileEntry) -> Boolean = { false },
+    /** The copy's monotonic clock, in milliseconds (a test's drives it). */
+    now: () -> Long = { System.nanoTime() / 1_000_000 }) {
+    private val copier = IntakeCopy({ input, declared -> vault.stage(input, declared) }, vault::discard, times, now)
 
     /**
      * What the sender claims of [uri] (its name, size and type, each asked with a deadline), for the window: a file Robot
@@ -202,7 +204,7 @@ class FilesIntake(private val vault: FilesVault, private val source: SharedSourc
         /** FILE_IN in this process's voice log (main's own file, or :voice's). Codes and counts only. */
         private fun logIn(ctx: Context, how: FileInCode, dangerous: Int) {
             try {
-                if (!android.app.Application.getProcessName().contains(':')) VoiceLog.init(Paths.voiceLogMain(ctx))
+                Paths.initMainLog(ctx)
                 VoiceLog.add(VoiceEvent.FILE_IN, how.id, 1, dangerous)
                 VoiceLog.flush()
             } catch (t: Throwable) { RLog.w("files_in_log", t) }

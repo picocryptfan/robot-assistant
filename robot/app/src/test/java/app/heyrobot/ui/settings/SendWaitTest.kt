@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.settings
 
+import app.heyrobot.Repo
 import app.heyrobot.core.feedback.FeedbackKind
 import app.heyrobot.core.feedback.SentReport
 import org.junit.Assert.assertEquals
@@ -27,7 +28,7 @@ class SendWaitTest {
     }
 
     @Test fun theChooserOpeningDropsNothing() {
-        val src = File("src/main/java/app/heyrobot/ui/settings/FeedbackSettings.kt").readText()
+        val src = File(Repo.root, "app/src/main/java/app/heyrobot/ui/settings/FeedbackSettings.kt").readText()
         val ok = src.substringAfter("send = { o, done ->").substringBefore("share = { o ->").substringAfter("ok -> ").substringBefore("\n")
         assertTrue(ok, ok.startsWith("{ ReportOut.schedule(app); wait.start(ref)"))
     }

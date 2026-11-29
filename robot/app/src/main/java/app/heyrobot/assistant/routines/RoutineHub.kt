@@ -21,6 +21,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.HandlerThread
 import app.heyrobot.assistant.RobotVoiceService
+import app.heyrobot.assistant.car.CarReminderLine
 import app.heyrobot.assistant.VoiceHub
 import app.heyrobot.sys.ProtectedBroadcasts
 import app.heyrobot.core.AlarmCheck
@@ -143,7 +144,7 @@ object RoutineHub {
     // ------------------------------------------------------------------ receivers, only what is needed
 
     private fun reconcile() {
-        val need = if (running) TriggerNeeds.of(routines, waits.isNotEmpty(), moments) else emptySet()
+        val need = if (running) TriggerNeeds.of(routines, waits.isNotEmpty() || snoozeWaits(), moments) else emptySet()
         for (k in registered.keys.toList()) if (k !in need) unregister(k)
         for (k in need) if (k !in registered) register(k)
     }
@@ -162,7 +163,7 @@ object RoutineHub {
                     watchedClock = AlarmClocks.watched(RoutineFacts.currentClock(app, rs.clockApp))
                     // Clock's next alarm, read now and whenever it changes (a system broadcast), vouches for its ALERT (AlarmCheck).
                     seeNextAlarm()
-                    nextAlarmChanged = receiver { seeNextAlarm() }.also { r ->
+                    nextAlarmChanged = receiver { seeNextAlarm(); nextAlarmMoved() }.also { r ->
                         app.registerReceiver(r, IntentFilter(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED), null, worker, Context.RECEIVER_NOT_EXPORTED)
                     }
                     if (AlarmClocks.tells(watchedClock)) receiver(::onClock).also {
@@ -223,6 +224,12 @@ object RoutineHub {
 
     private fun seeNextAlarm() {
         seenAlarms = AlarmCheck.remember(seenAlarms, nextAlarm(), System.currentTimeMillis())
+    }
+
+    // fix-cr-14-rem-11 round b: a snooze turned off from its notice ends when Clock's next alarm no longer holds it.
+    private fun nextAlarmMoved() {
+        val now = System.currentTimeMillis()
+        if (AlarmWatch.awaitsUnlock(RoutineFiles.store(app).state().alarm, now, rs.clockSilenceMinutes)) step(AlarmSignal.NextChanged(now, nextAlarm()))
     }
 
     private fun onClock(i: Intent) {
@@ -297,11 +304,17 @@ object RoutineHub {
         app.getSystemService(AlarmManager::class.java).nextAlarmClock?.let { NextAlarm(it.triggerTime, it.showIntent?.creatorPackage == watchedClock) }
     } catch (_: Throwable) { null }
 
+    // l25-1: a snooze turned off from its notice sends nothing; its routine starts at the first unlock after the snooze
+    // time (AlarmSignal.Unlock), so USER_PRESENT is listened for while a snooze waits, for an alarm routine only.
+    private fun snoozeWaits(): Boolean = TriggerKind.ALARM in TriggerNeeds.of(routines) &&
+        AlarmWatch.awaitsUnlock(RoutineFiles.store(app).state().alarm, System.currentTimeMillis(), rs.clockSilenceMinutes)
+
     private fun step(signal: AlarmSignal) {
         val store = RoutineFiles.store(app)
         val state = store.state()
         val s = AlarmWatch.on(state.alarm, signal, rs.clockSilenceMinutes)
         store.editState { it.copy(alarm = s.state) }
+        if (s.state.phase != state.alarm.phase) reconcile()
         // "Get ready while the alarm rings": the voice loads and the weather is fetched now (kept 15 minutes).
         if (s.prepare && TriggerNeeds.prepareOnAlert(routines, rs)) {
             VoiceHub.main.post { try { VoiceHub.tts.prewarm() } catch (_: Throwable) {} }
@@ -393,10 +406,11 @@ object RoutineHub {
 
     /**
      * One step on the file, under its lock: what goes off leaves it once and the car's waits are written into it, then the
-     * notices. In a lock for someone else nothing goes off: a wait that ended is dropped and the reminder waits for the next time.
+     * notices. In a lock for someone else, or while its notice can't be posted (notifications or the reminders channel off,
+     * R-3.1), nothing goes off: a wait that ended is dropped and the reminder waits for the next time, still listed.
      */
     private fun momentsStep(step: (List<MomentReminder>) -> MomentReminders.Step) {
-        val blocked = PhoneLockNow.someoneElse(app)
+        val blocked = PhoneLockNow.someoneElse(app) || !RoutineNotices.momentsAllowed(app)
         var gone: List<MomentReminder> = emptyList()
         RoutineFiles.store(app).editMoments { l ->
             val s = step(l)
@@ -406,6 +420,8 @@ object RoutineHub {
         scheduleMoments()
         if (gone.isEmpty()) return
         for (r in gone) RoutineNotices.moment(app, r)
+        // polish-car-9 (C-9.1): in car mode, also said through the car once (the notice stays as the record).
+        CarReminderLine.wentOff(gone.map { it.text })
         RLog.i("moment_fired", "count" to gone.size)
         reconcile()
     }
@@ -504,6 +520,9 @@ object RoutineHub {
         val now = ZonedDateTime.now()
         val due = waits.filter { RoutineGate.resumes(it.heldAt, now, rs.finishOnUnlock, it.whole) }
         waits.clear()
+        if (AlarmWatch.awaitsUnlock(RoutineFiles.store(app).state().alarm, now.toInstant().toEpochMilli(), rs.clockSilenceMinutes)) {
+            step(AlarmSignal.Unlock(now.toInstant().toEpochMilli(), nextAlarm()))
+        }
         reconcile()
         for (w in due) {
             if (RobotVoiceService.instance == null) continue

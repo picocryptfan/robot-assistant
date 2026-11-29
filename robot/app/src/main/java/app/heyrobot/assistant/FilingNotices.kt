@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant
 
-import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -19,9 +18,9 @@ import app.heyrobot.core.files.FilingWhy
 import app.heyrobot.core.i18n.FilesStrings
 import app.heyrobot.sys.AppLanguage
 import app.heyrobot.sys.AppPages
-import app.heyrobot.sys.Assistant
 import app.heyrobot.sys.Cmd
 import app.heyrobot.sys.FilesSettingsStore
+import app.heyrobot.sys.Notices
 import java.security.SecureRandom
 
 // VOICE PROCESS. Robot Files' notifications (files-1.4-plan.md §4.1's table, §5.3; job F6), after a batch FilingWork ran in
@@ -63,15 +62,7 @@ object FilingNotices {
         }
     }
 
-    private fun allowed(ctx: Context): Boolean = try {
-        val nm = ctx.getSystemService(NotificationManager::class.java)
-        channel(ctx)
-        Assistant.granted(ctx, Manifest.permission.POST_NOTIFICATIONS) && nm.areNotificationsEnabled() &&
-            nm.getNotificationChannel(CHANNEL)?.importance != NotificationManager.IMPORTANCE_NONE
-    } catch (t: Throwable) {
-        RLog.w("filing_notice_allowed", t)
-        false
-    }
+    private fun allowed(ctx: Context): Boolean = Notices.allowed(ctx, CHANNEL, "filing_notice_allowed", ::channel) // l10n: not text (a log tag)
 
     private fun channel(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)

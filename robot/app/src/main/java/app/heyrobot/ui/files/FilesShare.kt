@@ -56,6 +56,7 @@ import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.i18n.UiStrings
 import app.heyrobot.core.parse.FileGroup
 import app.heyrobot.core.skills.SkillExport
+import app.heyrobot.sys.AppLabels
 import app.heyrobot.sys.AppLanguage
 import app.heyrobot.sys.AppPages
 import app.heyrobot.sys.ResolverSource
@@ -125,11 +126,7 @@ class FilesShareActivity : ComponentActivity() {
         // Robot itself, or the system's chooser between the sender and Robot (UNVERIFIED what it reports there: a phone step),
         // isn't the sender.
         if (pkg == packageName || pkg in CHOOSERS || ShareRules.packageName(pkg) == null) return null
-        val label = try {
-            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
-        } catch (_: Exception) {
-            null
-        }
+        val label = AppLabels.of(this, pkg)
         return pkg to label?.let(FileIndexCodec::cleanName)?.takeIf { it.isNotEmpty() }
     }
 

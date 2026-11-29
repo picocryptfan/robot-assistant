@@ -16,7 +16,7 @@ import java.security.MessageDigest
  * in the README or the app.
  */
 class SupportAddressesTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val entries by lazy {
         File(root, "support-addresses.txt").readLines().filter { it.isNotBlank() && !it.startsWith("#") }
             .map { it.substringBeforeLast(' ') to it.substringAfterLast(' ') }

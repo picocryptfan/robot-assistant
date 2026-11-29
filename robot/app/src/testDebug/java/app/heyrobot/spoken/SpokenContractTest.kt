@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.spoken
 
+import app.heyrobot.Repo
 import app.heyrobot.core.Approval
 import app.heyrobot.core.ApprovalGate
 import app.heyrobot.core.BrainModel
@@ -24,7 +25,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.security.MessageDigest
 
-internal val robotRoot: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+internal val robotRoot: File = Repo.root
 internal fun spokenJson() = JSONObject(File(robotRoot, "tools/spoken/spoken.json").readText())
 
 /** This code against the runner's own file, and the parts that need no phone: settings, models, recordings. */

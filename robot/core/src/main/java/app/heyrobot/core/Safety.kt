@@ -282,6 +282,138 @@ object CardAnswer {
     private fun at(w: List<String>, i: Int, list: List<List<String>>): List<String>? =
         list.filter { p -> i + p.size <= w.size && p.indices.all { w[i + it] == p[it] } }.maxByOrNull { it.size }
 
+    /** fix-143-tim-d (check-fix-143-tim-c High 1, the medium): a yes in everyday words leads ("yeah that's fine", « ouais,
+     *  envoie-lui »), a half-heard one too ("yeh", "yess"); a pause ("wait", « attends »); words asking about the card. */
+    private val YES_LEAD = phrases("yes", "yeah", "yep", "yup", "yea", "sure", "ok", "okay", "perfect", "great", "fine", "absolutely",
+        "definitely", "of course", "correct", "sounds good", "thats fine", "thats good", "thats right", "thats ok", "thats okay",
+        "oui", "ouais", "daccord", "parfait", "exactement", "bien sur", "cest bon", "cest ca", "cest parfait", "dac")
+    private val HALF_YES = Regex("y(e+s+|e+a*h+|e+a+|a+h+|e+p+|u+p+)|oui+|ouai+s*")
+    private val HOLD = phrases("wait", "hold on", "hang on", "one sec", "one second", "a sec", "a second", "just a sec", "just a second",
+        "attends", "attendez", "une seconde", "un instant", "une minute")
+    private val ABOUT = phrases("repeat", "read it", "read that", "read the message", "read the text", "say that", "relis", // l10n: not text
+        "relire", "repete", "repeter", "come again", "redis", "redire") // l10n: not text
+    /** fix-143-tim-i (check-fix-143-tim-h 2): "read me", « lis-moi », « lis-le » ask about the card only with nothing after them but
+     *  words about it ([onlyCard]: "Read me the message", "Read me what you wrote", « Lis-le-moi »); "Read me the news" is an ask. */
+    private val READ = phrases("read me", "lis moi", "lis le") // l10n: not text
+    /** fix-143-tim-h: "again"/« encore » with a word for hearing it ("Tell me again", "Say it again in French"). */
+    private val AGAIN = setOf("again", "encore") // l10n: not text
+    private val HEAR = phrases("say", "said", "read", "tell", "repeat", "come", "dit", "redis", "relis") // l10n: not text
+    /** fix-143-tim-i (check-fix-143-tim-h 1, 3 and 4): a who or what question asks about the card when the card is the thing it
+     *  asks about: one of its words is in [CARD] and every other is a question word or in [BARE] ("Who's this for?", « À qui ? »,
+     *  "What's that again?", « T'as dit quoi ? »). Any other word is the thing asked about ("Who sang that song?", "What time is it
+     *  again?", "What should I write in a birthday card?"), so no list of single words decides it. */
+    private val QUESTION = setOf("who", "whos", "whom", "qui", "what", "whats", "quoi", "quest") // l10n: not text
+    /** The card, saying, writing or sending it, and to or for whom: "it", "that", "this", the message, the text, « ça », « c'est ». */
+    private val CARD = setOf("it", "that", "thats", "this", "message", "text", "texto", "number", "numero", "ca", "cest", "cetait", // l10n: not text
+        "say", "said", "write", "wrote", "ecrit", "dit", "send", "sent", "sending", "texting", "envoies", "lenvoies", "to", "for", "pour", "a", // l10n: not text
+        "il", "elle", "quil") // l10n: not text
+    /** fix-143-tim-k (check-fix-143-tim-j 2): "read me" asks about the card with a [CARD] word after it other than these ("Read me
+     *  what you're sending", "Read me what it says"; "Read me a story", "Read me the weather for tomorrow" don't), or a [DRAFT] word. */
+    private val TO = setOf("to", "for", "pour", "a") // l10n: not text
+    private val DRAFT = setOf("draft", "reply", "written", "brouillon", "reponse", "envoyer") // l10n: not text
+    /** Words with no thing of their own: be, do, you, I, the, again, back, « tu », « as », « j'ai », « déjà ». Not "me" ("Who sent me…"). */
+    private val BARE = setOf("is", "was", "are", "am", "did", "does", "do", "you", "i", "the", "again", "back", "exactly", "please", // l10n: not text
+        "sorry", "tu", "as", "tas", "jai", "ai", "ce", "que", "le", "la", "moi", "encore", "deja", "est", "etait", "just", "going", "being", // l10n: not text
+        "now", "youre", "im", "youve") // l10n: not text
+    /** fix-143-tim-i (check-fix-143-tim-h 1): after a lone word, besides [AROUND]'s ("Again, please?", « Encore une fois ? »). */
+    private val AFTER_LONE = phrases("une fois", "deja", "exactly") // l10n: not text
+
+    /** fix-143-tim-e (check-fix-143-tim-d 1): after a yes or a pause, the words that start another ask ("OK, set another…",
+     *  "Right, what time is it?", « D'accord, quelle heure est-il ? »). Not "send", "call" or « envoie »: a yes to the card leads with them. */
+    private val ASK = phrases("what", "whats", "how", "hows", "when", "whens", "where", "wheres", "why", "which", "who", "whos", // l10n: not text
+        "set", "remind", "play", "open", "turn", "show", "tell me", "start", "add", "put", "check", "find", "search", "look up", "read", // l10n: not text
+        "go back", "back", "take", "make", "give me", "is it", "is there", "are there", "do i", "do you", "can you", "could you", // l10n: not text
+        "would you", "will you", "timer", "alarm", "quelle", "quel", "quels", "quelles", "quand", "comment", "combien", "ou", // l10n: not text
+        "pourquoi", "quest", "quoi", "mets", "joue", "ouvre", "montre", "lance", "demarre", "ajoute", "rappelle moi", "dis moi", // l10n: not text
+        "est ce que", "minuteur", "minuterie", "alarme") // l10n: not text
+    /** fix-143-tim-g (check-fix-143-tim-f 1): the words of another ask, so a question with an [ABOUT] word is about the card
+     *  unless one is there: [ASK]'s verbs and nouns, its question words a card question never uses, "calling", "texting me",
+     *  "sending me" ("Who's calling?", "Remind me again at 5", "Combien de temps encore ?"); a number too. */
+    private val OTHER = phrases("set", "remind", "play", "open", "turn", "show", "start", "add", "put", "check", "find", "search", // l10n: not text
+        "look up", "go back", "take", "make", "give me", "timer", "alarm", "mets", "joue", "ouvre", "montre", "lance", "demarre", // l10n: not text
+        "ajoute", "rappelle moi", "minuteur", "minuterie", "alarme", "how", "hows", "when", "whens", "where", "wheres", "why", // l10n: not text
+        "which", "quelle", "quel", "quels", "quelles", "quand", "combien", "pourquoi", "calling", "appelle", "texting me", // l10n: not text
+        "sending me", "mappelle", "called", "texted") // l10n: not text
+
+    /** fix-143-tim-f (check-fix-143-tim-e 2): a question word alone after a yes or a pause asks about the card ("Wait, what?"). */
+    private val LONE = setOf("what", "whats", "how", "hows", "why", "which", "quoi", "comment", "pourquoi", "hein", // l10n: not text
+        "sorry", "pardon", "huh", "who", "whos", "qui", "again", "encore") // l10n: not text
+
+    /** fix-143-tim-c (TIM-3): [text] while a card waits is a new ask, not its answer; the panel declines the card and asks it
+     *  right after, so a card left waiting never blocks every later ask. fix-143-tim-d: a yes in everyday words, a pause, filler
+     *  alone or a question about the card leave it waiting. fix-143-tim-e (check-fix-143-tim-d 1): a yes or a pause leads a new
+     *  ask too ("OK, set another…"): after one, a word of [ASK] makes it one; and a question is about the card ([aboutCard]) unless a
+     *  word of another ask is in it ("Who's calling?", "Remind me again at 5" are new asks). */
+    /** fix-143-tim-k (check-fix-143-tim-j 1): [cardWords], the card's own words (its contact's name), count as [CARD] words. */
+    fun newAsk(text: String, wakePhrases: List<String> = emptyList(), cardWords: List<String> = emptyList()): Boolean {
+        if (text.isBlank() || of(text, wakePhrases) != null) return false
+        val w = HelperRouter.plain(TextCommand.stripWake(text, wakePhrases, loose = true)).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+        var i = 0
+        var led = false
+        while (i < w.size) {
+            val lead = at(w, i, YES_LEAD) ?: at(w, i, YES) ?: at(w, i, HOLD) ?: w[i].takeIf { HALF_YES.matches(it) }?.let { listOf(it) }
+            val f = at(w, i, AROUND)
+            when {
+                lead != null && lead.size >= (f?.size ?: 0) -> { led = true; i += lead.size }
+                f != null -> i += f.size
+                else -> break
+            }
+        }
+        if (i == w.size) return false
+        // fix-143-tim-j (check-fix-143-tim-i 5), fix-143-tim-k (check-fix-143-tim-j 4): the name wherever it stands ("What did you
+        // say, Robot?", "What did you say, Robot, please?") isn't what a question asks about.
+        val names = (wakePhrases + NAME).map(::words).filter { it.isNotEmpty() }.sortedByDescending { it.size }
+        val q = ArrayList<String>(w.size - i)
+        var k = i
+        while (k < w.size) names.firstOrNull { k + it.size <= w.size && w.subList(k, k + it.size) == it }?.let { k += it.size } ?: run { q += w[k++] }
+        if (aboutCard(q, cardWords.flatMap(::words).toSet())) return false
+        // fix-143-tim-g (check-fix-143-tim-f 2): a lone word ("What?", "Sorry, what?", « Pardon ? »), alone or after filler, waits too;
+        // fix-143-tim-i (check-fix-143-tim-h 1): with filler after it too ("Again, please?", « Encore une fois ? »).
+        var j = i
+        var lone = false
+        while (j < w.size) {
+            val f = at(w, j, AROUND) ?: at(w, j, AFTER_LONE)
+            when {
+                w[j] in LONE -> { lone = true; j++ }
+                f != null -> j += f.size
+                else -> break
+            }
+        }
+        if (lone && j == w.size) return false
+        return !led || at(w, i, ASK) != null
+    }
+
+    /** The words of [w] from [from] ask about the card: an [ABOUT] word, [READ] with only card words after it, [AGAIN] with a [HEAR]
+     *  word, or a who or what question about the card ([QUESTION], [CARD], [BARE]), and no word of another ask ([OTHER], a number). fix-143-tim-g (check-fix-143-tim-f 1): a rule, not a
+     *  list of the words around it. fix-143-tim-h (check-fix-143-tim-g 1): "who", "again", « qui », « dit » alone in a question don't. */
+    private fun aboutCard(w: List<String>, named: Set<String>): Boolean {
+        val r = said(w)
+        if (r.indices.any { at(r, it, OTHER) != null } || r.any { x -> x.any(Char::isDigit) }) return false
+        fun has(list: List<List<String>>) = r.indices.any { at(r, it, list) != null }
+        fun card(x: String) = x in CARD || x in named
+        fun onlyCard(s: List<String>) = s.all { card(it) || it in BARE || it in QUESTION }
+        val afterRead = r.indices.firstNotNullOfOrNull { k -> at(r, k, READ)?.let { r.subList(k + it.size, r.size) } }
+        return has(ABOUT) || (afterRead != null && (onlyCard(afterRead) || afterRead.any { (card(it) && it !in TO) || it in DRAFT })) || (r.any { it in AGAIN } && has(HEAR)) ||
+            (r.any { it in QUESTION } && r.any(::card) && onlyCard(r))
+    }
+
+    private fun words(s: String) = HelperRouter.plain(s).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
+
+    private val NAME = listOf("robot", "hey robot") // l10n: not text
+
+    /** fix-143-tim-j (check-fix-143-tim-i 4 and 5): « viens de dire » is "said" (« dit »); « est-ce » without « que » is "it"
+     *  (« c'est »: « Qui est-ce ? »), while « Qui est-ce que… » and « Qui est-ce qui a gagné ? » keep their words (fix-143-tim-k). */
+    private fun said(r: List<String>): List<String> {
+        val o = ArrayList<String>(r.size)
+        var k = 0
+        while (k < r.size) when {
+            r.subList(k, minOf(k + 3, r.size)) == listOf("viens", "de", "dire") -> { o += "dit"; k += 3 } // l10n: not text
+            r[k] == "est" && r.getOrNull(k + 1) == "ce" && r.getOrNull(k + 2) != "que" && r.getOrNull(k + 2) != "qui" -> { o += "cest"; k += 2 } // l10n: not text
+            else -> { o += r[k]; k++ }
+        }
+        return o
+    }
+
     /** [text] answers the waiting card, or null (it isn't a plain yes or no). [wakePhrases]: yours, said in front. */
     fun of(text: String, wakePhrases: List<String> = emptyList()): Kind? {
         if (text.isBlank()) return null

@@ -78,6 +78,8 @@ class EverydayTurnTest {
     @Test fun aNoteTheModelWritesFromOtherWordsIsLeftAlone() {
         // "Save the recipe on my screen as a note": no words dictated, the model's text is the note.
         assertEquals(Action.AddNote("2 eggs, 1 cup flour", "Pancakes"), note("save the recipe on my screen as a note", "2 eggs, 1 cup flour", "Pancakes"))
+        // fix-followups-143-b: the same in French.
+        assertEquals(Action.AddNote("2 œufs, 1 tasse de farine", "Crêpes"), note("Enregistre la recette sur mon écran comme note", "2 œufs, 1 tasse de farine", "Crêpes", Lang.FR))
     }
 
     private fun answer(said: String, reply: String, lang: Lang = Lang.EN): String {
@@ -231,6 +233,28 @@ class EverydayTurnTest {
         assertEquals(null, NoteDictation.forTurn(said, FastPath.Way.MODEL, null, Attachment.SCREEN, false, false))
         assertEquals(null, NoteDictation.forTurn(said, FastPath.Way.MODEL, HelperCommand.Leave, Attachment.NONE, false, false))
         assertEquals(null, NoteDictation.forTurn(said, FastPath.Way.TEXT, null, Attachment.NONE, true, false))
+    }
+
+    @Test fun aNoteReadBackTwiceIsReadBothTimes() {
+        // merge-143-rc2-b: dictate a note, "read it back", then "read it back" again: Robot reads the note from the store both
+        // times, as the panel routes it (FollowUps' full words, else yours, to Read it to me), in English and in French.
+        for ((dictated, again) in listOf("take a note that the car is parked on level 3" to "read it back",
+                "prends en note que l'auto est au niveau 3" to "relis-la")) {
+            val chat = mutableListOf<ChatTurn>()
+            val call = NoteDictation.forTurn(dictated, FastPath.of(null, false, Attachment.NONE), null, Attachment.NONE, TurnRules.untrusted(chat), false)
+            assertEquals(dictated, NoteDictation.said(dictated), call?.args?.get("text"))
+            chat += ChatTurn("u0", TurnRole.USER, dictated, 0)
+            chat += ChatTurn("a0", TurnRole.ASSISTANT, "", 1, actions = listOf(ActionRecord(ToolName.ADD_NOTE, "x", ActionStatus.DONE)))
+            for (n in 1..2) {
+                for (state in app.heyrobot.core.read.ReadState.values()) {
+                    val routed = app.heyrobot.core.read.ReadRouter.route(FollowUps.said(again, chat, FollowUps.To.READ, since = 0L) ?: again, state)
+                    assertTrue("$again #$n ($state): $routed", routed is app.heyrobot.core.read.ReadCommand.Note)
+                }
+                // The read-back's turns as the panel keeps them: your words, then Robot's reply with no action (a local reply).
+                chat += ChatTurn("u$n", TurnRole.USER, again, 2L * n)
+                chat += ChatTurn("a$n", TurnRole.ASSISTANT, "", 2L * n + 1)
+            }
+        }
     }
 
     @Test fun aQuestionAfterTheNotePhraseIsTheModels() {

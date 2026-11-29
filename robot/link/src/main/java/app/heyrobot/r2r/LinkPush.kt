@@ -50,7 +50,9 @@ class PushEvent(val kind: Kind, val instance: String, bytes: ByteArray? = null, 
         /** Registering [instance] failed (no network, no distributor…). */
         FAILED(4),
         /** A message the connector couldn't decrypt: counted, never used. */
-        REFUSED(5);
+        REFUSED(5),
+        /** r2r-msg-2-b F2: a push the receiver wrote to SPOOL: the job reads it. */
+        SPOOLED(6);
 
         companion object {
             fun of(code: Int): Kind? = entries.firstOrNull { it.code == code }
@@ -136,6 +138,22 @@ object PushJobs {
      */
     const val MAX_PENDING = 50
 
+    /** r2r-msg-2 M2-2: the persisted outbox job's id, outside the push events' range (LinkEnv.outboxDue). */
+    const val OUTBOX_ID = FIRST_ID - 1
+
+    /** r2r-msg-2 M2-2: the outbox job (LinkJobService, no push event) at [at] (seconds; null cancels it), persisted across a restart (RECEIVE_BOOT_COMPLETED), any network. */
+    fun outbox(ctx: Context, at: Long?) {
+        try {
+            val js = ctx.getSystemService(JobScheduler::class.java) ?: return
+            if (at == null) { js.cancel(OUTBOX_ID); return }
+            js.schedule(JobInfo.Builder(OUTBOX_ID, ComponentName(ctx.packageName, SERVICE))
+                .setMinimumLatency((at * 1000 - System.currentTimeMillis()).coerceAtLeast(0))
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPersisted(true)
+                .build())
+        } catch (_: Exception) {}
+    }
+
     /** Schedules [e]'s job on the phone. */
     fun schedule(ctx: Context, e: PushEvent): Boolean {
         val js = ctx.getSystemService(JobScheduler::class.java) ?: return false
@@ -204,7 +222,10 @@ class LinkPushReceiver : MessagingReceiver() {
             if (b.size !in 1..WebPush.MAX_PLAIN) return
             PushEvent(PushEvent.Kind.MESSAGE, instance, b)
         }
-        PushJobs.schedule(context, e)
+        // r2r-msg-2-b F2 (M2-3): a message goes to SPOOL first, in Robot's encrypted state store, then a job reads it.
+        val b = e.bytes
+        if (b == null) PushJobs.schedule(context, e)
+        else PushSpool.received(instance, b, { app.heyrobot.core.link.SpoolStore.records?.invoke(context) }, System.currentTimeMillis() / 1000) { PushJobs.schedule(context, it) }
     }
 
     override fun onNewEndpoint(context: Context, endpoint: PushEndpoint, instance: String) {
@@ -273,5 +294,41 @@ class ConnectorPush(private val ctx: Context) : PushNet {
     fun forgetAll(instances: Collection<String>) {
         for (i in instances) unregister(i)
         try { UnifiedPush.removeDistributor(ctx) } catch (_: Exception) {}
+    }
+}
+
+/** r2r-msg-2 M2-3: the open node's spool for the receiver (set by the app's LinkRuntime once its node starts). */
+object PushSpool {
+    @Volatile var node: LinkNode? = null
+
+    /**
+     * r2r-msg-2-b F2 (M2-3): the receiver's path for a push message. Written to SPOOL first (the open node's, else straight into
+     * the encrypted state [store]), then a job to read it ([schedule]). Only when neither can keep it does the job carry it,
+     * as before. True when it's in SPOOL (with the node open: when the node was asked to keep it).
+     */
+    fun received(instance: String, bytes: ByteArray, store: () -> app.heyrobot.core.link.LinkRecords?, now: Long, schedule: (PushEvent) -> Boolean): Boolean {
+        // r2r-msg-2-e B3: the open node is asked without waiting (the receiver runs on the main thread); once it answers, a
+        // job reads its spool, or carries the push when the spool couldn't keep it: one copy, read once.
+        node?.let { n ->
+            val f = if (PushEvent.instanceOk(instance) && bytes.size in 1..WebPush.MAX_PLAIN) try { n.spool(instance, bytes) } catch (_: Exception) { null } else null
+            if (f == null) { try { schedule(PushEvent(PushEvent.Kind.MESSAGE, instance, bytes)) } catch (_: Exception) {}; return false }
+            f.whenComplete { ok, _ ->
+                try { schedule(if (ok == true) PushEvent(PushEvent.Kind.SPOOLED, instance) else PushEvent(PushEvent.Kind.MESSAGE, instance, bytes)) } catch (_: Exception) {}
+            }
+            return true
+        }
+        if (keep(instance, bytes, store, now)) { try { schedule(PushEvent(PushEvent.Kind.SPOOLED, instance)) } catch (_: Exception) {}; return true }
+        try { schedule(PushEvent(PushEvent.Kind.MESSAGE, instance, bytes)) } catch (_: Exception) {}
+        return false
+    }
+
+    private fun keep(instance: String, bytes: ByteArray, store: () -> app.heyrobot.core.link.LinkRecords?, now: Long): Boolean {
+        if (!PushEvent.instanceOk(instance) || bytes.size !in 1..WebPush.MAX_PLAIN) return false
+        return try {
+            val r = store() ?: return false
+            if (r.keys().count { it.purpose == app.heyrobot.core.link.LinkPurpose.SPOOL } >= LinkNode.SPOOL_MAX) return false
+            LinkStateStore(r).put(SpoolItem(app.heyrobot.core.link.LinkIds.newId(), instance, now, bytes))
+            true
+        } catch (_: Exception) { false }
     }
 }

@@ -60,6 +60,61 @@ class ListsMatchTest {
         assertFalse(seen.has("le lait", Lang.EN))
         // "take milk off" with only Milk thistle on your lists isn't Lists' (it goes on down the chain).
         assertEquals(null, ListsRouter.route("take milk off", ListsHeard(seen = seen)))
-        assertEquals(ListsCommand.Tick("le lait", ListRef.Unnamed, Lang.FR), ListsRouter.route("enlève le lait", ListsHeard(seen = seen)))
+        assertEquals(ListsCommand.Tick("le lait", ListRef.Unnamed, Lang.FR, delete = true), ListsRouter.route("enlève le lait", ListsHeard(seen = seen)))
+    }
+
+
+    // fix-cr-14-a, m24-2: English plurals in -es and -ies. Fails on the base: one() drops only a final s or x, so "tomatoes"
+    // is "tomatoe" (not "tomato"), "cherries" is "cherrie", "glasses" keeps its "ss" and "boxes" is "boxe".
+    private val esPlurals = listOf("tomato" to "Tomatoes", "potato" to "Potatoes", "cherry" to "Cherries", "strawberry" to "Strawberries",
+        "battery" to "Batteries", "glass" to "Glasses", "box" to "Boxes", "peach" to "Peaches", "dish" to "Dishes", "sandwich" to "Sandwiches")
+
+    // m24-2: "remove tomato" finds Tomatoes, and "remove tomatoes" finds Tomato. Fails on the base: not on your list.
+    @Test fun englishPluralsInEsAndIesFindTheirSingularBothWays() {
+        for ((one, many) in esPlurals) {
+            assertEquals(one, listOf(many), find(listOf(item(1, many), item(2, "Bread")), one))
+            assertEquals(one, listOf(many), find(listOf(item(1, many)), "the $one"))
+            val single = one.replaceFirstChar { it.uppercase() }
+            assertEquals(many, listOf(single), find(listOf(item(1, single), item(2, "Bread")), many.lowercase()))
+        }
+        // As the main word of a longer item, and two words in a row.
+        assertEquals(listOf("Roma tomatoes"), find(listOf(item(1, "Roma tomatoes")), "tomato"))
+        assertEquals(listOf("Cherry tomatoes"), find(listOf(item(1, "Cherry tomatoes"), item(2, "Cherries")), "cherry tomato"))
+        assertEquals(listOf("AA batteries"), find(listOf(item(1, "AA batteries")), "AA battery"))
+    }
+
+    // m24-2: the wider rule finds no other item. Passes on the base (a guard: none of these should match after the fix).
+    @Test fun aSingularFindsOnlyItsOwnPlural() {
+        val items = listOf(item(1, "Potatoes"), item(2, "Peaches"), item(3, "Cheese"), item(4, "Glasses cleaner"))
+        assertEquals(emptyList<String>(), find(items, "tomato"))
+        assertEquals(emptyList<String>(), find(items, "pea"))
+        assertEquals(emptyList<String>(), find(items, "cherry"))
+        assertEquals(emptyList<String>(), find(items, "glass"))
+    }
+
+    // m24-2 guard: plain s plurals and the French s and x rule keep working. Passes on the base.
+    @Test fun plainPluralsAndFrenchStillMatch() {
+        for ((one, many) in listOf("egg" to "Eggs", "cookie" to "Cookies", "pie" to "Pies", "shoe" to "Shoes", "orange" to "Oranges"))
+            assertEquals(one, listOf(many), find(listOf(item(1, many)), one))
+        assertEquals(listOf("choux"), find(listOf(item(1, "choux")), "le chou", Lang.FR))
+        assertEquals(listOf("chou"), find(listOf(item(1, "chou")), "les choux", Lang.FR))
+        assertEquals(listOf("choux de Bruxelles"), find(listOf(item(1, "choux de Bruxelles")), "chou", Lang.FR))
+        assertEquals(listOf("tomates"), find(listOf(item(1, "tomates")), "la tomate", Lang.FR))
+        assertEquals(listOf("gâteaux"), find(listOf(item(1, "gâteaux")), "gâteau", Lang.FR))
+        assertEquals(listOf("pêches"), find(listOf(item(1, "pêches")), "la pêche", Lang.FR))
+    }
+
+    // m24-2: "is strawberry on my list" and a bare "cross off the tomato" (the router, by the same rule). Fails on the base:
+    // ListsSeen says no, so the bare tick leaves Lists and goes on down the chain.
+    @Test fun theRouterHearsAnEsPluralsSingular() {
+        fun seen(vararg t: String) = ListsSeen.of(ListsFile(listOf(ListsList(id(1), role = ListRole.SHOPPING, made = 0, items = t.mapIndexed { i, s -> item(i + 2, s) }))), null)
+        // The phrase itself is a bare tick (passes on the base with the singular on the list).
+        assertTrue(ListsRouter.route("cross off the tomato", ListsHeard(seen = seen("Tomato"))) is ListsCommand.Tick)
+        val s = seen("Tomatoes", "Strawberries", "Boxes")
+        assertTrue(s.has("strawberry", Lang.EN))
+        assertTrue(s.has("tomato", Lang.EN))
+        assertTrue(s.has("box", Lang.EN))
+        assertTrue(ListsRouter.route("cross off the tomato", ListsHeard(seen = s)) is ListsCommand.Tick)
+        assertTrue(ListsRouter.route("take strawberry off", ListsHeard(seen = s)) is ListsCommand.Tick)
     }
 }

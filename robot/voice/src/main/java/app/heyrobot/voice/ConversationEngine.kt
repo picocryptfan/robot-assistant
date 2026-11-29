@@ -117,6 +117,9 @@ class ConversationEngine(
     /** Segments waiting to be decoded (the one being decoded included). */
     val queued: Int get() = waiting.get()
 
+    /** Speech is open in the current run, or waits to be decoded: someone may be mid-sentence (conversation-idle-stop). */
+    val busy: Boolean get() = waiting.get() > 0 || synchronized(vadLock) { running && cutter.open }
+
     private val voices: SpeakerEmbedding? = embedder.takeIf { speakers.enabled }
     @Volatile private var embeds = 0
     @Volatile private var embedMs = 0L

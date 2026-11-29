@@ -82,6 +82,56 @@ class WhereIsRecallTest {
         assertFalse(MemoryRouting.route("where's my car", s.copy(onLockScreen = false), locked = true) is MemoryRoute.Run)
     }
 
+    // m25-1 (code-review-14): on the base "where's my <appointment>" is memory's whenever an item shares a word ("3" in "level 3"), so the calendar is never offered.
+    @Test fun whereIsMyMeetingAsksTheCalendarNotMemory() {
+        val more = items + saved("remember my gym locker is number 15")
+        for (q in listOf("Where's my meeting at 3?", "where is my meeting at 3", "Where's my dentist appointment?", "Where is my doctor's appointment tomorrow?",
+            "where's my reminder about the pills", "Where's my alarm for tomorrow morning?", "Où est ma réunion de 15 h ?",
+            "où est mon rendez-vous chez le dentiste", "Où est mon rendez-vous de jeudi ?")) {
+            assertNull("$q with an item that shares a word", answer(q, more))
+            assertNull("$q whatever memory holds", MemoryRouting.route(q, MemorySettings(), locked = false) { true })
+            assertTrue(q, app.heyrobot.core.ToolGroup.CALENDAR in app.heyrobot.core.ToolRouter.route(q))
+        }
+        // An alarm: ToolRouter has no alarm group (SET_ALARM is a tool its words ask for), still not memory's.
+        for (q in listOf("where's my alarm", "Où est mon alarme ?")) {
+            assertNull(q, MemoryRouting.route(q, MemorySettings(), locked = false) { true })
+            assertTrue(q, app.heyrobot.core.ToolName.SET_ALARM in app.heyrobot.core.ToolRouter.asked(q))
+        }
+    }
+
+    // m25-1 guard: parking stays memory's even when the ask names a time of day (CALENDAR has "morning" and « matin »); passes on the base.
+    @Test fun parkingStaysMemorysWithATimeOfDay() {
+        for ((q, said) in listOf("where did I park?" to "level 3", "Where did I park the car this morning?" to "level 3",
+            "Où est-ce que j'ai garé la voiture ce matin ?" to "niveau 3"))
+            answer(q, items).let { assertTrue("$q -> $it", it != null && it.contains(said)) }
+    }
+
+    // m25-1 round b (check-fix-cr-14-rem-8): null on f6a01e82b, since dated() drops the ask when any word is in CALENDAR (morning,
+    // evening, weekend, Sunday, alarm, an ordinal, matin, soir), so Gemma gets a where-question about your things and refuses it
+    // (the 1.2.3 bug fix-124-recall fixed). The thing asked about (pills, bag, car, dress, shoes, clock, key) isn't a calendar noun.
+    @Test fun thingsNamedWithACalendarWordStayMemorys() {
+        for (q in listOf("Where are my morning pills?", "Where's my weekend bag?", "Where's my car this morning?", "Where is my evening dress?",
+            "Where are my Sunday shoes?", "Where's my alarm clock?", "Where's my 2nd key?", "Où sont mes pilules du matin ?",
+            "Où est ma robe du soir ?", "Où est ma voiture ce soir ?", "Où sont mes souliers du dimanche ?")) {
+            assertTrue(q, MemoryWhere.recall(q) != null)
+            val r = MemoryRouting.route(q, MemorySettings(), locked = false) { true }
+            assertTrue("$q -> $r", (r as? MemoryRoute.Run)?.command is MemoryCommand.Recall)
+        }
+        val pills = items + listOf("remember my morning pills are in the blue box", "souviens-toi que mes pilules du matin sont dans la boîte bleue").map(::saved)
+        for ((q, said) in listOf("Where are my morning pills?" to "blue box", "Où sont mes pilules du matin ?" to "boîte bleue"))
+            answer(q, pills).let { assertTrue("$q -> $it", it != null && it.contains(said)) }
+    }
+
+    // m25-1 round b guard: the thing asked about is itself a calendar noun (meeting, appointment, réunion, rendez-vous), with or
+    // without a time word before it, so still not memory's whatever it holds (null on f6a01e82b; a fix that drops dated() fails it).
+    @Test fun calendarNounsStillSkipMemory() {
+        for (q in listOf("where's my meeting?", "Where's my morning meeting?", "When is my appointment?", "Where's my 2nd appointment?",
+            "où est ma réunion ?", "Où est ma réunion du matin ?", "Où est mon rendez-vous du soir ?")) {
+            assertNull(q, MemoryWhere.recall(q))
+            assertNull(q, MemoryRouting.route(q, MemorySettings(), locked = false) { true })
+        }
+    }
+
     @Test fun aFollowUpAskingForAFigureGetsTheNote() {
         assertEquals(Prompt.FIGURE_NOTE, Prompt.figureNote("How many people live there?", followUp = true))
         assertEquals(Prompt.FIGURE_NOTE, Prompt.figureNote("Combien de gens vivent là?", followUp = true))

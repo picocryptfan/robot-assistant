@@ -8,8 +8,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
+import app.heyrobot.ui.testing.ResumedOwner
 import app.heyrobot.core.NoteHeld
 import app.heyrobot.core.TodayPage
 import org.junit.Assert.assertEquals
@@ -25,11 +24,7 @@ import org.robolectric.annotation.Config
 class TodayHeldRetryTest {
     @get:Rule val rule = createComposeRule()
 
-    private class Owner : LifecycleOwner {
-        val registry = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
-        override val lifecycle: Lifecycle get() = registry
-    }
-    private val owner = Owner()
+    private val owner = ResumedOwner()
     private var reads = 0
     private var open by mutableIntStateOf(1)
     private var held by mutableStateOf<NoteHeld?>(NoteHeld.NOT_NOW)

@@ -46,7 +46,7 @@ object AppHandOff {
 
     /** What happened, for the card and the voice: [way] was used, [text] went with it (empty: the app only). */
     fun doneText(app: String, way: Way, text: String): Phrase = when {
-        text.isEmpty() -> ToolStrings.appOpened("appName" to app)
+        text.isEmpty() -> ToolStrings.opened("appName" to app)
         way == Way.LAUNCH -> ToolStrings.appPaste("appName" to app)
         else -> ToolStrings.appWithQuestion("appName" to app)
     }
@@ -80,7 +80,7 @@ object AppHandOff {
      */
     fun summary(turns: List<ChatTurn>): String? {
         val asked = turns.lastOrNull { it.role == TurnRole.USER && it.text.isNotBlank() && HelperRouter.route(it.text) == null } ?: return null
-        val q = oneLine(asked.text).let { ToolCalls.safeTake(it, 400).trimEnd() + if (it.length > 400) "…" else "" }
+        val q = Spaces.oneLine(asked.text).let { ToolCalls.safeTake(it, 400).trimEnd() + if (it.length > 400) "…" else "" }
         val reply = turns.drop(turns.indexOf(asked) + 1).firstOrNull { it.role == TurnRole.ASSISTANT && !it.error && it.text.isNotBlank() }
         val said = reply?.takeIf { HelperContext.personal(turns).isEmpty() }?.let { firstSentence(it.text) }
         return buildString {
@@ -91,11 +91,10 @@ object AppHandOff {
     }
 
     private fun firstSentence(s: String): String {
-        val t = oneLine(Markdown.plain(s))
+        val t = Spaces.oneLine(Markdown.plain(s))
         val end = Regex("""[.!?](?=\s|$)""").find(t)?.range?.last
         val first = if (end != null) t.substring(0, end + 1) else t
         return if (first.length <= 300) first else ToolCalls.safeTake(first, 300).trimEnd() + "…"
     }
 
-    private fun oneLine(s: String) = s.replace(Regex("\\s+"), " ").trim()
 }

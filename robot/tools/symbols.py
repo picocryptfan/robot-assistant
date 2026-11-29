@@ -24,6 +24,7 @@ SYMBOLS = [
     ("Send", "send", ""),
     ("Stop", "stop", ""),
     ("StopCircle", "stop_circle", "Stop listening."),
+    ("Bell", "notifications", "An event that alerts, on the Calendar tab's rows."),
     ("Pause", "pause", ""),
     ("Play", "play_arrow", "Play, on car mode's music tile."),
     ("SkipNext", "skip_next", "Next song, on car mode's music tile."),

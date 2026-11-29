@@ -33,6 +33,7 @@ import app.heyrobot.core.i18n.Langs
 import app.heyrobot.lock.PhoneLockNow
 import app.heyrobot.sys.AppPages
 import app.heyrobot.sys.LockShade
+import app.heyrobot.sys.Notices
 import app.heyrobot.sys.ProtectedBroadcasts
 import app.heyrobot.sys.RoutineIntents
 
@@ -201,7 +202,10 @@ object RoutineNotices {
     private const val CONTINUE_ID = LockShade.CONTINUE
     private const val NOT_ASSISTANT_ID = 8_415
     private const val CHANNEL_SPEAKING = "routine_speaking"
-    private const val CHANNEL = "routines"
+    private const val CHANNEL = Notices.ROUTINES_CHANNEL
+    /** polish-rem-3 R-3.1: moment reminders' own channel, heard and felt (a new id: Android keeps an existing channel's sound). */
+    private const val CHANNEL_REMINDERS = Notices.REMINDERS_CHANNEL
+    private const val SILENT_GROUP = "moment_locked" // l10n: not text (a group key)
 
     private fun channels(ctx: Context) {
         val nm = ctx.getSystemService(NotificationManager::class.java)
@@ -213,6 +217,10 @@ object RoutineNotices {
         nm.createNotificationChannel(NotificationChannel(CHANNEL, ctx.getString(R.string.routine_channel), NotificationManager.IMPORTANCE_DEFAULT).apply {
             description = ctx.getString(R.string.routine_channel_detail)
             setSound(null, null)
+        })
+        nm.createNotificationChannel(NotificationChannel(CHANNEL_REMINDERS, ctx.getString(R.string.routine_channel_reminders), NotificationManager.IMPORTANCE_HIGH).apply {
+            description = ctx.getString(R.string.routine_channel_reminders_detail)
+            enableVibration(true)
         })
     }
 
@@ -364,9 +372,9 @@ object RoutineNotices {
             .build())
     }
 
-    /** "Don't speak (notification only)": what the run had to say, in the notification (its words only unlocked). */
-    fun silent(ctx: Context, r: Routine, text: String) {
-        if (text.isBlank()) return
+    /** "Don't speak (notification only)": what the run had to say, in the notification (its words only unlocked). True once posted. */
+    fun silent(ctx: Context, r: Routine, text: String): Boolean {
+        if (text.isBlank()) return false
         val l = langs(ctx)
         channels(ctx)
         VoiceLog.add(VoiceEvent.ROUTINE_SPEECH, SpeechWay.SILENT)
@@ -376,6 +384,8 @@ object RoutineNotices {
             nm(ctx).activeNotifications.filter { it.id in LockShade.SILENT_BASE until LockShade.SILENT_BASE + LockShade.SILENT_SLOTS }
                 .associate { it.id to it.postTime }
         } catch (_: Throwable) { emptyMap() }
+        // fix-cr-14-rem-6-b break 3: [notify] drops it during a lock for someone else, so its reminders stay unread then.
+        if (PhoneLockNow.someoneElse(ctx)) return false
         notify(ctx, LockShade.silentId(shown), Notification.Builder(ctx, CHANNEL)
             .setSmallIcon(R.drawable.ic_robot)
             .setContentTitle(RoutineTexts.silentTitleText(r).render(l))
@@ -385,33 +395,47 @@ object RoutineNotices {
             .setPublicVersion(publicVersion(ctx, CHANNEL, ctx.getString(R.string.routine_ran_public)))
             .setAutoCancel(true)
             .build())
+        return true
     }
 
     /**
-     * moment-reminders: a reminder for a moment went off. The channel has no sound of its own, so a phone on silent or Do
-     * Not Disturb stays quiet; nothing is spoken. Your words are secret: PRIVATE showed them on the lock screen under
+     * moment-reminders: a reminder for a moment went off, on its own channel with Android's sound and vibration (R-3.1); a
+     * phone on silent or Do Not Disturb keeps it quiet as for any notice. Nothing is spoken. Your words are secret: PRIVATE showed them on the lock screen under
      * Android's default "Show sensitive content when locked" (review-develop-14-b M1). So it isn't unseen until the next
      * unlock (review-develop-14 L2), a locked phone also gets [lockedMoment]'s generic line.
      */
     fun moment(ctx: Context, r: MomentReminder) {
         val l = langs(ctx)
         channels(ctx)
-        notify(ctx, LockShade.MOMENT_ID, Notification.Builder(ctx, CHANNEL)
+        notify(ctx, LockShade.MOMENT_ID, Notification.Builder(ctx, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_robot)
+            .setCategory(Notification.CATEGORY_REMINDER)
             .setContentTitle(app.heyrobot.core.i18n.RoutineStrings.momentTitle().render(l))
             .setContentText(r.text)
             .setStyle(Notification.BigTextStyle().bigText(r.text))
             .setVisibility(Notification.VISIBILITY_SECRET)
-            .setPublicVersion(publicVersion(ctx, CHANNEL, app.heyrobot.core.i18n.RoutineStrings.momentPublic().render(l)))
+            .setPublicVersion(publicVersion(ctx, CHANNEL_REMINDERS, app.heyrobot.core.i18n.RoutineStrings.momentPublic().render(l)))
             .setAutoCancel(true)
             .build(), MomentReminders.noticeTag(r))
         if (!unlocked(ctx)) lockedMoment(ctx, l)
     }
 
+    /**
+     * R-3.1: a moment reminder's notice can be posted (the permission, Robot's notifications and the reminders channel
+     * are on, and Robot isn't paused by Focus mode or an app timer, polish-rem-3-c L4). While it can't, nothing goes off and
+     * the reminder waits, still listed.
+     */
+    fun momentsAllowed(ctx: Context): Boolean {
+        return Notices.allowed(ctx, CHANNEL_REMINDERS, "moment_notice", ::channels) && !Notices.paused(ctx, "moment_notice")
+    }
+
     /** The lock screen's "Reminder": no words, no person; cancelled at the unlock, when the secret one shows in the shade. */
     private fun lockedMoment(ctx: Context, l: Langs) {
-        notify(ctx, LockShade.MOMENT_LOCKED, Notification.Builder(ctx, CHANNEL)
+        notify(ctx, LockShade.MOMENT_LOCKED, Notification.Builder(ctx, CHANNEL_REMINDERS)
             .setSmallIcon(R.drawable.ic_robot)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            // Silent as NotificationCompat.setSilent (UpdateNotices): the secret notice posted just before it rings; this one only shows on the lock screen.
+            .setGroup(SILENT_GROUP).setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY)
             .setContentTitle(app.heyrobot.core.i18n.RoutineStrings.momentPublic().render(l))
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setAutoCancel(true)

@@ -22,7 +22,7 @@ import app.heyrobot.ui.testing.inDialog
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -47,7 +47,7 @@ class AdbFixesTest {
 
     @Test fun eachFixIsAStatusRowThatOpensItsPage() {
         rule.show { AdbFixesScreen(log.actions, SnackbarHostState(), onBack = {}) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         for (fix in AdbFixes.ALL) rule.onNodeWithText(fix.title).assert(hasText("Not done")).performClick()
         assertEquals(AdbFixes.ALL.map { "openPage ${Page.Settings(SettingsRoutes.adbFix(it.id))}" }, log)
     }
@@ -63,7 +63,7 @@ class AdbFixesTest {
         rule.scrollToText("Without a computer (Shizuku)")
         rule.scrollToText(ShizukuPath.rishLines(fix)!!.joinToString("\n"))
         rule.onNodeWithContentDescription("Copy the commands for rish").performClick()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun theListSaysHowToSetUpShizukuAndRecommendsTheRepairFixFirst() {
@@ -75,7 +75,7 @@ class AdbFixesTest {
         }
         rule.scrollToText(ShizukuPath.TERMUX_LINE)
         rule.scrollToText("authorize only Termux, and stop Shizuku when you're done", substring = true)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     private val repair = AdbFixes.ALL.single { it.id == "repair" }
@@ -114,7 +114,7 @@ class AdbFixesTest {
         rule.onNodeWithText(recognizer.title).assert(hasText("Not needed"))
         // The grant replaces nothing: as before.
         rule.onNodeWithText(repair.title).assert(hasText("Not done"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("adb_fixes_other_recognizer")
     }
 
@@ -129,7 +129,7 @@ class AdbFixesTest {
         for (gone in listOf("Copy the adb commands", "Copy the commands for rish", "Run this fix with Shizuku through Termux"))
             rule.onNodeWithContentDescription(gone).assertDoesNotExist()
         assertEquals(emptyList<String>(), sent)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("adb_fix_recognizer_not_needed")
     }
 

@@ -96,7 +96,11 @@ object RoutineMigration {
     private fun make(r: Routine, steps: List<SkillStep>, out: List<Skill>): Skill? {
         if (out.size >= SkillCheck.MAX_SKILLS) return null
         val name = free(r.name.trim(), out) ?: return null
-        val s = Skill(id(r.id, out), 1, name, emptyList(), emptyList(), emptyList(), steps, SkillLevel.JUST_DO_IT,
+        // security-14 (fix-sec-14-c, the user's yes to question 140): a routine that is off (someone else's from a backup,
+        // say) gives a skill that asks first, so naming it shows its card until you choose Just do it; one that is on runs
+        // as it did. Ask first rather than Off: you can still name it and read its card, and nothing runs without your tap.
+        val level = if (r.enabled) SkillLevel.JUST_DO_IT else SkillLevel.ASK_FIRST
+        val s = Skill(id(r.id, out), 1, name, emptyList(), emptyList(), emptyList(), steps, level,
             SkillProvenance(SkillMade.ROUTINE, false, r.created, r.edited))
         return s.takeIf { SkillCheck.valid(it) }
     }

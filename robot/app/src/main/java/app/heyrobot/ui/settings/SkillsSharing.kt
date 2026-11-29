@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.settings
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -37,6 +35,7 @@ import app.heyrobot.core.skills.SkillIds
 import app.heyrobot.core.skills.SkillShare
 import app.heyrobot.core.skills.SkillShareCode
 import app.heyrobot.core.skills.SkillSig
+import app.heyrobot.sys.Clips
 import app.heyrobot.sys.ResolverSource
 import app.heyrobot.sys.SkillShareFiles
 import app.heyrobot.sys.SkillSigning
@@ -136,7 +135,7 @@ fun SkillSharingScreen(d: SkillsData, act: SkillActions, snackbar: SnackbarHostS
                 null -> PreferenceItem(stringResource(R.string.skill_key_making), null, RIcons.Key)
                 false -> StatusPreference(tNoKey, null, Mark.WARN)
                 true -> PreferenceItem(SkillSig.shown(own!!), SkillShare.grouped(own!!), RIcons.Key, onClick = {
-                    ctx.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(tCopied, SkillShare.grouped(own!!)))
+                    Clips.copy(ctx, tCopied, SkillShare.grouped(own!!))
                     say(tCopied)
                 })
             }

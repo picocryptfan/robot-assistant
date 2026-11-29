@@ -12,7 +12,7 @@
     <string name="car_messages">Messages</string>
     <string name="car_navigate_home">Aller au domicile</string>
     <string name="car_maps">Cartes</string>
-    <string name="car_directions">Retour à l’itinéraire</string>
+    <string name="car_directions">Retour à la carte</string>
     <string name="car_music_open">Ouvrir %1$s</string>
     <string name="car_music_play">Lecture</string>
     <string name="car_music_pause">Pause</string>
@@ -21,7 +21,8 @@
     <string name="car_settings">Réglages</string>
     <string name="car_map_open">Ouvrir la carte à côté de Robot</string>
     <string name="car_map_hint">Fais glisser la barre entre les deux pour redimensionner</string>
-    <string name="car_directions_fallback">Ton appli de cartes affiche l’itinéraire</string>
+    <string name="car_directions_realtime">Pour voir le virage ici, permets « En temps réel » dans l’accès aux notifications</string>
+    <string name="car_directions_realtime_short">Permets « En temps réel » dans l’accès aux notifications</string>
     <string name="car_messages_none">Aucun nouveau message</string>
     <string name="car_messages_off">Les messages sont désactivés</string>
     <string name="car_messages_open">Ouvrir Réglages › Messages</string>
@@ -32,6 +33,10 @@
     <string name="car_fourth_music">Appli de musique</string>
     <string name="car_fourth_music_short">Musique</string>
     <string name="car_fourth_gone">Impossible d’ouvrir %1$s. Choisis-la de nouveau dans Réglages › Mode auto</string>
+    <string name="car_fourth_switch">Passer d’une appli à l’autre</string>
+    <string name="car_fourth_switch_summary">Passer de %1$s à %2$s, et l’inverse</string>
+    <string name="car_switch_first">Première appli</string>
+    <string name="car_switch_second">Deuxième appli</string>
     <string name="car_screen_group">Écran de l’auto</string>
     <string name="car_large_title">Grand panneau</string>
     <string name="car_info_title">Panneau d’information</string>
@@ -51,7 +56,7 @@
     <string name="car_panel_widget">Le widget d’une appli</string>
     <string name="car_panel_widget_detail">Affiché au-dessus de tes boutons. Le bouton d’échange de l’écran du bas ramène le lecteur multimédia</string>
     <string name="car_panel_directions">Itinéraire</string>
-    <string name="car_panel_directions_detail">Un bouton vers ton appli de cartes. Robot ne peut pas encore lire l’itinéraire détaillé</string>
+    <string name="car_panel_directions_detail">Ton prochain virage pendant que ton appli de cartes navigue. Sinon, tes lieux</string>
     <string name="car_panel_latest">Dernier message</string>
     <string name="car_fourth_replaced">%1$s, remplacée par une appli signée par quelqu’un d’autre. Choisis-la de nouveau.</string>
 
@@ -147,6 +152,8 @@
     <string name="car_speak_call">Parler par l’auto comme un appel</string>
     <string name="car_speak_call_on">Les autos baissent la radio pour ça</string>
     <string name="car_speak_call_off">Désactivé&#160;: par le multimédia de l’auto, seulement si elle joue le Bluetooth</string>
+    <string name="car_resume">Reprendre là où tu étais</string>
+    <string name="car_resume_on">De retour dans ton auto en moins de 30 minutes&#160;: les mêmes applis, et ta musique si elle jouait, dès qu’elle joue dans l’auto.</string>
     <string name="car_hear_me">M’entendre dans l’auto</string>
     <string name="car_hear_more">Plus</string>
     <string name="car_hear_more_detail">Par défaut. «&#160;Hey robot&#160;» et tes questions captent une voix plus douce malgré le bruit de la route</string>
@@ -159,7 +166,12 @@
     <string name="car_lock_use">Utiliser le mode auto sans déverrouiller</string>
     <string name="car_trusted_last">Durée des fonctions déverrouillées</string>
     <string name="car_screen_on">Garder l’écran allumé</string>
-    <string name="car_screen_on_on">Pendant que l’écran de l’auto s’affiche</string>
+    <string name="car_screen_on_never">Jamais</string>
+    <string name="car_screen_on_charging">Pendant la recharge</string>
+    <string name="car_screen_on_always">Toujours</string>
+    <string name="car_look">Thème</string>
+    <string name="car_look_dark">Sombre</string>
+    <string name="car_look_phone">Suivre le téléphone</string>
     <string name="car_phone_permission">Autorisation Téléphone</string>
     <string name="car_phone_permission_ok">Autorisée&#160;: Robot appelle après ton oui</string>
     <string name="car_phone_permission_no">Pas autorisée&#160;: le composeur s’ouvre à la place</string>
@@ -182,7 +194,7 @@
     <string name="car_dnd_on">«&#160;Conduite (Robot)&#160;» est activé pendant le mode auto</string>
     <string name="car_nearby_ok">Autorisé&#160;: Robot reconnaît exactement ton auto</string>
     <string name="car_nearby_no">Facultatif&#160;: Robot reconnaît ton auto par son nom</string>
-    <string name="car_footer">Le mode auto est le mode mains libres de Robot par le Bluetooth de ton auto, pas Android Auto. Quand ton auto se connecte, Robot dit «&#160;Mode auto activé&#160;», parle par l’auto et affiche de gros boutons. Presse le bouton vocal de ton auto ou dis «&#160;hey robot&#160;», puis «&#160;amène-moi chez moi&#160;», «&#160;appelle Maman&#160;» ou «&#160;c’est quoi la suite&#160;». Les réponses sont courtes. Tout le reste fonctionne comme hors de l’auto&#160;: Robot ne retient ni ne refuse rien parce que tu conduis, puisque c’est peut-être un passager qui demande.\n\nLes appels ouvrent le composeur, sauf si tu choisis d’appeler après un oui dit à voix haute&#8239;; les numéros d’urgence ouvrent toujours le composeur, et Robot n’en appelle jamais un lui-même. La navigation ouvre l’aperçu d’itinéraire de ton appli de cartes, où tu touches Démarrer. Les lieux sont gardés sur ce téléphone seulement&#160;: écris ou colle des coordonnées (dans ton appli de cartes&#160;: un lieu › Copier les coordonnées), ou utilise l’endroit où tu es maintenant.</string>
+    <string name="car_footer">Le mode auto est le mode mains libres de Robot par le Bluetooth de ton auto, pas Android Auto. Quand ton auto se connecte, Robot dit «&#160;Mode auto activé&#160;», parle par l’auto et affiche de gros boutons. Presse le bouton vocal de ton auto ou dis «&#160;hey robot&#160;», puis «&#160;amène-moi chez moi&#160;», «&#160;appelle Maman&#160;» ou «&#160;c’est quoi la suite&#160;». Les réponses sont courtes. Tout le reste fonctionne comme hors de l’auto&#160;: Robot ne retient ni ne refuse rien parce que tu conduis, puisque c’est peut-être un passager qui demande.\n\nLes appels ouvrent le composeur, sauf si tu choisis d’appeler après un oui dit à voix haute&#8239;; les numéros d’urgence ouvrent toujours le composeur, et Robot n’en appelle jamais un lui-même. La navigation ouvre le lieu dans ton appli de cartes. Les lieux sont gardés sur ce téléphone seulement&#160;: écris ou colle des coordonnées (dans ton appli de cartes&#160;: un lieu › Copier les coordonnées), ou utilise l’endroit où tu es maintenant.</string>
     <string name="car_coordinates">Coordonnées</string>
     <string name="car_coordinates_hint">Comme 45.50170, -73.56730 (dans ton appli de cartes&#160;: un lieu › Copier les coordonnées). Vide&#160;: aucun.</string>
     <string name="car_coordinates_problem">Des coordonnées, comme 45.5017, -73.5673</string>
@@ -195,6 +207,8 @@
     <string name="car_add_confirm_text">Le mode auto démarrera quand elle se connectera.</string>
     <string name="car_add_yes">Oui, c’est mon auto</string>
     <string name="car_listening">À l’écoute…</string>
+    <string name="car_working">Je réfléchis…</string>
+    <string name="car_speaking">Je parle…</string>
     <string name="car_yes">Oui</string>
     <string name="car_cancel">Annuler</string>
     <string name="car_approve">Approuver</string>
@@ -225,4 +239,14 @@
     <string name="car_covered_voice">Une autre appli s’affiche par-dessus cet écran, alors Robot n’a rien fait. Réponds de vive voix, ou déplace sa fenêtre et touche de nouveau.</string>
     <string name="car_covered_move">Une autre appli s’affiche par-dessus cet écran, alors Robot n’a rien fait. Celle-là se confirme d’une touche. Déplace sa fenêtre et touche de nouveau, ou dis non.</string>
     <string name="car_covered_tap">Une autre appli s’affiche par-dessus cet écran, alors Robot n’a rien fait. Celle-là se confirme d’une touche. Déplace sa fenêtre et touche de nouveau.</string>
+    <!-- car-directions-2: Directions' turn and places -->
+    <string name="car_directions_idle">Hors navigation</string>
+    <string name="car_directions_idle_places">Tes lieux</string>
+    <string name="car_gas_nearest">Essence</string>
+    <string name="car_gas_search">station-service</string>
+    <string name="car_turn_arrow">Prochain virage</string>
+    <string name="car_directions_access">Autorise l’accès aux notifications pour voir ton prochain virage</string>
+    <string name="car_directions_access_open">Autorise l’accès</string>
+    <string name="car_directions_ongoing">Dans la page d’Android pour Robot, active « En cours »</string>
+    <string name="car_directions_unread">Robot ne peut pas lire les virages de ton appli de cartes</string>
 </resources>

@@ -80,7 +80,7 @@ object SkillEffects {
         StepKind.APP -> setOf(SkillEffect.OPENS_APP) + (step.conn?.let(links::handOff)?.effects.orEmpty())
         StepKind.CONN -> {
             val op = if (step.conn != null && step.op != null) links.op(step.conn, step.op) else null
-            if (op == null) emptySet() else op.effects + op.marks + (op.ha?.let { homeAssistant(it, entities(s, step, op, it)) }.orEmpty())
+            if (op == null) emptySet() else op.effects + op.marks + (op.ha?.let { homeAssistant(it, entities(s, step, op, it), op.spokenYes && op.marks.isEmpty()) }.orEmpty())
         }
     }
 
@@ -105,7 +105,28 @@ object SkillEffects {
      * so `homeassistant.turn_off` on a lock counts as security. [entities] null: unknown, so security. "all" counts as the
      * service's own domain, and only where [haAll] allows it (otherwise security).
      */
-    fun homeAssistant(ha: HaCall, entities: List<String>?): Set<SkillEffect> {
+    fun homeAssistant(ha: HaCall, entities: List<String>?, spokenYes: Boolean = false): Set<SkillEffect> {
+        val out = haEffects(ha, entities)
+        // ha-spoken-yes: your switch on a lamp's plug. Only a service of a domain Robot can't place, on entities of that
+        // domain only (a switch's service sent to a lock still counts as security): what it changes is then plain.
+        if (!spokenYes || !haVoiceable(ha) || entities.isNullOrEmpty() || entities.any { it.substringBefore('.', "") != ha.domain }) return out
+        return out - SkillEffect.RUNS_CODE + SkillEffect.CHANGES_HOME
+    }
+
+    /**
+     * ha-spoken-yes: [ha] may carry the switch "A spoken yes may approve this". Only a plug kind Robot can't tell from a
+     * door's relay ([HA_VOICEABLE]: a `switch` or `input_boolean` turned on, off or toggled, a `button` or `input_button`
+     * pressed). Every other domain Robot can't place (`number` on a lock's relock delay, `update`, `select` on an alarm's
+     * mode, `text`, `tts`, `assist_satellite`…) stays a tap whatever you say (review-ha-spoken-yes's Medium).
+     */
+    fun haVoiceable(ha: HaCall): Boolean = HA_VOICEABLE[ha.domain]?.contains(ha.service) == true &&
+        domain(ha.domain, null) == setOf(SkillEffect.RUNS_CODE)
+
+    private val HA_VOICEABLE = mapOf( // l10n: not text (Home Assistant domains and services)
+        "switch" to setOf("turn_on", "turn_off", "toggle"), "input_boolean" to setOf("turn_on", "turn_off", "toggle"),
+        "button" to setOf("press"), "input_button" to setOf("press"))
+
+    private fun haEffects(ha: HaCall, entities: List<String>?): Set<SkillEffect> {
         entities ?: return setOf(SkillEffect.SECURITY)
         // A cover service's effect is its covers' (a blind's or the garage's); with none named, it counts as a door.
         val out = if (ha.domain == "cover" && entities.isNotEmpty()) mutableSetOf() else domain(ha.domain, null).toMutableSet()

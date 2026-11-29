@@ -28,7 +28,7 @@ object HandOffPicks {
         return try {
             pm.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), PackageManager.ResolveInfoFlags.of(0L))
                 .mapNotNull { it.activityInfo?.packageName }.distinct().filter { it != ctx.packageName }
-                .map { pkg -> App(pkg, try { pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString() } catch (_: Exception) { pkg }) }
+                .map { pkg -> App(pkg, AppLabels.of(ctx, pkg) ?: pkg) }
                 .sortedBy { it.label.lowercase() }
         } catch (_: Exception) {
             emptyList()

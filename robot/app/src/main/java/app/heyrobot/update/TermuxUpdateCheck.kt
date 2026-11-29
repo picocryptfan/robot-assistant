@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.update
 
-import android.app.Application
 import android.content.Context
 import android.net.Network
 import app.heyrobot.core.Abort
@@ -87,7 +86,7 @@ object TermuxUpdateCheck {
 
     /** The main app's own small voice log (as Send feedback and the recognizer repair write it). */
     fun log(ctx: Context, e: VoiceEvent, a: Int, b: Int = 0) {
-        if (!Application.getProcessName().contains(':')) VoiceLog.init(Paths.voiceLogMain(ctx))
+        Paths.initMainLog(ctx)
         VoiceLog.add(e, a, b)
     }
 }

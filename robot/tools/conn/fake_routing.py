@@ -28,10 +28,13 @@ import argparse
 import json
 import math
 import re
-import ssl
 import sys
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, unquote, urlsplit
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from fakeserve import QuietHandler, add_server_args, serve  # noqa: E402
 
 OSRM_PATH = re.compile(r'^/route/v1/([A-Za-z0-9_-]+)/(.+)$')
 SPEED = 50 / 3.6  # m/s
@@ -126,12 +129,8 @@ class Fake:
 
 
 def handler(fake, token, quiet):
-    class H(BaseHTTPRequestHandler):
+    class H(QuietHandler):
         server_version = 'FakeRouting/1'
-        sys_version = ''
-
-        def log_message(self, fmt, *args):
-            pass
 
         def seen(self):
             if not quiet:
@@ -196,31 +195,14 @@ def handler(fake, token, quiet):
 def main(argv=None):
     p = argparse.ArgumentParser(description='A fake routing server for Robot (a made-up road).')
     p.add_argument('--kind', choices=['osrm', 'valhalla', 'graphhopper'], required=True)
-    p.add_argument('--host', default='127.0.0.1')
-    p.add_argument('--port', type=int, default=5000, help='0 picks a free port, printed as "port <n>"')
+    add_server_args(p, 5000)
     p.add_argument('--no-route', action='store_true', help="answer each server's own \"no route\"")
     p.add_argument('--strict', action='store_true', help='refuse a coordinate with more than two decimals')
     p.add_argument('--profiles', default='car', help='GraphHopper: the profiles it has, comma-separated')
     p.add_argument('--token', help='require Authorization: Bearer <token>')
-    p.add_argument('--cert', help='PEM certificate chain: serve https')
-    p.add_argument('--key', help='PEM private key for --cert')
-    p.add_argument('--quiet', action='store_true', help='print no request lines')
     a = p.parse_args(argv)
     fake = Fake(a.kind, a.no_route, a.strict, set(a.profiles.split(',')))
-    httpd = ThreadingHTTPServer((a.host, a.port), handler(fake, a.token, a.quiet))
-    httpd.daemon_threads = True
-    if a.cert:
-        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
-        ctx.load_cert_chain(a.cert, a.key)
-        httpd.socket = ctx.wrap_socket(httpd.socket, server_side=True)
-    print(f'port {httpd.server_address[1]}', flush=True)
-    try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        httpd.server_close()
+    serve(handler(fake, a.token, a.quiet), a)
 
 
 if __name__ == '__main__':

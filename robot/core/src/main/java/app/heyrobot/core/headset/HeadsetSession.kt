@@ -35,11 +35,12 @@ enum class EndWhy(override val id: Int, override val title: String) : LogCode {
     CUT_AT_CAP(8, "cut at the 30-second limit"),
 }
 
-enum class TimerKind { ROUTE, FOLLOW_UP }
+/** LISTEN (polish-car-3 C-3.2): the backstop of a listen that never reports back, so no session holds the route for good. */
+enum class TimerKind { ROUTE, FOLLOW_UP, LISTEN }
 
 sealed class SessionEvent {
-    /** Start, with RoutePlanner's decision. */
-    data class Begin(val decision: RouteDecision) : SessionEvent()
+    /** Start, with RoutePlanner's decision; [car]: a car mode session (2.0-later C-3.3). */
+    data class Begin(val decision: RouteDecision, val car: Boolean = false) : SessionEvent()
 
     /** The communication device changed to the plan's and the capture's routed input is [routedInput], [ms] after Begin. */
     data class RouteUp(val routedInput: SeenDevice?, val ms: Long) : SessionEvent()
@@ -53,6 +54,12 @@ sealed class SessionEvent {
     data object ReplyDone : SessionEvent()
 
     data object FollowUpExpired : SessionEvent()
+
+    /** The listen's backstop ran out with no question back (TimerKind.LISTEN): the session ends as nothing heard. */
+    data object ListenTimeout : SessionEvent()
+
+    /** You stopped the answer on the panel ("stop", a tap, a volume key): the panel already stopped its voice and turn. */
+    data object Stopped : SessionEvent()
 
     /** The session's headset went away (AudioDeviceCallback, ACTION_AUDIO_BECOMING_NOISY). */
     data object DeviceGone : SessionEvent()
@@ -89,13 +96,18 @@ sealed class SessionEffect {
     data class End(val why: EndWhy) : SessionEffect()
 }
 
-data class HeadsetSessionState(val phase: SessionPhase = SessionPhase.IDLE, val plan: RoutePlan? = null, val fellBack: Boolean = false) {
+/** [car]: a car mode session; [retried]: this question already had its one more listen (2.0-later C-3.3). */
+data class HeadsetSessionState(val phase: SessionPhase = SessionPhase.IDLE, val plan: RoutePlan? = null, val fellBack: Boolean = false,
+    val car: Boolean = false, val retried: Boolean = false) {
     /** The communication device is set now. */
     val routeHeld: Boolean get() = plan?.communication != null && phase in setOf(SessionPhase.ROUTING, SessionPhase.LISTENING, SessionPhase.FOLLOW_UP) ||
         plan?.answerCommunication != null && phase == SessionPhase.BUSY
 }
 
 object HeadsetSessionMachine {
+    /** The listen's backstop: the question's 30 s cap, plus the wait before you speak and its writing down. */
+    const val LISTEN_TIMEOUT_MS = 45_000L
+
     fun on(s: HeadsetSessionState, e: SessionEvent, settings: HeadsetSettings, devices: List<SeenDevice> = emptyList()): Pair<HeadsetSessionState, List<SessionEffect>> {
         val plan = s.plan
         // Whatever the phase: the headset going, or a call, ends it at once.
@@ -108,17 +120,18 @@ object HeadsetSessionMachine {
             SessionPhase.IDLE, SessionPhase.ENDED -> begin(e)
             SessionPhase.ROUTING -> when (e) {
                 is SessionEvent.RouteUp -> if (RoutePlanner.inputOk(plan!!, e.routedInput)) {
-                    s.copy(phase = SessionPhase.LISTENING) to listOf(SessionEffect.CancelTimers, SessionEffect.RouteLogged(plan.mic, e.ms)) + listen(plan)
+                    s.copy(phase = SessionPhase.LISTENING) to listOf(SessionEffect.CancelTimers, SessionEffect.RouteLogged(plan.mic, e.ms)) + listen(plan) + listenBackstop()
                 } else fallback(s, RouteFail.WRONG_INPUT, settings, devices)
                 SessionEvent.RouteTimeout -> fallback(s, RouteFail.TIMEOUT, settings, devices)
                 is SessionEvent.Button -> if (e.action == ButtonAction.STOP_LISTENING || e.action == ButtonAction.CANCEL) end(s, EndWhy.BY_YOU) else s to emptyList()
                 else -> s to emptyList()
             }
             SessionPhase.LISTENING -> when (e) {
-                is SessionEvent.Heard -> if (e.cut) end(s, EndWhy.CUT_AT_CAP) else if (e.empty) end(s, EndWhy.NOTHING_HEARD) else busy(s)
+                is SessionEvent.Heard -> if (e.cut) end(s, EndWhy.CUT_AT_CAP) else if (e.empty) listenAgain(s) ?: end(s, EndWhy.NOTHING_HEARD) else busy(s, listOf(SessionEffect.CancelTimers))
+                SessionEvent.ListenTimeout -> end(s, EndWhy.NOTHING_HEARD, listening = true)
                 is SessionEvent.Button -> when (e.action) {
                     ButtonAction.STOP_LISTENING, ButtonAction.CANCEL -> end(s, EndWhy.BY_YOU, listening = true)
-                    ButtonAction.REPEAT -> busy(s, listOf(SessionEffect.StopListening, SessionEffect.Repeat))
+                    ButtonAction.REPEAT -> busy(s, listOf(SessionEffect.CancelTimers, SessionEffect.StopListening, SessionEffect.Repeat))
                     else -> s to emptyList()
                 }
                 else -> s to emptyList()
@@ -126,13 +139,16 @@ object HeadsetSessionMachine {
             SessionPhase.BUSY -> when (e) {
                 SessionEvent.ReplyDone -> afterReply(s, settings)
                 is SessionEvent.Button -> when (e.action) {
-                    ButtonAction.STOP_SPEAKING -> s to listOf(SessionEffect.StopSpeech)
+                    // polish-car-3 C-3.1 (the user's pick, 21 Nov 2026): stop means stop. The answer and its turn end, and so
+                    // does the session: no follow-up chime or open microphone, and the car's call route is let go.
+                    ButtonAction.STOP_SPEAKING -> end(s, EndWhy.BY_YOU, stop = true)
                     ButtonAction.CANCEL -> end(s, EndWhy.BY_YOU, stop = true)
-                    ButtonAction.STOP_AND_LISTEN -> s.copy(phase = SessionPhase.LISTENING) to listOf(SessionEffect.StopSpeech) + toListening(plan!!) + listen(plan)
+                    ButtonAction.STOP_AND_LISTEN -> s.copy(phase = SessionPhase.LISTENING) to listOf(SessionEffect.StopSpeech) + toListening(plan!!) + listen(plan) + listenBackstop()
                     ButtonAction.REPEAT -> s to listOf(SessionEffect.StopSpeech, SessionEffect.Repeat)
                     ButtonAction.NEXT -> s to listOf(SessionEffect.Next)
                     else -> s to emptyList()
                 }
+                SessionEvent.Stopped -> end(s, EndWhy.BY_YOU)
                 else -> s to emptyList()
             }
             SessionPhase.FOLLOW_UP -> when (e) {
@@ -156,20 +172,33 @@ object HeadsetSessionMachine {
             is RouteDecision.Plan -> {
                 val p = d.plan
                 val comm = p.communication
-                if (comm != null) HeadsetSessionState(SessionPhase.ROUTING, p) to
+                if (comm != null) HeadsetSessionState(SessionPhase.ROUTING, p, car = e.car) to
                     listOf(SessionEffect.SetCommunication(comm), SessionEffect.PinOutput(p.output), SessionEffect.StartTimer(TimerKind.ROUTE, RoutePlanner.ROUTE_TIMEOUT_MS))
-                else HeadsetSessionState(SessionPhase.LISTENING, p) to listOf(SessionEffect.PinOutput(p.output), SessionEffect.RouteLogged(p.mic, 0)) + listen(p)
+                else HeadsetSessionState(SessionPhase.LISTENING, p, car = e.car) to listOf(SessionEffect.PinOutput(p.output), SessionEffect.RouteLogged(p.mic, 0)) + listen(p) + listenBackstop()
             }
         }
     }
 
     private fun listen(p: RoutePlan): List<SessionEffect> = listOf(SessionEffect.Chime, SessionEffect.Listen(p.capture, p.mic))
 
+    /** polish-car-3 C-3.2: LISTENING never holds the route with no end (the app arms it once the listen has started). */
+    private fun listenBackstop(): SessionEffect = SessionEffect.StartTimer(TimerKind.LISTEN, LISTEN_TIMEOUT_MS)
+
+    /**
+     * 2.0-later C-3.3 (the findings' question 5): in car mode, nothing heard the first time (road noise, a pause to think)
+     * gets the chime and one more listen, with its backstop, on the same route; a second miss ends as nothing heard.
+     */
+    private fun listenAgain(s: HeadsetSessionState): Pair<HeadsetSessionState, List<SessionEffect>>? {
+        val p = s.plan ?: return null
+        if (!s.car || s.retried) return null
+        return s.copy(retried = true) to listOf(SessionEffect.CancelTimers) + listen(p) + listenBackstop()
+    }
+
     /** The question was heard: the answer's route (the car's call route after "hey robot"), then the turn runs. */
     private fun busy(s: HeadsetSessionState, first: List<SessionEffect> = emptyList()): Pair<HeadsetSessionState, List<SessionEffect>> {
         val p = s.plan!!
         val open = p.answerCommunication?.takeIf { it != p.communication }?.let { listOf(SessionEffect.SetCommunication(it)) } ?: emptyList()
-        return s.copy(phase = SessionPhase.BUSY) to first + open
+        return s.copy(phase = SessionPhase.BUSY, retried = false) to first + open
     }
 
     /** Back from answering to listening: the listening route again when the answer had its own. */
@@ -188,10 +217,10 @@ object HeadsetSessionMachine {
     private fun fallback(s: HeadsetSessionState, why: RouteFail, settings: HeadsetSettings, devices: List<SeenDevice>): Pair<HeadsetSessionState, List<SessionEffect>> {
         val p = s.plan!!
         return when (val f = RoutePlanner.onFailed(p, why, settings, devices)) {
-            is RouteFallback.PhoneMic -> HeadsetSessionState(SessionPhase.LISTENING, f.plan, fellBack = true) to listOf(
+            is RouteFallback.PhoneMic -> HeadsetSessionState(SessionPhase.LISTENING, f.plan, fellBack = true, car = s.car) to listOf(
                 SessionEffect.CancelTimers, SessionEffect.RouteFailed(why, true), SessionEffect.ClearCommunication, SessionEffect.PinOutput(f.plan.output),
                 SessionEffect.Say(f.say),
-            ) + listen(f.plan)
+            ) + listen(f.plan) + listenBackstop()
             is RouteFallback.End -> HeadsetSessionState(SessionPhase.ENDED, p) to listOf(
                 SessionEffect.CancelTimers, SessionEffect.RouteFailed(why, false), SessionEffect.ClearCommunication, SessionEffect.Say(f.say),
                 SessionEffect.PinOutput(null), SessionEffect.End(EndWhy.ROUTE_FAILED),

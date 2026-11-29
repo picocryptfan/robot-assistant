@@ -59,8 +59,10 @@ enum class DeskState(val code: Int, val way: DeskWay) {
     EXPIRED(4, DeskWay.IN),
     /** Handled by Robot, then your Undo. */
     UNDONE(5, DeskWay.IN),
-    /** Queued for their Robot; no answer yet. */
+    /** r2r-msg-2: a push server or a connection that proved itself took it; no answer yet. */
     SENT(10, DeskWay.OUT),
+    /** r2r-msg-2: in your outbox; nothing has carried it yet ("Waiting to send"). */
+    WAITING_TO_SEND(16, DeskWay.OUT),
     /** Their Robot received it. */
     DELIVERED(11, DeskWay.OUT),
     /** It's a card on their side: "Waiting for Sam". */
@@ -68,7 +70,7 @@ enum class DeskState(val code: Int, val way: DeskWay) {
     /** Their Robot answered it. */
     ANSWERED_BY_THEM(13, DeskWay.OUT),
     DECLINED_BY_THEM(14, DeskWay.OUT),
-    /** Not delivered in its lifetime, or their Robot can't read it: "Couldn't reach". */
+    /** Not delivered in its lifetime, or their Robot can't read it, or it couldn't be queued: "Not delivered · Ask Robot again" (Requests has no Try again: you ask again by voice). */
     COULDNT_REACH(15, DeskWay.OUT),
     /** "Not now" on Robot's proposal. */
     NOT_NOW(20, DeskWay.PROPOSAL),
@@ -143,6 +145,8 @@ class DeskEntry(
 
     companion object {
         const val MAX_UNDO = 64
+        /** polish-r2r-1-e: a timed reminder's undo token when its Yes added the event and its alert. */
+        const val EVENT_UNDO = "event:" // l10n: not text (an undo token's prefix)
         private val MAGIC = byteArrayOf('R'.code.toByte(), 'D'.code.toByte(), 'E'.code.toByte(), 1)
 
         /** As :link's state keeps it (LinkPurpose.DESK): the entry, with its plaintext when kept. */
@@ -437,7 +441,7 @@ object DeskRules {
     private const val DAY = LinkLimits.DAY
 
     /** Whether [e] can still be undone at [now] (Unix seconds): Robot did it on its own, it can be undone, within 7 days. */
-    fun undoable(e: DeskEntry, now: Long): Boolean = e.way == DeskWay.IN && e.state == DeskState.HANDLED && e.undo != null && now - e.done < HANDLED_DAYS * DAY
+    fun undoable(e: DeskEntry, now: Long): Boolean = e.way == DeskWay.IN && (e.state == DeskState.HANDLED || e.state == DeskState.ANSWERED) && e.undo != null && now - e.done < HANDLED_DAYS * DAY
 
     /** Whether [e] shows in Requests' lists at [now]: Handled by Robot for 7 days, and what you sent for 30. */
     fun listed(e: DeskEntry, now: Long): Boolean = when (e.way) {
@@ -498,7 +502,7 @@ object DeskRules {
 
     /** The outgoing entry's state after their Robot's ack [ack]: null leaves it as it is. */
     fun afterAck(now: DeskState, ack: app.heyrobot.core.link.requests.AckState): DeskState? = when (ack) {
-        app.heyrobot.core.link.requests.AckState.RECEIVED -> if (now == DeskState.SENT) DeskState.DELIVERED else null
+        app.heyrobot.core.link.requests.AckState.RECEIVED -> if (now == DeskState.SENT || now == DeskState.WAITING_TO_SEND) DeskState.DELIVERED else null
         app.heyrobot.core.link.requests.AckState.WAITING -> DeskState.WAITING_FOR_THEM
         app.heyrobot.core.link.requests.AckState.HANDLED -> DeskState.ANSWERED_BY_THEM
         app.heyrobot.core.link.requests.AckState.DECLINED -> DeskState.DECLINED_BY_THEM
@@ -506,4 +510,11 @@ object DeskRules {
         // Refused for now: sent again later by the outbox, so nothing changes.
         app.heyrobot.core.link.requests.AckState.BUSY, app.heyrobot.core.link.requests.AckState.EXPIRED -> null
     }
+}
+
+/** polish-r2r-4 P-4.1: how your tap's answer went (DESK_ANSWER's out): not answered, answered, or a yes that accepted the plan but couldn't add it to your calendar. */
+object DeskAnswer {
+    const val NOT = 0
+    const val DONE = 1
+    const val NO_CALENDAR = 2
 }

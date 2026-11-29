@@ -25,19 +25,7 @@
 # ROBOTMT_NEON=ON also turns on slimt's NEON float code: maybe faster on the phone, but some translations then differ
 # from the build machine's reference (mt/src/main/cpp/CMakeLists.txt), so Test translation speed counts them as different.
 set -euo pipefail
-# A copy goes to a new file renamed into place, never written into the old one: a hard link to the old file elsewhere
-# (a worktree made by wt-local.sh) keeps its bytes, and a failed copy leaves the old file. cp_new SRC... DEST (a file, or
-# a folder that exists).
-cp_new() {
-  local d="${!#}" s t tmp
-  for s in "${@:1:$#-1}"; do
-    t=$d; [ -d "$d" ] && t="$d/${s##*/}"
-    # A hidden name (.NAME.new.PID): one left by a run cut short is never packaged (AGP skips dotfiles).
-    [[ $t == */* ]] && tmp="${t%/*}/.${t##*/}.new.$$" || tmp=".$t.new.$$"
-    cp -- "$s" "$tmp" || { rm -f -- "$tmp"; return 1; }
-    mv -f -- "$tmp" "$t" || return 1
-  done
-}
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 MT="$HERE/mt"
 WORK="${ROBOTMT_WORK:-$MT/native}"
@@ -45,7 +33,9 @@ OUT="$MT/src/main/jniLibs/arm64-v8a"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
 NDK_VERSION=27.1.12297006
 CMAKE_VERSION=3.22.1
-ANDROID_PLATFORM=android-34
+MIN_API=$(sed -nE 's/.*robotMinSdk *= *([0-9]+).*/\1/p' "$HERE/build.gradle" | head -1)
+[ -n "$MIN_API" ] || { echo "no robotMinSdk in build.gradle" >&2; exit 1; }
+ANDROID_PLATFORM=android-$MIN_API
 NDK="$SDK/ndk/$NDK_VERSION"
 CM="$SDK/cmake/$CMAKE_VERSION/bin"
 
@@ -71,12 +61,6 @@ lex.50.50.enfr.s2t.bin en-fr/retrain_hr_NLIxDbE1TBGyOTI-zwZagw/exported/lex.50.5
 LIST
 )
 
-sha() { sha256sum "$1" | cut -d' ' -f1; }
-check() { # file sha256
-  local got; got=$(sha "$1")
-  [ "$got" = "$2" ] || { echo "SHA-256 MISMATCH $1: $got != $2" >&2; exit 1; }
-  echo "ok  $(basename "$1")"
-}
 
 fetch_sources() {
   mkdir -p "$WORK/git" "$WORK/tar"

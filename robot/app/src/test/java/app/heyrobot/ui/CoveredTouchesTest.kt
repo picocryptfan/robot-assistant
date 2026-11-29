@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui
 
+import app.heyrobot.Repo
 import android.view.MotionEvent
 import app.heyrobot.Source
 import app.heyrobot.ui.common.CoveredTouches
@@ -33,7 +34,7 @@ class CoveredTouchesTest {
         assertTrue("marked later in a gesture", c.now)
     }
 
-    private val src = File(System.getProperty("robot.rootDir"), "app/src/main/java/app/heyrobot/assistant")
+    private val src = File(Repo.root, "app/src/main/java/app/heyrobot/assistant")
     private fun code(name: String) = Source.strip(File(src, name).readText(), keepStrings = false)
 
     private fun feeds(c: String, name: String) {

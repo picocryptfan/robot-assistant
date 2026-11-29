@@ -73,11 +73,22 @@ class KeystoreShotKeys : ShotKeys {
         private val LOCK = Any()
 
         /** Only a lock (or a busy Keystore) is "not now"; a wrapped key that won't open is BAD_DATA, so its batch is read
-         *  past and the rest still answers (review-screenshots M3). */
-        internal fun problemOf(x: Throwable): KeyProblem = when (x) {
-            is javax.crypto.BadPaddingException, is javax.crypto.IllegalBlockSizeException -> KeyProblem.BAD_DATA
-            is android.security.keystore.KeyPermanentlyInvalidatedException -> KeyProblem.GONE
-            else -> KeyProblem.LOCKED
+         *  past and the rest still answers (review-screenshots M3). The causes are walked as link's LinkVault does (simplify-14
+         *  m08-7; main-process code can't call it): an invalidated key, wrapped or Android 15's cause-less
+         *  UnrecoverableKeyException, is GONE, which reads as off and never asks for an unlock that can't help. */
+        internal fun problemOf(x: Throwable): KeyProblem {
+            var c: Throwable? = x
+            var depth = 0
+            while (c != null && depth++ < 8) {
+                when (c) {
+                    is KeyException -> return c.problem
+                    is android.security.keystore.KeyPermanentlyInvalidatedException -> return KeyProblem.GONE
+                    is javax.crypto.BadPaddingException, is javax.crypto.IllegalBlockSizeException -> return KeyProblem.BAD_DATA
+                    is java.security.UnrecoverableKeyException -> if (c.cause == null) return KeyProblem.GONE
+                }
+                c = c.cause
+            }
+            return KeyProblem.LOCKED
         }
 
         fun spec(): KeyGenParameterSpec = KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_DECRYPT)

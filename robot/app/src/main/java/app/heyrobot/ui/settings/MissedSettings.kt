@@ -97,10 +97,7 @@ internal object MissedPick {
 private fun MissedAppsDialog(picked: List<String>, title: Int, text: Int, onDismiss: () -> Unit, onDone: (List<String>) -> Unit) {
     val ctx = LocalContext.current
     val all = remember {
-        val pm = ctx.packageManager
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        pm.queryIntentActivities(launcher, 0).map { it.activityInfo.packageName to it.loadLabel(pm).toString() }
-            .filter { it.first != ctx.packageName }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
+        app.heyrobot.sys.PhoneInfo.launcherApps(ctx, keep = { it != ctx.packageName }, flags = 0, label = { it.loadLabel(ctx.packageManager).toString() })
     }
     var apps by remember { mutableStateOf(picked.toSet()) }
     AlertDialog(

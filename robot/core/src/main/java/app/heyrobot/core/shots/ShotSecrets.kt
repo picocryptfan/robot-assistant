@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.shots
 
+import app.heyrobot.core.Fold
+
 // Pure. Ask about your screenshots (docs/plans/screenshots-plan.md, question 1's default): what a screenshot's entry may
 // keep. A screenshot that looks like it holds a password, a code or a card ([skips]: a secret's label anywhere, or a
 // card's number) is skipped whole (fix-screenshots-d, -e): its entry keeps only that it's there and its date, never its
@@ -108,7 +110,6 @@ object ShotSecrets {
     private val CLOCK_DATE = Regex("""(?<![\p{Nd}:\-])(?:\p{Nd}{1,2}:\p{Nd}{2}(?::\p{Nd}{2})?|\p{Nd}{4}-\p{Nd}{2}-\p{Nd}{2})(?![\p{Nd}:\-])""") // l10n: not text (a pattern)
     /** How many non-empty lines a lone label looks at, down or up (review-screenshots-g H1: a value two lines down). */
     private const val REACH = 3
-    private val MARKS = Regex("""\p{Mn}+""") // l10n: not text (a pattern)
     private val SPACES = Regex("""[\p{Zs}\s]+""") // l10n: not text (a pattern)
     /** A run of digit groups split by one space of any kind, a hyphen or a dot, or by any one to three characters that
      *  are neither letters nor digits ("4111  1111", "4111 - 1111", "4111/1111", a line break) before three digits or more;
@@ -132,7 +133,7 @@ object ShotSecrets {
     }
 
     /** [ocr], then lower case, no accents, a hyphen between letters as a space, one plain space; lines kept. */
-    private fun fold(s: String, one: Char): String = java.text.Normalizer.normalize(ocr(s, one), java.text.Normalizer.Form.NFD).replace(MARKS, "")
+    private fun fold(s: String, one: Char): String = Fold.marks(ocr(s, one))
         .lowercase(java.util.Locale.ROOT).replace('\u2019', '\'').replace(HYPHEN, " ").replace(LINE_SPACES, " ")
 
     /** A card's number: 13 to 19 digits that pass Luhn and start as the card networks' do (1 to 6). */

@@ -12,6 +12,8 @@ import app.heyrobot.core.link.requests.LinkRequest
 import app.heyrobot.core.link.requests.QAsk
 import app.heyrobot.core.link.requests.QReply
 import app.heyrobot.core.link.requests.RemOffer
+import app.heyrobot.core.link.requests.LinkRequests
+import app.heyrobot.core.link.requests.RequestRead
 import app.heyrobot.core.link.requests.RequestType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -20,6 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.ZoneId
 import java.time.ZonedDateTime
+import java.util.TimeZone
 
 /**
  * robot-to-robot-plan.md §4.1, §4.5, §9.1, D16, D17 (job L10): an ETA (minutes and a place word, never a location), a reminder
@@ -67,6 +70,92 @@ class LinkRestTest {
         assertEquals("acheter du lait", fr.text)
         assertEquals(LinkStrings.remWhat().en(), why(LinkAsk.reminder("  ", now, Lang.EN)))
         assertEquals(LinkStrings.remTooLong().en(), why(LinkAsk.reminder("x ".repeat(80), now, Lang.EN)))
+    }
+
+    /** m23-1, m31-3: what Sam's Robot in [there] reads of [said] at [at]: the body as it travelled (its JSON) and the offer. */
+    private fun remindSam(said: String, at: ZonedDateTime, there: String = "America/Vancouver"): Pair<String, RemOffer> {
+        val cmd = LinkRouter.route(said, at) { it.equals("Sam", ignoreCase = true) }
+        val ask = cmd as? LinkCommand.Ask ?: throw AssertionError("not a reminder for Sam: $cmd")
+        assertEquals(said, LinkAskKind.REMINDER, ask.kind)
+        val offer = (LinkAsk.reminder(ask.details, at, ask.lang) as Read.Ok).value
+        val sent = LinkRequest.of(offer, at.toEpochSecond(), if (ask.lang == Lang.FR) "fr" else "en", 86_400L)
+        val old = TimeZone.getDefault()
+        TimeZone.setDefault(TimeZone.getTimeZone(there))
+        try {
+            val got = (LinkRequests.decode(LinkRequests.encode(sent, LinkRequests.LIVE)!!, LinkRequests.LIVE) as RequestRead.Ok).request
+            assertEquals(said, offer, got.body)
+            return String(LinkRequests.wire(got), Charsets.UTF_8) to (got.body as RemOffer)
+        } finally { TimeZone.setDefault(old) }
+    }
+
+    /**
+     * m23-1, m31-3: a reminder for a day with no time, sent from Halifax, is for that day in Sam's Robot in Vancouver (from Paris,
+     * in Montreal). On the base the offer is only an instant, your local midnight (LinkAsk.kt:209), which Sam's Robot cuts to a
+     * date in its own zone (LinkDeskStores.kt:28): the day before. So the day must travel as itself, "2026-10-23" in the body Sam
+     * reads. The brief's own words put the day before the task ("remind Sam on Friday to ..."): on the base the router takes
+     * "Sam on Friday" as the name (LinkRouter.kt:110), so those never reach Sam at all.
+     */
+    @Test fun aReminderForADayIsForThatDayForSomeoneWestOfYou() {
+        val wrong = mutableListOf<String>()
+        fun day(want: String, text: String, said: String, at: ZonedDateTime = now, there: String = "America/Vancouver") {
+            runCatching { remindSam(said, at, there) }.fold({ (body, offer) ->
+                if (!body.contains("\"$want\"")) wrong += "$said: no $want in $body"
+                if (offer.text != text) wrong += "$said: text '${offer.text}'"
+            }, { wrong += "$said: ${it.message}" })
+        }
+        // Wednesday 21 Oct, 10:00 in Halifax: Friday is the 23rd.
+        day("2026-10-23", "bring the tent", "remind Sam to bring the tent on Friday")
+        day("2026-10-23", "bring the tent", "remind Sam to bring the tent Friday")
+        day("2026-10-23", "bring the tent", "Remind Sam to bring the tent  friday.")
+        day("2026-10-23", "the tent", "remind Sam about the tent on Friday")
+        day("2026-10-23", "bring the tent", "remind Sam on Friday to bring the tent")
+        day("2026-10-23", "apporter la tente", "rappelle à Sam d'apporter la tente vendredi")
+        day("2026-10-23", "apporter la tente", "rappelle à Sam vendredi d'apporter la tente")
+        // Today, tomorrow and a date further ahead.
+        day("2026-10-21", "bring the tent", "remind Sam to bring the tent today")
+        day("2026-10-22", "bring the tent", "remind Sam to bring the tent tomorrow")
+        day("2026-10-22", "acheter du lait", "rappelle à Sam d'acheter du lait demain")
+        day("2026-10-30", "bring the tent", "remind Sam to bring the tent on the 30th")
+        // From Paris to Montreal, six hours west.
+        day("2026-10-23", "apporter le chargeur", "rappelle à Sam d'apporter le chargeur vendredi",
+            ZonedDateTime.parse("2026-10-21T10:00:00+02:00[Europe/Paris]"), "America/Toronto")
+        // Over a year's end, and over the clock change (1 Nov): Monday is the 2nd wherever Sam is.
+        day("2027-01-01", "bring the tent", "remind Sam to bring the tent tomorrow", ZonedDateTime.parse("2026-12-31T15:00:00-04:00[America/Halifax]"))
+        day("2026-11-02", "bring the tent", "remind Sam to bring the tent on Monday", ZonedDateTime.parse("2026-10-31T10:00:00-03:00[America/Halifax]"))
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
+    /**
+     * rem-5-b break 2: a reminder for a day with no time shows that day, from its date, and no time, EN and FR: on Sam's card
+     * in Vancouver, in what Sam's Robot says it did, and on your own card. On cf5741d4b each takes its day and time from
+     * whenAt in its own zone (LinkCardText.kt:79, 196, 205): Sam reads "Thursday at 8:00 p.m." for Friday's reminder, and
+     * your card says "Friday at 12:00 a.m.".
+     */
+    @Test fun aCardForADayShowsThatDayAndNoTime() {
+        val halifax = ZoneId.of("America/Halifax"); val vancouver = ZoneId.of("America/Vancouver")
+        val fri = ZonedDateTime.parse("2026-10-23T00:00:00-03:00[America/Halifax]")
+        val offer = RemOffer("bring the tent", fri.toEpochSecond(), fri.toLocalDate())
+        val r = LinkRequest.of(offer, now.toEpochSecond(), "en", 86_400L)
+        val clock = Regex("""\d{1,2}(:\d{2}|[ \u00A0\u202F]h)|a\.m\.|p\.m\.|midnight|minuit""", RegexOption.IGNORE_CASE)
+        val wrong = mutableListOf<String>()
+        for ((lang, day, other) in listOf(Triple(en, "Friday", "Thursday"), Triple(fr, "vendredi", "jeudi"))) {
+            for ((what, p) in listOf("Sam's card" to LinkCardText.summary(r, sam, vancouver), "Sam's handled" to LinkCardText.handled(r, sam, vancouver),
+                    "your card" to LinkCardText.toReminder(offer, sam, halifax))) {
+                val s = p?.render(lang) ?: "nothing"
+                if (!s.contains(day, ignoreCase = true) || s.contains(other, ignoreCase = true) || clock.containsMatchIn(s)) wrong += "$what: $s"
+            }
+        }
+        // Guard (passes on the base): a reminder with a time still shows it.
+        val timed = RemOffer("bring the tent", ZonedDateTime.parse("2026-10-23T19:00:00-03:00[America/Halifax]").toEpochSecond())
+        for (lang in listOf(en, fr)) LinkCardText.toReminder(timed, sam, halifax).render(lang).let { if (!clock.containsMatchIn(it)) wrong += "timed: $it" }
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
+    }
+
+    /** m31-3, guard (passes on the base): a reminder from a Robot that sends no date, as before, still reads. */
+    @Test fun aReminderWithNoDateFromAnOlderRobotStillReads() {
+        val old = RemOffer("bring the tent", ZonedDateTime.parse("2026-10-23T00:00:00-03:00").toEpochSecond())
+        val r = LinkRequest.of(old, now.toEpochSecond(), "en", 86_400L)
+        assertEquals(old, (LinkRequests.decode(LinkRequests.encode(r, LinkRequests.LIVE)!!, LinkRequests.LIVE) as RequestRead.Ok).request.body)
     }
 
     @Test fun aQuestionIsYourWordsUpTo200Characters() {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.today
 
+import app.heyrobot.Repo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -13,7 +14,7 @@ import java.io.File
  * asks CarButton.open. Today only: Getting started keeps its own buttons.
  */
 class TodayCarBesideTest {
-    private val today = File("src/main/java/app/heyrobot/ui/today/TodayScreen.kt").readText()
+    private val today = File(Repo.root, "app/src/main/java/app/heyrobot/ui/today/TodayScreen.kt").readText()
     private fun body(src: String, head: String): String {
         val at = src.indexOf(head)
         assertTrue("no $head", at >= 0)
@@ -61,9 +62,9 @@ class TodayCarBesideTest {
 
     @Test fun theTapIsGettingStartedsCarButton() {
         assertEquals(1, Regex("""carMode = a\.carMode,""").findAll(today).count())
-        val main = File("src/main/java/app/heyrobot/ui/MainActivity.kt").readText()
+        val main = File(Repo.root, "app/src/main/java/app/heyrobot/ui/MainActivity.kt").readText()
         assertTrue(main.contains("carMode = { CarButton.open(ctx)?.let { page = Page.Settings(SettingsRoutes.CAR) } }"))
-        val start = File("src/main/java/app/heyrobot/ui/Screens.kt").readText()
+        val start = File(Repo.root, "app/src/main/java/app/heyrobot/ui/Screens.kt").readText()
         assertEquals(1, Regex("""FilledTonalButton\(onClick = a\.carMode""").findAll(start).count())
     }
 }

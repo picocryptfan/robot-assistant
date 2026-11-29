@@ -122,6 +122,8 @@ object SumsRouter {
         .map { it.split(' ') }.sortedByDescending { it.size }
 
     /** The question in the middle: « 5 milles, ça fait combien de kilomètres » and « 350 °F, c'est combien en Celsius » read as « 5 milles en kilomètres ». */
+    /** « à » as a word: the question is French whatever its other words say. */
+    private val FRENCH_A = Regex("(?<!\\p{L})à(?!\\p{L})")
     private val ASKED_IN_THE_MIDDLE = Regex("(?<=\\S) (?:ca fait|ca donne|c est) combien (?:de|d|en) (?=\\S)")
 
     /**
@@ -131,7 +133,7 @@ object SumsRouter {
     fun route(text: String, now: ZonedDateTime = ZonedDateTime.now()): SumsCommand? {
         val all = SumWords.atoms(text) ?: return null
         // Atoms have no accents, so « à » counts as English's "a" there: said with its accent, it's French (« 64 $ séparé à 4 »).
-        val lang = if (Regex("(?<!\\p{L})à(?!\\p{L})").containsMatchIn(text)) Lang.FR else SumWords.lang(all)
+        val lang = if (FRENCH_A.containsMatchIn(text)) Lang.FR else SumWords.lang(all)
         var a = all
         var cut = true
         while (cut) {
@@ -500,6 +502,23 @@ object SumsRouter {
 
     // ------------------------------------------------------------------ dates
 
+    // The literal patterns [dates] reads, English then French, in the order it tries them.
+    private val ONE_ER = Regex("\\b1 er\\b")
+    private val EN_UNTIL = Regex("^(?:how many |how much )?(days|weeks) (?:are there |is it |left )?(?:until|till|til|to|before) (.+)$")
+    private val EN_HOW_LONG = Regex("^how long (?:is it )?(?:until|till|til|before) (.+)$")
+    private val EN_SINCE = Regex("^(?:how many )?(days|weeks) (?:has it been |have passed |is it )?(?:since|from) (.+?)(?: to today| until today| till today)?$")
+    private val EN_WEEKDAY = Regex("^what day (?:of the week )?(is|was|will be|does) (.+?)(?: fall on| land on| on)?$")
+    private val EN_FROM_NOW = Regex("^(?:the date |what date |what date is it |what day is it |what will the date be |what day will it be )?(?:in )?(.+) (days|weeks) (?:from now|from today)$")
+    private val EN_DATE_IN = Regex("^(?:the date|what date|what date is it|what day is it|what will the date be|what day will it be|what will be the date) in (.+) (days|weeks)$")
+    private val FR_UNTIL = Regex("^(?:(?:il )?reste )?(?:combien )?(?:de |d )?(jours|semaines|dodos) (?:reste t il |il reste |reste |y a t il |il y a |ca fait )?(?:avant|jusqu a|jusqu au|d ici|d ici a|d ici au) (.+)$")
+    private val FR_IN_HOW_MANY = Regex("^dans combien (?:de |d )?(jours|semaines) (?:est|c est|tombe|arrive|sera) (.+)$")
+    private val FR_IS_IN_HOW_MANY = Regex("^(.+?) (?:c est|est|tombe|arrive) dans combien (?:de |d )?(jours|semaines)$")
+    private val FR_SINCE = Regex("^(?:combien )?(?:de |d )?(jours|semaines) (?:se sont ecoules |ca fait |sont passes )?depuis (.+)$")
+    private val FR_WEEKDAY = Regex("^quel jour (?:de la semaine )?(?:(tombe|est|sera|etait|c est|tombera) )?(.+?)$")
+    private val FR_FALLS_ON = Regex("^(.+) (?:tombe|tombera|c est) quel jour(?: de la semaine)?$")
+    private val FR_DATE_IN = Regex("^(?:la date |quelle date |quelle date on sera |on sera quel jour |quel jour on sera |la date sera |quelle date on va etre |on va etre quel jour |quel jour on va etre |ca va etre quel jour )dans (.+) (jours|semaines)$")
+    private val FR_IN_DAYS_WHICH_DAY = Regex("^dans (.+) (jours|semaines) (?:on va etre|on sera|ca va etre|c est) (?:quel jour|quelle date)$")
+
     /**
      * "how many days until November 20", "how many weeks since June 1", "what day of the week is Christmas", "what's the date
      * in 3 weeks", "how long until Halloween"; « combien de jours avant le 20 novembre », « combien de semaines depuis le 1er
@@ -510,49 +529,49 @@ object SumsRouter {
         val s = a.joinToString(" ")
         val today = now.toLocalDate()
         // atoms splits « 1er » as it does "5km"; WhenParser reads it whole.
-        fun day(words: String, past: Boolean): LocalDate? = SumDates.read(words.replace(Regex("\\b1 er\\b"), "1er"), now, lang, past)
+        fun day(words: String, past: Boolean): LocalDate? = SumDates.read(words.replace(ONE_ER, "1er"), now, lang, past)
         fun weeks(w: String) = w == "weeks" || w == "semaines"
-        Regex("^(?:how many |how much )?(days|weeks) (?:are there |is it |left )?(?:until|till|til|to|before) (.+)$").find(s)?.let { m ->
+        EN_UNTIL.find(s)?.let { m ->
             return SumsCommand.Days(today, day(m.groupValues[2], false) ?: return null, weeks(m.groupValues[1]), since = false, lang = lang)
         }
-        Regex("^how long (?:is it )?(?:until|till|til|before) (.+)$").find(s)?.let { m ->
+        EN_HOW_LONG.find(s)?.let { m ->
             return SumsCommand.Days(today, day(m.groupValues[1], false) ?: return null, weeks = false, since = false, lang = lang)
         }
-        Regex("^(?:how many )?(days|weeks) (?:has it been |have passed |is it )?(?:since|from) (.+?)(?: to today| until today| till today)?$").find(s)?.let { m ->
+        EN_SINCE.find(s)?.let { m ->
             return SumsCommand.Days(today, day(m.groupValues[2], true) ?: return null, weeks(m.groupValues[1]), since = true, lang = lang)
         }
-        Regex("^what day (?:of the week )?(is|was|will be|does) (.+?)(?: fall on| land on| on)?$").find(s)?.let { m ->
+        EN_WEEKDAY.find(s)?.let { m ->
             return SumsCommand.Weekday(today, day(m.groupValues[2], m.groupValues[1] == "was") ?: return null, lang)
         }
-        Regex("^(?:the date |what date |what date is it |what day is it |what will the date be |what day will it be )?(?:in )?(.+) (days|weeks) (?:from now|from today)$")
+        EN_FROM_NOW
             .find(s)?.let { m -> return dateIn(today, m.groupValues[1], weeks(m.groupValues[2]), lang) }
-        Regex("^(?:the date|what date|what date is it|what day is it|what will the date be|what day will it be|what will be the date) in (.+) (days|weeks)$")
+        EN_DATE_IN
             .find(s)?.let { m -> return dateIn(today, m.groupValues[1], weeks(m.groupValues[2]), lang) }
         // French.
-        Regex("^(?:(?:il )?reste )?(?:combien )?(?:de |d )?(jours|semaines|dodos) (?:reste t il |il reste |reste |y a t il |il y a |ca fait )?(?:avant|jusqu a|jusqu au|d ici|d ici a|d ici au) (.+)$")
+        FR_UNTIL
             .find(s)?.let { m ->
                 return SumsCommand.Days(today, day(m.groupValues[2], false) ?: return null, weeks(m.groupValues[1]), since = false, lang = lang)
             }
-        Regex("^dans combien (?:de |d )?(jours|semaines) (?:est|c est|tombe|arrive|sera) (.+)$").find(s)?.let { m ->
+        FR_IN_HOW_MANY.find(s)?.let { m ->
             return SumsCommand.Days(today, day(m.groupValues[2], false) ?: return null, weeks(m.groupValues[1]), since = false, lang = lang)
         }
         // « Noël, c'est dans combien de jours ».
-        Regex("^(.+?) (?:c est|est|tombe|arrive) dans combien (?:de |d )?(jours|semaines)$").find(s)?.let { m ->
+        FR_IS_IN_HOW_MANY.find(s)?.let { m ->
             return SumsCommand.Days(today, day(m.groupValues[1], false) ?: return null, weeks(m.groupValues[2]), since = false, lang = lang)
         }
-        Regex("^(?:combien )?(?:de |d )?(jours|semaines) (?:se sont ecoules |ca fait |sont passes )?depuis (.+)$").find(s)?.let { m ->
+        FR_SINCE.find(s)?.let { m ->
             return SumsCommand.Days(today, day(m.groupValues[2], true) ?: return null, weeks(m.groupValues[1]), since = true, lang = lang)
         }
-        Regex("^quel jour (?:de la semaine )?(?:(tombe|est|sera|etait|c est|tombera) )?(.+?)$").find(s)?.let { m ->
+        FR_WEEKDAY.find(s)?.let { m ->
             return SumsCommand.Weekday(today, day(m.groupValues[2], m.groupValues[1] == "etait") ?: return null, lang)
         }
-        Regex("^(.+) (?:tombe|tombera|c est) quel jour(?: de la semaine)?$").find(s)?.let { m ->
+        FR_FALLS_ON.find(s)?.let { m ->
             return SumsCommand.Weekday(today, day(m.groupValues[1], false) ?: return null, lang)
         }
-        Regex("^(?:la date |quelle date |quelle date on sera |on sera quel jour |quel jour on sera |la date sera |quelle date on va etre |on va etre quel jour |quel jour on va etre |ca va etre quel jour )dans (.+) (jours|semaines)$").find(s)
+        FR_DATE_IN.find(s)
             ?.let { m -> return dateIn(today, m.groupValues[1], weeks(m.groupValues[2]), lang) }
         // « dans 3 semaines, on va être quel jour ».
-        Regex("^dans (.+) (jours|semaines) (?:on va etre|on sera|ca va etre|c est) (?:quel jour|quelle date)$").find(s)
+        FR_IN_DAYS_WHICH_DAY.find(s)
             ?.let { m -> return dateIn(today, m.groupValues[1], weeks(m.groupValues[2]), lang) }
         return null
     }
@@ -588,6 +607,7 @@ object SumDates {
             "fete nationale", "saint jean")
     }
 
+    private val YEAR = Regex("\\b\\d{4}\\b")
     private val WEEKDAYS = Regex("\\b(monday|tuesday|wednesday|thursday|friday|saturday|sunday|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\\b")
 
     /** The day [words0] names, from [now], in [lang]'s words then the other's; null when they don't name one day. */
@@ -603,7 +623,7 @@ object SumDates {
         val m = WhenParser.reads(words, now, lang) ?: return null
         if (!m.dated || m.clock || m.relative) return null
         var date = m.span.start.toLocalDate()
-        val year = Regex("\\b\\d{4}\\b").containsMatchIn(words)
+        val year = YEAR.containsMatchIn(words)
         if (past && date > today && !year) {
             date = if (WEEKDAYS.containsMatchIn(words) && ChronoUnit.DAYS.between(today, date) <= 7) date.minusWeeks(1) else date.minusYears(1)
         }

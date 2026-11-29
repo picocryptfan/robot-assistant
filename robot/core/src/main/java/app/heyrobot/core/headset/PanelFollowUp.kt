@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.headset
 
+import app.heyrobot.core.Spaces
 import java.text.Normalizer
 import java.util.Locale
 
@@ -11,6 +12,8 @@ import java.util.Locale
  * voice matching it could answer the TV.
  */
 object PanelFollowUp {
+    private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
+
     const val WINDOW_MS = 5_000L
 
     /** How often the window's end looks again while someone is still talking (as HeadsetSession's FOLLOW_UP timer does). */
@@ -75,7 +78,7 @@ object PanelFollowUp {
 
     private fun norm(s: String): String {
         val t = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFC)
-            .replace('’', '\'').replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
-        return t.replace(Regex("\\s+"), " ")
+            .replace('’', '\'').replace(NOT_WORD, " ").trim()
+        return t.replace(Spaces.RUN, " ")
     }
 }

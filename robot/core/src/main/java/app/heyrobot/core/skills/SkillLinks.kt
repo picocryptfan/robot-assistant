@@ -34,6 +34,8 @@ data class LinkedOp(
     val ha: HaCall? = null,
     val marks: Set<SkillEffect> = emptySet(),
     val required: Set<String> = params.keys,
+    /** ha-spoken-yes: your operation's switch "A spoken yes may approve this" (ConnOp.spokenYes). */
+    val spokenYes: Boolean = false,
     /**
      * C4: what the skill's card names it by (yours, shown, never logged or told to a model, D19): [kind] the connection's
      * kind ("home_assistant", "ntfy", "webhook"), [title] your operation's title, [name] your connection's, [host] where it goes.

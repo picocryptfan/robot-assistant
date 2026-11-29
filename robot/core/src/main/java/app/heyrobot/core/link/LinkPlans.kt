@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.link
 
+import app.heyrobot.core.WhenParser
+import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.link.requests.EventFields
 import app.heyrobot.core.link.requests.RequestCaps
 
@@ -52,6 +54,8 @@ class LinkPlan(
     var cal: Long = 0,
     /** When Robot accepted it on its own (0: never): counts toward "at most 3 a day from one person" (D18). */
     var aloneAt: Long = 0,
+    /** Their DECLINED ack ended your proposal before their ev.decline came (a card's No): that ev.decline is still the answer (m31-2). Kept with the plan, so a restart between the two keeps it. */
+    var byAck: Boolean = false,
 ) {
     init {
         require(LinkIds.isId(id) && LinkIds.isId(pairing) && LinkIds.isId(req) && rev in 1..RequestCaps.MAX_REV)
@@ -81,6 +85,7 @@ class LinkPlan(
             p.event.times.forEach { w.u64(it) }
             text(w, p.event.title); text(w, p.event.place); text(w, p.event.note)
             w.bytes(p.event.grp?.let(::id) ?: ZERO)
+            if (p.byAck) w.u8(1) // Optional last byte: a record without it reads as before.
             return w.toByteArray().also { require(it.size <= MAX_BYTES) }
         }
 
@@ -107,9 +112,11 @@ class LinkPlan(
             val place = textOf(r, RequestCaps.PLACE, false)
             val note = textOf(r, RequestCaps.NOTE, true)
             val grp = optId(r)
+            // Written only when set, so a last byte that isn't 1 is no record (strict, as every other field).
+            val byAck = r.remaining > 0 && r.u8().let { require(it == 1); true }
             if (rev !in 1..RequestCaps.MAX_REV || minutes !in RequestCaps.EVENT_MIN_MINUTES..RequestCaps.EVENT_MAX_MINUTES) throw LinkBad
             if (time != 0L && time !in times) throw LinkBad
-            return LinkPlan(id, pairing, mine, state, rev, req, EventFields(title, times, minutes, place, note, grp), at, done, sent, time, cal, aloneAt)
+            return LinkPlan(id, pairing, mine, state, rev, req, EventFields(title, times, minutes, place, note, grp), at, done, sent, time, cal, aloneAt, byAck)
         }
 
         /** [plans] as one list for :voice (LinkService's PLANS), at most [MAX_LIST]. */
@@ -202,18 +209,34 @@ object PlanRules {
     /** The plans with [pairing] still ahead at [now] (proposed or accepted, not yet ended), soonest first. */
     fun ahead(plans: Collection<LinkPlan>, pairing: String, now: Long): List<LinkPlan> =
         plans.filter { it.pairing == pairing && (it.state == PlanState.PROPOSED || it.state == PlanState.ACCEPTED) && it.ends > now }
-            .sortedBy { if (it.time > 0) it.time else it.event.times.first() }
+            .sortedBy(::startOf)
 
     /**
      * L16: the plan your [details] name among [ahead]: every word of yours but the small ones and [person]'s name begins a word
      * of its title. Words that name no plan ("the plan", or none) mean the next one. Null when they name one that isn't there:
-     * it is never another plan instead.
+     * it is never another plan instead. With [now] (your clock) and [lang], a day said ("Friday's dinner", « de vendredi »)
+     * keeps only the plans that start on that date in your zone, and its words aren't matched against titles (m23-2).
      */
-    fun named(ahead: List<LinkPlan>, details: String, person: String): LinkPlan? {
-        val words = planWords(details) - planWords(person).toSet() - NOT_A_NAME
-        if (words.isEmpty()) return ahead.firstOrNull()
-        return ahead.firstOrNull { p -> planWords(p.event.title).let { title -> words.all { w -> title.any { it.startsWith(w) } } } }
+    fun named(ahead: List<LinkPlan>, details: String, person: String, now: java.time.ZonedDateTime? = null, lang: Lang = Lang.EN): LinkPlan? {
+        var said = details
+        var within = ahead
+        if (now != null) {
+            said = POSSESSIVE.replace(details, "$1")
+            val days = WhenParser.find(said, now, lang).filter { it.dated }
+            for (m in days) said = said.replaceFirst(m.said, " ")
+            days.firstOrNull()?.span?.start?.toLocalDate()?.let { on ->
+                within = ahead.filter { java.time.Instant.ofEpochSecond(startOf(it)).atZone(now.zone).toLocalDate() == on }
+            }
+        }
+        val words = planWords(said) - planWords(person).toSet() - NOT_A_NAME
+        if (words.isEmpty()) return within.firstOrNull()
+        return within.firstOrNull { p -> planWords(p.event.title).let { title -> words.all { w -> title.any { it.startsWith(w) } } } }
     }
+
+    private fun startOf(p: LinkPlan): Long = if (p.time > 0) p.time else p.event.times.first()
+
+    /** "Friday's" read as "Friday", so the day is found. */
+    private val POSSESSIVE = Regex("(\\p{L})['’][sS]\\b") // l10n: not text (a parser's pattern)
 
     private fun planWords(s: String): List<String> = LinkAsk.fold(s).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() }
 

@@ -53,11 +53,12 @@ object HelperChoice {
 
     /** Words of acting on the phone beyond PreRouter's: a question with any has no kind, so no choice ever covers it. */
     private val ACTS = Regex("""\b(send|play|pause|turn on|turn off|switch on|switch off|set|dial|phone|reply|respond|delete|remove|add|share|post|buy|order|pay|book|lock|unlock|record|install|envoie|envoyer|joue|allume|eteins|supprime|efface|ajoute|mets|partage|achete|commande|paie|reserve|compose|reponds|verrouille|enregistre)\b""")
+    private val NON_ALNUM = Regex("[^a-z0-9]+")
     private val WH_JOINED = Regex("""\b(and|also|then|et|puis|aussi) (what|whats|why|how|who|whos|when|where|which|pourquoi|comment|quand|ou|qui|quel|quelle|quels|quelles|combien|quest ce)\b""")
     private val ORDINALS = Regex("""\b(first|firstly|premierement)\b.*\b(second|secondly|deuxiemement|then|ensuite)\b.*\b(third|thirdly|finally|troisiemement|enfin)\b""")
     private const val MANY_PARTS_MIN_WORDS = 10
 
-    private fun norm(text: String): String = HelperRouter.plain(text).replace(Regex("[^a-z0-9]+"), " ").trim()
+    private fun norm(text: String): String = HelperRouter.plain(text).replace(NON_ALNUM, " ").trim()
 
     /** Three questions or more in one: three question marks, two more joined on with a question word, or first, second, third. */
     fun manyParts(question: String): Boolean {

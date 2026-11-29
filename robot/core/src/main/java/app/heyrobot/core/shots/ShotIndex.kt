@@ -36,6 +36,8 @@ data class ShotBatch(val add: List<ShotEntry>, val drop: Set<Long> = emptySet())
 }
 
 object ShotIndex {
+    private val NOT_WORD = Regex("""[^\p{L}\p{N}]+""") // l10n: not text (a pattern)
+
     /** The batches folded in order: a later batch's drop removes an earlier entry; a later add replaces one. */
     fun fold(batches: List<ShotBatch>): Map<Long, ShotEntry> {
         val m = LinkedHashMap<Long, ShotEntry>()
@@ -51,13 +53,13 @@ object ShotIndex {
         "un", "une", "des", "de", "du", "dans", "sur", "mon", "ma", "mes", "quel", "quelle", "quels", "quelles", "était", "est", "qui", // l10n: not text (words ignored in a search)
         "quand", "où", "capture", "captures", "écran", "d'écran", "et", "pour") // l10n: not text (words ignored in a search)
 
-    fun words(s: String): List<String> = s.lowercase().split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length > 1 && it !in STOP } // l10n: not text (a pattern)
+    fun words(s: String): List<String> = s.lowercase().split(NOT_WORD).filter { it.length > 1 && it !in STOP }
 
     /** The best [max] entries for [question]: each word found counts 1, a number or a name (capitalized) 2. */
     fun search(entries: Collection<ShotEntry>, question: String, max: Int = 3): List<ShotEntry> {
         val asked = words(question).toSet()
         if (asked.isEmpty()) return emptyList()
-        val weight = question.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.isNotEmpty() && (it.any(Char::isDigit) || it[0].isUpperCase()) } // l10n: not text (a pattern)
+        val weight = question.split(NOT_WORD).filter { it.isNotEmpty() && (it.any(Char::isDigit) || it[0].isUpperCase()) }
             .map { it.lowercase() }.toSet()
         return entries.map { e ->
             val have = words(e.text).toSet()

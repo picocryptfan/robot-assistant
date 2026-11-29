@@ -287,4 +287,49 @@ class ListsShareHarnessTest {
         assertEquals(r, ListShareRec.decode(r.encode()))
         assertTrue((app.heyrobot.core.link.LinkPurpose.LIST_SHARE.maxBytes) >= ListShareRec.MAX_BYTES)
     }
+
+
+    // fix-cr-14-a, m31-1: their first change, for an offer still OFFERED here, is their yes. Fails on the base: code() answers
+    // BUSY for OFFERED, so the record never joins and nothing of theirs is kept.
+    @Test fun theirFirstChangeIsTheirYesWhenTheYesWasntHeard() {
+        val (a, c, p) = two(); val (pa, pc) = p
+        assertNotNull(on(a) { a.h.offerPart(pa, offer(1, 1), a.r.n().deskOut) })
+        idle(a, c)
+        assertEquals(ListShareState.CARD, rec(c, pc)!!.state)
+        val i = item(2)
+        send(c, pc, LsOp(list, listOf(ListOp(i.item, 2, i)))); idle(a, c)
+        assertEquals("their change didn't join the share", ListShareState.JOINED, rec(a, pa)!!.state)
+        assertEquals("their change wasn't kept for your list", 1, pending(a).size)
+        // An op for another list from that Robot still joins nothing.
+        send(c, pc, LsOp("e".repeat(32), listOf(ListOp(i.item, 3, i.copy(rev = 3))))); idle(a, c)
+        assertNull(rec(a, pa, "e".repeat(32)))
+        assertEquals(1, pending(a).size)
+    }
+
+    // m31-1, the finding's case end to end: Sam taps Yes with no network and stays off it for two days, so the yes's ack (one
+    // day's lifetime) is gone; then Sam adds an item. Fails on the base: yours stays OFFERED and Sam's change is BUSY forever.
+    @Test fun aYesWhoseAckRanOutStillJoinsOnTheirFirstChange() {
+        val (a, c, p) = two(); val (pa, pc) = p
+        assertNotNull(on(a) { a.h.offerPart(pa, offer(1, 1), a.r.n().deskOut) })
+        idle(a, c)
+        c.r.env.network.set(false)
+        answer(c, DeskChoice.YES); idle(c)
+        assertEquals(ListShareState.JOINED, rec(c, pc)!!.state)
+        for (e in listOf(a.r.env, c.r.env)) e.clock.addAndGet(2 * 86_400_000L)
+        idle(c); c.r.env.network.set(true); idle(a, c); idle(a, c)
+        assertEquals("setup: the yes still arrived", ListShareState.OFFERED, rec(a, pa)!!.state)
+        pending(c).let { g -> on(c) { c.h.applied(g.map { it.id }) } }
+        val i = item(2)
+        assertNotNull(on(c) { c.h.sendOps(pc, LsOp(list, listOf(ListOp(i.item, 2, i))), c.r.n().deskOut) })
+        idle(a, c); idle(a, c)
+        assertEquals("Sam's change didn't join your share", ListShareState.JOINED, rec(a, pa)!!.state)
+        assertEquals("Sam's change never reached your list", 1, pending(a).size)
+        assertTrue("Sam's change wasn't acknowledged", rec(c, pc)!!.ids.isEmpty())
+        // Yours reach Sam now too.
+        pending(a).let { g -> on(a) { a.h.applied(g.map { it.id }) } }
+        val j = item(3)
+        assertNotNull("your change can't go", on(a) { a.h.sendOps(pa, LsOp(list, listOf(ListOp(j.item, 3, j))), a.r.n().deskOut) })
+        idle(a, c); idle(a, c)
+        assertEquals("your change never reached Sam", 1, pending(c).size)
+    }
 }

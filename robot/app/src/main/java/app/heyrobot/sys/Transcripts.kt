@@ -44,7 +44,7 @@ object Transcripts {
 
     /** The device is locked (the unlock-only key can't be used). Unknown counts as locked. */
     private fun deviceLocked(ctx: Context): Boolean =
-        try { ctx.getSystemService(android.app.KeyguardManager::class.java).isDeviceLocked } catch (_: Exception) { true }
+        Assistant.deviceLocked(ctx)
 
     /** [MAIN] Deletes one transcript ([id]) or all of them (null), any exported copy, and tells the voice process. */
     fun delete(ctx: Context, id: String?): Int {
@@ -63,7 +63,7 @@ object Transcripts {
     /** [MAIN] An export or a delete for the voice log (numbers only), in the main process's own log file. */
     fun log(ctx: Context, e: app.heyrobot.core.VoiceEvent, a: Int, b: Int = 0) {
         try {
-            if (!android.app.Application.getProcessName().contains(':')) app.heyrobot.core.VoiceLog.init(Paths.voiceLogMain(ctx))
+            Paths.initMainLog(ctx)
             app.heyrobot.core.VoiceLog.add(e, a, b)
             app.heyrobot.core.VoiceLog.flush()
         } catch (t: Throwable) { RLog.w("transcript_log", t) }

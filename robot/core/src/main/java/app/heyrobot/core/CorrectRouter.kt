@@ -204,10 +204,10 @@ object CorrectRouter {
     private val FILL_EN = listOf("i meant", "i said", "make it", "make that", "change it to", "set it for", "set it to", "not that", "at", "for", "to") // l10n: not text (words Robot hears)
     private val FILL_FR = listOf("je voulais dire", "j ai dit", "mets la a", "mets le a", "mets a", "change pour", "plutot", "a", "pour") // l10n: not text (words Robot hears)
 
-    fun fold(s: String): String = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
-        .replace(Regex("(\\d)\\s*h\\s*(\\d{2})"), "$1 h $2").replace(Regex("(\\d)h\\b"), "$1 h")
-        .replace(Regex("(\\d):(\\d{2})"), "$1h$2").replace(Regex("[^a-z0-9]+"), " ").trim()
-        .replace(Regex("(\\d)h(\\d{2})"), "$1:$2")
+    fun fold(s: String): String = Normalizer.normalize(s.lowercase(), Normalizer.Form.NFD).replace(MARKS, "")
+        .replace(H_SPACED, "$1 h $2").replace(H_END, "$1 h")
+        .replace(COLON, "$1h$2").replace(NON_ALNUM, " ").trim()
+        .replace(H_JOIN, "$1:$2")
 
     fun parse(said: String): Ask? {
         var t = fold(said)
@@ -224,8 +224,8 @@ object CorrectRouter {
         strip(t, lead)?.let { t = it } // "no, actually 7"
         strip(t, fill)?.let { t = it }
         val en = lang == Lang.EN
-        val m = (if (en) Regex("^(\\d{1,2})(?::(\\d{2}))?(?: (am|a m|pm|p m|o clock|in the morning|in the evening|tonight))?$")
-            else Regex("^(\\d{1,2})(?::(\\d{2})| h(?: (\\d{2}))?)(?: (du matin|du soir|de l apres midi|ce soir))?$")).find(t)
+        val m = (if (en) TIME_EN
+            else TIME_FR).find(t)
         val word = mapOf("noon" to 12, "midnight" to 0, "midi" to 12, "minuit" to 0)[t] // l10n: not text (words Robot hears)
         if (m == null && word == null) return spoken(t, lang)
         if (word != null) return Ask.Change(word, 0, pm = null, lang = lang).takeIf { (it.lang == Lang.EN) == (t == "noon" || t == "midnight") }
@@ -241,6 +241,15 @@ object CorrectRouter {
 
     private val ANY_DAY = java.time.ZonedDateTime.of(2026, 1, 5, 12, 0, 0, 0, ZoneId.of("UTC"))
     private val AM = Regex("\\b(am|a m|morning|matin)\\b") // l10n: not text (words Robot hears)
+
+    private val MARKS = Regex("\\p{M}+")
+    private val H_SPACED = Regex("(\\d)\\s*h\\s*(\\d{2})")
+    private val H_END = Regex("(\\d)h\\b")
+    private val COLON = Regex("(\\d):(\\d{2})")
+    private val NON_ALNUM = Regex("[^a-z0-9]+")
+    private val H_JOIN = Regex("(\\d)h(\\d{2})")
+    private val TIME_EN = Regex("^(\\d{1,2})(?::(\\d{2}))?(?: (am|a m|pm|p m|o clock|in the morning|in the evening|tonight))?$")
+    private val TIME_FR = Regex("^(\\d{1,2})(?::(\\d{2})| h(?: (\\d{2}))?)(?: (du matin|du soir|de l apres midi|ce soir))?$")
 
     /**
      * review Medium 7: "six forty-five", "quarter to seven", « sept heures »: all that's left read as one clock time (core

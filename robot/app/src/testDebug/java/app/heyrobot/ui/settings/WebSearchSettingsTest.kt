@@ -31,7 +31,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -73,7 +73,7 @@ class WebSearchSettingsTest {
 
     @Test fun offUntilSetUp() {
         open()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("Use web search").assertIsNotEnabled()
         rule.onRow("Set up").assertIsEnabled()
         rule.shot("web_search_setup")
@@ -126,7 +126,7 @@ class WebSearchSettingsTest {
 
     @Test fun everyBehaviourIsARowWithItsDefault() {
         val h = open(searxng, tested)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onRow("Use web search").assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, androidx.compose.ui.state.ToggleableState.On))
         rule.onRow("Ask before searching").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, WebAsk.FIRST_TIME.title)).performClick()
         rule.inDialog(WebAsk.NEVER.title).performClick()
@@ -134,7 +134,7 @@ class WebSearchSettingsTest {
         for (row in listOf("Read result pages", "Read pages through", "Safe search", "Encyclopedia lookups", "Book lookups", "Add my town to local searches",
             "Current information", "Keep sources in history")) {
             rule.scrollToText(row)
-            assertEquals(row, emptyList<String>(), rule.touchTargetProblems())
+            rule.assertNoTouchProblems(row)
         }
         // 1.0: Robot publishes a contact, so Encyclopedia lookups can be turned on (and is, by default); Read pages through
         // needs Brave or Kagi.
@@ -168,7 +168,7 @@ class WebSearchSettingsTest {
         for ((name, level) in listOf("DuckDuckGo" to "High", "Brave Search" to "High", "Qwant" to "Medium", "Ecosia" to "Medium", "Google" to "Low", "Bing" to "Low")) {
             rule.scrollToText(name)
             rule.onNode(hasText(name) and hasClickAction()).assert(hasContentDescription("Privacy: $level"))
-            assertEquals(name, emptyList<String>(), rule.touchTargetProblems())
+            rule.assertNoTouchProblems(name)
         }
         rule.scrollToText("DuckDuckGo")
         rule.onNode(hasText("DuckDuckGo") and hasClickAction()).performClick()
@@ -238,7 +238,7 @@ class WebSearchSettingsTest {
         rule.onRow("Utiliser la recherche web").assertIsEnabled()
         rule.onRow("Demander avant de chercher").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Demander la première fois"))
         rule.onNodeWithText("Ton propre SearXNG").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("web_search_fr")
         rule.scrollToText("S’ouvre dans ton navigateur")
         assertTrue(rule.onAllNodes(hasContentDescription("Confidentialité\u00A0: Élevé")).fetchSemanticsNodes().isNotEmpty())

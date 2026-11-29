@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core
 
+import app.heyrobot.core.i18n.ToolStrings
+import app.heyrobot.core.i18n.Langs
+import app.heyrobot.core.i18n.Lang
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -60,12 +63,8 @@ class NearbyTest {
         assertTrue(Nearby.metres(45.5017, -73.5673, 46.8139, -71.2080) in 228_000.0..238_000.0)
     }
 
-    @Test fun organicMapsRouteHasEveryPartInOrder() {
-        // Organic Maps (map/mwm_url.cpp) wants sll, saddr, dll, daddr and type, in that order, or refuses the link.
-        val uri = OrganicMapsRoute.uri(45.5256, -73.5975, "Your position (approximate)", 45.5231358, -73.603922, "Familiprix")
-        assertEquals("om://route?sll=45.525600,-73.597500&saddr=Your%20position%20%28approximate%29&dll=45.523136,-73.603922&daddr=Familiprix&type=vehicle", uri)
-        val keys = uri.substringAfter('?').split('&').map { it.substringBefore('=') }
-        assertEquals(listOf("sll", "saddr", "dll", "daddr", "type"), keys)
+    @Test fun theGeoLinkNamesThePlace() {
+        // The link every route opens (M-3.1): the place, six decimals, its name encoded.
         assertEquals("geo:45.523136,-73.603922?q=45.523136,-73.603922(Caf%C3%A9%20%26%20Co)", OrganicMapsRoute.geo(45.5231358, -73.603922, "Café & Co"))
     }
 
@@ -105,6 +104,20 @@ class NearbyTest {
         assertFalse(NearestAsk.inWords(null, "pharmacy"))
     }
 
+    // check-polish-mkt-3-d: Organic Maps opens the place card, not a route, so the nearest place's card, as you see it in
+    // either language, promises no route.
+    @Test fun theNearestCardSaysThePlaceOpensNotARoute() {
+        val fr = Langs(Lang.FR, Lang.FR, Lang.FR)
+        for (a in listOf(Action.MapsNavigate("pharmacy", nearest = true), Action.MapsSearch("pharmacy", nearest = true))) {
+            val en = a.summary().en()
+            val frWords = a.summary().render(fr)
+            assertEquals("Find the nearest “pharmacy” online (OpenStreetMap) and open it in your maps app", en)
+            assertEquals("Trouver en ligne le lieu «\u00A0pharmacy\u00A0» le plus proche (OpenStreetMap) et l\u2019ouvrir dans ton appli de cartes", frWords)
+            assertFalse(en, en.contains("route", ignoreCase = true))
+            assertFalse(frWords, frWords.contains("itinéraire", ignoreCase = true))
+        }
+    }
+
     @Test fun theMapsActionsCarryItAndGoOnlineOnlyThen() {
         val n = Action.MapsNavigate("pharmacy", nearest = true)
         assertTrue(n.online)
@@ -112,7 +125,7 @@ class NearbyTest {
         assertTrue(Action.MapsSearch("pharmacy", nearest = true).online)
         assertTrue(Action.Weather(null, null).online)
         assertFalse(Action.SetTimer(60).online)
-        assertEquals("Find the nearest “pharmacy” online (OpenStreetMap) and open the route in your maps app", n.describe())
+        assertEquals("Find the nearest “pharmacy” online (OpenStreetMap) and open it in your maps app", n.describe())
         assertEquals(Action.MapsNavigate("pharmacy"), Nearby.plain(n))
         assertEquals(Action.MapsSearch("x"), Nearby.plain(Action.MapsSearch("x", nearest = true)))
         // Where you are: personal for Claude, as the weather is.
@@ -220,5 +233,15 @@ class NearbyTest {
         assertEquals("geo.example.net:8443 didn't answer properly", NearbyFail.SERVICE.text(own))
         for (f in NearbyFail.entries) assertEquals(f.text, f.text(d))
         assertEquals(NearbyFail.NO_LOCATION.text, NearbyFail.NO_LOCATION.text(own))
+    }
+
+    // check-polish-mkt-3-c: the nearest place opens in your maps app (Organic Maps' place card, Google Maps' own route,
+    // or any geo: app), so the line says so and names neither a route nor Organic Maps. Fails on 7e11e6566 at its first line.
+    @Test fun theNearestLineSaysThePlaceOpenedInYourMapsApp() {
+        val en = ToolStrings.nearestOpened("far" to "1.2 km").en()
+        val fr = ToolStrings.nearestOpened("far" to "1.2 km").render(Langs(Lang.FR, Lang.FR, Lang.FR))
+        assertEquals("Opened in your maps app the nearest one OpenStreetMap knows, 1.2 km away in a straight line.", en)
+        assertTrue(fr, fr.contains("ouvert dans ton appli de cartes le lieu le plus proche que connaît OpenStreetMap, à 1.2 km à vol d"))
+        assertFalse(fr, fr.contains("itinéraire") || fr.contains("Organic Maps"))
     }
 }

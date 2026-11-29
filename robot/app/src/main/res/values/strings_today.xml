@@ -64,6 +64,7 @@
     <string name="today_calendar_change">Change</string>
     <string name="today_calendar_private">Private</string>
     <string name="today_calendar_added_by_robot">Added by Robot</string>
+    <string name="today_calendar_alert_at">Alert at %1$s</string>
     <string name="today_calendar_next">Next: %1$s at %2$s</string>
     <string name="today_calendar_directions">Directions</string>
     <string name="today_calendar_directions_label">Directions to %1$s in your maps app</string>
@@ -78,6 +79,23 @@
     <string name="today_calendar_starts_at">Starts: %1$s</string>
     <string name="today_calendar_ends_at">Ends: %1$s</string>
     <string name="today_calendar_delete">Delete this event</string>
+    <string name="today_calendar_delete_one">Delete this one</string>
+    <string name="today_calendar_delete_series">Delete the series</string>
+    <string name="today_calendar_delete_series_ask">This deletes every event in the series: %1$s.</string>
+    <plurals name="today_calendar_delete_series_ask_changed">
+        <item quantity="one">This deletes every event in the series, including %1$d day you changed: %2$s.</item>
+        <item quantity="other">This deletes every event in the series, including %1$d days you changed: %2$s.</item>
+    </plurals>
+    <string name="today_calendar_series_not_deleted">Robot couldn\'t delete the series. It\'s still in your calendar.</string>
+    <string name="today_calendar_delete_series_yes">Delete them all</string>
+    <string name="today_calendar_keep_series">Keep the series</string>
+    <string name="today_calendar_delete_ask">Delete it from your calendar?</string>
+    <string name="today_calendar_delete_yes">Delete it</string>
+    <string name="today_calendar_delete_keep">Keep it</string>
+    <string name="today_calendar_deleted">Event deleted</string>
+    <string name="today_calendar_undo">Undo</string>
+    <string name="today_calendar_repeats">Repeats</string>
+    <string name="today_calendar_no_app">No app opened this event, so here it is as Robot reads it.</string>
     <string name="today_calendar_save">Save</string>
     <string name="today_calendar_no_title">Give it a name first.</string>
     <string name="today_calendar_ends_before">It ends before it starts.</string>
@@ -185,4 +203,15 @@
     <string name="today_quick_home_screen">Home screen</string>
     <string name="today_quick_set_up">Set up</string>
     <string name="today_quick_back">Back to Quick access</string>
+    <!-- feat-home-time: home's time zone, its card on Home and its setting in Display. -->
+    <string name="today_home_time_card_title">Time at home (%1$s)</string>
+    <string name="today_home_time_hide">Hide</string>
+    <string name="today_home_time_make_home">Make %1$s home</string>
+    <string name="today_home_time_made_home">%1$s is home now.</string>
+    <string name="today_home_time_undo">Undo</string>
+    <string name="today_home_time_group">Time at home</string>
+    <string name="today_home_time_zone">Home time zone</string>
+    <string name="today_home_time_zone_detail">%1$s. When you travel, Robot shows you the time at home.</string>
+    <string name="today_home_time_use_phone">Use this phone\'s zone</string>
+    <string name="today_home_time_use_phone_detail">This phone: %1$s</string>
 </resources>

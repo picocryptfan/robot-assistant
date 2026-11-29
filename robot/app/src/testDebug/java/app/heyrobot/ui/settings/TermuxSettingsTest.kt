@@ -28,7 +28,7 @@ import app.heyrobot.ui.testing.inDialog
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -77,7 +77,7 @@ class TermuxSettingsTest {
 
     @Test fun nothingRunsUntilTheChecklistIsGreen() {
         open(fresh)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNode(hasText("Let Robot use Termux") and isToggleable()).assertIsOff().assertIsNotEnabled()
         rule.onNodeWithText("Termux 0.118.3 from F-Droid").assertExists()
         rule.onNodeWithContentDescription("Allow Robot to run commands in Termux").performClick()
@@ -106,7 +106,7 @@ class TermuxSettingsTest {
         rule.onNodeWithText("Termux installé").assertExists()
         rule.scrollToText("Tes scripts")
         rule.scrollToText("Commandes écrites par Robot")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         assertEquals("Activé · 2 scripts", termuxSummaryText(ready.settings.copy(enabled = true), 2).render(app.heyrobot.core.i18n.Langs.of(app.heyrobot.core.i18n.Lang.FR)))
     }
 
@@ -164,7 +164,7 @@ class TermuxSettingsTest {
     @Test fun theGitHubBuildSaysSoAsSoonAsItIsInstalled() {
         val github = fdroid.copy(signers = listOf(TermuxIdentity.GITHUB))
         open(TermuxUi(check = TermuxIdentity.check(github), granted = true))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("This Termux is signed with a public test key", substring = true).assertExists()
         rule.scrollToText("Install Termux from F-Droid, open it once", substring = true)
         rule.scrollToText("Run anyway, I understand the risk")
@@ -218,7 +218,7 @@ class TermuxSettingsTest {
         assertEquals(listOf("check"), log)
         rule.onNode(hasText("Check for Termux updates") and isToggleable()).performClick()
         assertFalse(saved.last().updateCheck)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun onceGreenTheSwitchAndTheSettings() {

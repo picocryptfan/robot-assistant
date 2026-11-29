@@ -40,6 +40,9 @@ object MeaningMemory {
 
     @Volatile private var app: Context? = null
     @Volatile private var cached: Pair<Long, MeaningIndex>? = null
+    /** The last question's vector, kept by its text and the verified search model's path; set only when one was made. */
+    private class LastQuery(val text: String, val model: String, val vector: FloatArray)
+    @Volatile private var lastQuery: LastQuery? = null
     private val busy = AtomicBoolean(false)
     private val embedder by lazy { app?.let(::BrainEmbedder) }
 
@@ -48,13 +51,15 @@ object MeaningMemory {
     /** The retriever and the query vector for [question] (words only, null vector, without the model or its vectors). */
     fun forQuestion(question: String, items: List<MemoryItem>): Pair<Retriever, FloatArray?> {
         val ctx = app ?: return WORDS
-        if (SearchModelStore.verifiedPath(ctx) == null) return WORDS
+        val model = SearchModelStore.verifiedPath(ctx) ?: return WORDS
         val idx = index(ctx)
         val e = embedder
         // The question's vector first, then the catch-up (which holds :brain's embedder for its batches).
-        val q = if (idx == null || idx.size == 0 || e == null) null else try {
+        // A question the wiki looked at first comes here twice a turn: its vector is made once (simplify-14 m01-3).
+        val q = if (idx == null || idx.size == 0 || e == null) null else lastQuery?.takeIf { it.text == question && it.model == model }?.vector ?: try {
             runBlocking { withTimeoutOrNull(QUERY_MS) { e.embed(listOf(question), EmbedRole.QUERY) } }?.singleOrNull()
         } catch (t: Throwable) { RLog.w("meaning_query", t); null }
+        if (q != null) lastQuery = LastQuery(question, model, q)
         catchUp(ctx, items)
         if (idx == null || q == null) return WORDS
         val vectors = EmbeddingIndex(SearchModel.SHA256).apply { idx.ids.forEach { id -> idx.vector(id)?.let { put(id, it) } } }

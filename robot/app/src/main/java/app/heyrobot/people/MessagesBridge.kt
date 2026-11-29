@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.people
 
-import android.app.Application
 import android.app.Service
 import android.content.Intent
 import android.os.Bundle
@@ -74,6 +73,7 @@ class MessagesBridge : Service() {
                 MessagesProtocol.REQ_HOLD -> app.heyrobot.core.messages.HoldPlan.askOf(req)?.let { ask ->
                     app.heyrobot.core.messages.HoldPlan.toJson(HoldTap.start(applicationContext, ask, app.heyrobot.lock.PhoneLockNow.someoneElse(applicationContext)))
                 } ?: return
+                MessagesProtocol.REQ_DIRECTIONS -> DirectionsPanelTap.asked(applicationContext, app.heyrobot.core.car.CarDirectionsNow.mapsOf(req)).toJson()
                 else -> return
             }
         } catch (t: Throwable) {
@@ -150,7 +150,7 @@ class MessagesBridge : Service() {
 
     private fun log(e: VoiceEvent, a: Int, b: Int, c: Int) {
         try {
-            if (!Application.getProcessName().contains(':')) VoiceLog.init(Paths.voiceLogMain(applicationContext))
+            Paths.initMainLog(applicationContext)
             VoiceLog.add(e, a, b, c)
         } catch (_: Throwable) {}
     }

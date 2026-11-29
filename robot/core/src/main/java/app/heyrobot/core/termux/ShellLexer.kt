@@ -29,6 +29,8 @@ class ShellWord internal constructor(
     val tilde: Boolean,
     /** It uses $'…' quoting: [value] is decoded, but the card shows escapes such as \x72. */
     val ansiC: Boolean,
+    /** An unquoted brace list, {a,b} or {1..3}: bash makes several words of it, none of which Robot saw. */
+    val brace: Boolean = false,
 ) {
     val expands: Boolean get() = params.isNotEmpty() || substitutes
     /** Nothing in it is expanded or globbed: the program gets exactly [value] (a leading ~ aside). */
@@ -209,6 +211,7 @@ private class WordState {
     var bracket = false
     var braceDepth = 0
     var braceList = false
+    var brace = false
 }
 
 private class CmdBuilder(val id: Int, val pipeline: Int, val stage: Int, val contexts: Set<ShellContext>, val parent: Int?, val function: String?) {
@@ -775,7 +778,7 @@ private class Lexer(val src: String, val sink: Sink) {
                 '}' -> {
                     if (w.braceDepth > 0) {
                         w.braceDepth--
-                        if (w.braceList) w.glob = true
+                        if (w.braceList) { w.glob = true; w.brace = true }
                     }
                     v.append(c)
                     i++
@@ -786,7 +789,7 @@ private class Lexer(val src: String, val sink: Sink) {
         if (i == start) return null
         if (w.glob) sink.features += ShellFeature.GLOB
         if (w.params.isNotEmpty()) sink.features += ShellFeature.PARAMETER
-        return ShellWord(src.substring(start, i), v.toString(), w.quoted, w.params.toList(), w.substitutes, w.glob, w.tilde, w.ansiC)
+        return ShellWord(src.substring(start, i), v.toString(), w.quoted, w.params.toList(), w.substitutes, w.glob, w.tilde, w.ansiC, w.brace)
     }
 
     private fun isArrayStart(start: Int): Boolean {

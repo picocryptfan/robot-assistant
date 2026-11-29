@@ -1,5 +1,6 @@
 package app.heyrobot.sys
 
+import app.heyrobot.Repo
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -9,7 +10,7 @@ import java.io.File
  * set or stopped by voice and an event Robot adds. Read from the source, as ProcessIsolationTest does (no device here).
  */
 class TodayRedrawTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private fun src(path: String) = File(root, "app/src/main/java/app/heyrobot/$path").readText()
 
     /** The text of the function that starts at [head], to its closing brace at the same indent. */

@@ -34,6 +34,8 @@ import app.heyrobot.core.i18n.Fmt
 import app.heyrobot.core.i18n.UiStrings
 import app.heyrobot.sys.NetLog
 import app.heyrobot.ui.common.DropdownMenu
+import app.heyrobot.ui.common.activity
+import app.heyrobot.ui.model.dateTime
 import app.heyrobot.ui.theme.LocalLangs
 import app.heyrobot.ui.theme.str
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +61,7 @@ import app.heyrobot.core.ModelProblem
 import app.heyrobot.core.VoiceEvent
 import app.heyrobot.core.feedback.Diagnostic
 import app.heyrobot.core.feedback.DiagnosticBlock
+import app.heyrobot.core.feedback.ReportMark
 import app.heyrobot.core.feedback.FeedbackDiagnostics
 import app.heyrobot.core.feedback.FeedbackDraft
 import app.heyrobot.core.feedback.FeedbackEntry
@@ -542,8 +545,6 @@ private val ReportFeature.label: Int get() = when (this) {
 private const val MAX_FIELD = 10_000
 
 /** "Thu, 9 Oct 2026, 14:05". */
-private fun dateTime(t: Long): String = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(t))
-
 /** Hundreds of characters, rounded up, for the voice log. */
 private fun hundreds(text: String): Int = (text.length + 99) / 100
 
@@ -571,7 +572,7 @@ internal fun FeedbackRoute(route: String, snap: Snapshot, snackbar: SnackbarHost
     var tick by remember { mutableIntStateOf(0) }
     val shot = remember { ReportShotHold() }
     // fix-bug-card-14 M3: the page's activity.
-    val activity = remember(ctx) { generateSequence(ctx) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<android.app.Activity>().firstOrNull() }
+    val activity = remember(ctx) { ctx.activity() }
     // fix-bug-card-14-c Low 2: the panel's hand (the turn in memory), taken once; MainActivity keeps only Robot's own.
     val turnHand = remember { FeedbackFiles.cardHand() }
     // RP5: the key reports are sealed to; with none, Send and the screenshot part are hidden (a screenshot couldn't go).
@@ -594,7 +595,9 @@ internal fun FeedbackRoute(route: String, snap: Snapshot, snackbar: SnackbarHost
             withContext(Dispatchers.IO) { r?.let { FeedbackFiles.cardShot(it, turnHand) }?.let { (png, pkg) -> ReportShot.read(png) to appName(app, pkg) } }
                 ?.let { (s, name) -> if (reportKey != null) shot.offer(s, name) }
             withContext(Dispatchers.IO) { FeedbackFiles.log(app, VoiceEvent.FEEDBACK_OPENED, args.entry.id, args.startKind.id) }
-        } else if (turnJson == null) withContext(Dispatchers.IO) { FeedbackFiles.restoredTurn(app, refJson, turnHand) }?.let { k ->
+        } else if (turnJson == null) withContext(Dispatchers.IO) { FeedbackFiles.restoredTurn(app, refJson, turnHand) }.let { k ->
+            // fix-feedback-voice-log-e 2: a ref whose mark ended is dropped unread (restoredTurn checks the mark as it is now).
+            if (k == null) { refJson = null; return@let }
             turnJson = k.turn?.toJson()
             // fix-bug-card-14-b L-c: recreated after the panel's process died (no History copy): the report says it isn't there.
             if (k.turn == null && !turnMissing) { turnMissing = true; sayRes(R.string.feedback_turn_missing) }
@@ -606,12 +609,20 @@ internal fun FeedbackRoute(route: String, snap: Snapshot, snackbar: SnackbarHost
     val held = remember { CardTurnHeld() }
     var forgot by remember { mutableIntStateOf(0) }
     val turn = remember(turnJson, forgot) { held.show(turnJson, System.currentTimeMillis()) }
-    fun dropStale() {
-        if (!held.stale(turnJson, System.currentTimeMillis())) return
+    // fix-feedback-voice-log-d 4: a mark's turn ends with the mark as it is now (Car mode's end moves it), read off the main thread.
+    fun dropStale() = scope.launch {
+        val mark = withContext(Dispatchers.IO) { FeedbackFiles.mark(app) }
+        if (!held.stale(turnJson, System.currentTimeMillis(), mark)) return@launch
         turnJson = null; refJson = null; held.forget(); forgot++; FeedbackFiles.dropHanded(turnHand); shot.close()
     }
     // Once the turn goes stale (10 minutes after it was kept); the timer stops while the phone sleeps, so starts and resumes check too.
-    LaunchedEffect(turn) { turn?.let { t -> delay(ReportCard.staleIn(t, System.currentTimeMillis())); dropStale() } }
+    // A mark's turn is checked each minute too, since leaving Car mode can end it sooner.
+    // fix-feedback-voice-log-e 4: a mark's turn waits for that mark's end as it is now, so an end Car mode moved comes on time.
+    LaunchedEffect(turn) { turn?.let { t -> while (true) {
+        val end = if (t.keep <= ReportTurn.FRESH_MS) t.until else withContext(Dispatchers.IO) { FeedbackFiles.mark(app) }?.takeIf { it.at == t.mark }?.until ?: (t.at + ReportTurn.FRESH_MS)
+        val now = System.currentTimeMillis()
+        delay(minOf(ReportCard.staleIn(t, now), end + 1 - now).coerceIn(1_000L, 60_000L)); dropStale().join()
+    } } }
     // RP6: the chooser opening is not a send; back in Robot, it is one only once ReportPicked has listed the report.
     val wait = remember { SendWait() }
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
@@ -625,7 +636,7 @@ internal fun FeedbackRoute(route: String, snap: Snapshot, snackbar: SnackbarHost
         owner.lifecycle.addObserver(o)
         onDispose { owner.lifecycle.removeObserver(o) }
     }
-    LaunchedEffect(route, tick, snap.models.isNotEmpty(), turn != null) { ui = withContext(Dispatchers.IO) { load(app, args, snap, turn != null) } }
+    LaunchedEffect(route, tick, snap.models.isNotEmpty(), turn != null) { ui = withContext(Dispatchers.IO) { load(app, args, snap, turn != null, FeedbackFiles.mark(app)) } }
     FeedbackScreen(args, ui, FeedbackActions(
         sentList = openSent,
         send = { o, done ->
@@ -687,7 +698,7 @@ private fun appName(ctx: android.content.Context, pkg: String?): String? = pkg?.
 }
 
 /** Reads what the page shows (files and Android, off the main thread). */
-private fun load(app: android.content.Context, args: FeedbackArgs, snap: Snapshot, people: Boolean = false): FeedbackUi {
+private fun load(app: android.content.Context, args: FeedbackArgs, snap: Snapshot, people: Boolean = false, mark: ReportMark? = null): FeedbackUi {
     val inputs = FeedbackSources.read(Paths.dir(app))
     val s = inputs.settings
     val phone = ModelStore.phone(app)
@@ -718,7 +729,8 @@ private fun load(app: android.content.Context, args: FeedbackArgs, snap: Snapsho
         crash?.let { FeedbackDiagnostics.problem(it, "Crash report:") } // l10n: not text (the report, a diagnostic: English)
             ?: problem?.let { FeedbackDiagnostics.problem(Problems.report(app, it)) },
         // The card's 10 minutes only with a turn; a crash or About report keeps the whole log.
-        FeedbackDiagnostics.voiceLog(inputs.voiceLog, since = ReportCard.logSince(people, now)),
+        FeedbackDiagnostics.voiceLog(inputs.voiceLog, since = ReportCard.logSince(people, now),
+            mark = mark.takeIf { args.startKind == FeedbackKind.BUG && args.entry != FeedbackEntry.CRASH }), // N5: a bug's only
         FeedbackDiagnostics.settings(s, inputs.look, inputs.updates, inputs.memory, inputs.messages),
         if (args.entry == FeedbackEntry.UPDATER || FeedbackDiagnostics.updaterFailed(inputs.updateState)) FeedbackDiagnostics.updater(inputs.updateState) else null,
         // The everyday set (§5.8): What went online's last 7 days, offered as a box you tick, never ticked for you.

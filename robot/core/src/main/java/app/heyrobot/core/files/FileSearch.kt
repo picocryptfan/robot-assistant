@@ -48,6 +48,9 @@ data class FileQuery(
 }
 
 object FileSearch {
+    private val LONE_COMMA = Regex("(?<!\\d),|,(?!\\d)") // l10n: not text (a parser's pattern)
+    private val NOISE = Regex("[\\s;!?\"()]+") // l10n: not text (a parser's pattern)
+
     /** Search results, at most (as the Files screen lists them). */
     const val MAX_FOUND = FileViews.MAX_FOUND
 
@@ -169,7 +172,7 @@ object FileSearch {
 
     /** Folded (lower case, accents off, one character for one) and tidied: what the parsers read. */
     private fun key(s: String): String = FilesRouter.fold(s.replace('’', '\'').replace('\u00A0', ' ').replace('\u202F', ' '))
-        .replace(Regex("(?<!\\d),|,(?!\\d)"), " ").replace(Regex("[\\s;!?\"()]+"), " ").trim() // l10n: not text (a parser's pattern)
+        .replace(LONE_COMMA, " ").replace(NOISE, " ").trim() // l10n: not text (a parser's pattern)
 
     // ------------------------------------------------------------------ finding
 
@@ -182,7 +185,8 @@ object FileSearch {
         damaged: Boolean = false): List<FileEntry> {
         val pool = idx.entries.filter { e ->
             e.id !in hidden && (damaged || !e.damaged) && (q.kind == null || e.kind == q.kind) && (q.drawer == null || e.drawer == q.drawer) && days(e, q, zone) && amount(e, q.amount)
-        }.sortedWith(compareByDescending<FileEntry> { FileViews.day(it, zone) }.thenByDescending { it.from.at })
+        }.map { it to FileViews.day(it, zone) }
+            .sortedWith(compareByDescending<Pair<FileEntry, LocalDate>> { it.second }.thenByDescending { it.first.from.at }).map { it.first }
         if (q.terms.isBlank()) return pool.take(limit)
         val byId = pool.associateBy { it.id.hex }
         return Bm25Index.build(pool.map { it.id.hex to FileViews.searchText(it) }).search(q.terms, limit).mapNotNull { byId[it.id] }

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.messages
 
+import app.heyrobot.core.Fold
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.ToolCalls
-import java.text.Normalizer
 import java.util.Locale
 
 // Pure. A messaging notification read into a [MessageThread]. The main process's notification listener
@@ -226,21 +227,26 @@ object NotificationParsing {
         }
     }
 
-    /** Invisible and direction-changing characters a message could hide words with. */
-    private val INVISIBLE = Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u2069\\uFEFF\\u00AD]")
+    /**
+     * Invisible and direction-changing characters a message could hide words with, and the fillers that draw nothing
+     * (U+061C Arabic letter mark; U+115F, U+1160, U+3164, U+FFA0 Hangul fillers), so no name looks blank.
+     */
+    private val INVISIBLE = Regex("[\\u200B-\\u200F\\u202A-\\u202E\\u2060-\\u2064\\u2066-\\u2069\\uFEFF\\u00AD\\u061C\\u115F\\u1160\\u3164\\uFFA0]")
     private val CONTROL = Regex("[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\u007F-\\u009F]")
+    private val BLANKS = Regex("[ \\t]+")
+    private val BLANK_LINES = Regex("\\n{3,}")
 
     /** A message's text: invisible and control characters out, at most two line breaks in a row, [MAX_TEXT] characters. */
     fun cleanText(s: String?): String {
         if (s == null) return ""
         val t = s.replace("\r\n", "\n").replace('\r', '\n').replace(INVISIBLE, "").replace(CONTROL, "")
-            .replace(Regex("[ \\t]+"), " ").replace(Regex("\\n{3,}"), "\n\n").trim()
+            .replace(BLANKS, " ").replace(BLANK_LINES, "\n\n").trim()
         return ToolCalls.safeTake(t, MAX_TEXT).trim()
     }
 
     /** A name on one line, at most [MAX_NAME] characters; null when nothing is left. */
     fun cleanName(s: String?): String? =
-        ToolCalls.safeTake(cleanText(s).replace(Regex("\\s+"), " "), MAX_NAME).trim().takeIf { it.isNotEmpty() }
+        ToolCalls.safeTake(cleanText(s).replace(Spaces.RUN, " "), MAX_NAME).trim().takeIf { it.isNotEmpty() }
 
     /**
      * A message's identity: app, conversation, time, sender and a hash of the text, so a re-post isn't counted twice.
@@ -255,6 +261,6 @@ object NotificationParsing {
         return java.lang.Long.toHexString(h).padStart(16, '0')
     }
 
-    private fun fold(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
-        .lowercase(Locale.ROOT).replace(Regex("\\s+"), " ").trim()
+    private fun fold(s: String): String = Fold.marks(s)
+        .lowercase(Locale.ROOT).replace(Spaces.RUN, " ").trim()
 }

@@ -286,6 +286,9 @@ data class RobotSettings(
     /** 1.1: Home's one-time notice about French menus (Settings › Language) was seen. Absent: not yet; written once true. */
     val menusNoticeSeen: Boolean = false,
 ) {
+    /** The words of the wake phrases that are on. A getter, not a field: a backup restores fields only. */
+    val wakeTexts: List<String> get() = wakePhrases.filter { it.enabled }.map { it.text }
+
     val brainModelChoice: BrainModel get() = BrainModel.of(brainModel)
 
     /** The search server "the nearest …" asks: OpenStreetMap's unless you chose another. */

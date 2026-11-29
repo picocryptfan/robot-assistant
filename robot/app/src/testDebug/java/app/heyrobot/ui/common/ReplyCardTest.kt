@@ -25,7 +25,7 @@ import app.heyrobot.core.i18n.FrTypo
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -68,7 +68,7 @@ class ReplyCardTest {
         card(waiting)
         rule.onNodeWithText("Reply to Mom · Cheogram").assertExists()
         rule.onNodeWithText("«I'll be late, start without me.»").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         val tick = rule.onNodeWithText("Send in French: «Je vais être en retard, commencez sans moi.»")
         tick.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Checkbox)).assertIsOff().assertHeightIsAtLeast(48.dp)
         tick.performClick()
@@ -95,7 +95,7 @@ class ReplyCardTest {
                 for (r in listOf(group, window, gone, sent, pick)) ReplyCard(r, { op -> ops += op })
             }
         }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Everyone in the group will see it. Tap Send to send it.").assertExists()
         rule.onNodeWithText("Stop").performClick()
         rule.onNodeWithContentDescription("Sent").assertExists()
@@ -167,14 +167,14 @@ class ReplyCardTest {
             }
         }
         rule.onNodeWithText("Ouvrir la conversation").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("reply_card_fr")
     }
 
     @Test @Config(fontScale = 2f)
     fun atTwiceTheTextSize() {
         rule.show(classic = true) { Column(Modifier.padding(16.dp).verticalScroll(rememberScrollState())) { ReplyCard(waiting.copy(translate = true), { ops += it }) } }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("reply_card_font200")
     }
 }

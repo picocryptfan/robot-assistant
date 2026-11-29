@@ -8,6 +8,7 @@ import app.heyrobot.core.ChatTurn
 import app.heyrobot.core.EventKind
 import app.heyrobot.core.i18n.BriefStrings
 import app.heyrobot.core.i18n.Langs
+import java.text.Normalizer
 
 /**
  * Today fix (review-today-first, finding 3): private events are sealed on this phone, so a reply that says their titles
@@ -21,10 +22,21 @@ object PanelPrivateEvents {
 
     /** [events] were read for [replyId]: the private ones' titles, as written and as Robot says them, are kept out of History. */
     fun read(replyId: String, events: List<CalendarEvent>?) {
-        val t = events.orEmpty().filter { it.kind == EventKind.PRIVATE }
-            .flatMap { listOf(it.title.trim(), BriefText.clean(it.title, CalendarFormat.TITLE)) }.filter { it.isNotBlank() }.toSet()
+        val t = titlesOf(events)
         if (t.isNotEmpty()) synchronized(titles) { titles[replyId] = titles[replyId].orEmpty() + t }
     }
+
+    /**
+     * polish-rem-5 R-5.3: [events] were read where the reply's id isn't known (read_calendar, in the executor): their
+     * private titles stay out of History for the rest of this conversation, as [dropped] keeps them (fail closed).
+     */
+    fun hold(events: List<CalendarEvent>?) {
+        val t = titlesOf(events)
+        if (t.isNotEmpty()) synchronized(titles) { dropped += t }
+    }
+
+    private fun titlesOf(events: List<CalendarEvent>?): Set<String> = events.orEmpty().filter { it.kind == EventKind.PRIVATE }
+        .flatMap { listOf(it.title.trim(), BriefText.clean(it.title, CalendarFormat.TITLE)) }.filter { it.isNotBlank() }.toSet()
 
     /** [turn] as the conversation and History keep it. */
     fun forHistory(turn: ChatTurn, langs: Langs): ChatTurn {
@@ -41,8 +53,21 @@ object PanelPrivateEvents {
     /** [text] with each of [titles] (the longest first, so a title inside another is never left half) as [placeholder]. */
     fun hide(text: String, titles: Set<String>, placeholder: String): String =
         // fix-today-review 5: whole words only, so a private "Gym" leaves "Gymnastics" as it is.
-        titles.filter { it.isNotBlank() }.sortedByDescending { it.length }
-            .fold(text) { s, t -> s.replace(Regex("(?<![\\p{L}\\p{N}_])" + Regex.escape(t) + "(?![\\p{L}\\p{N}_])"), Regex.escapeReplacement(placeholder)) }
+        // polish-rem-5-b 2: matched as you'd read it, case and accents folded ("physio", "medecin"), in the text as written.
+        titles.filter { it.isNotBlank() }.sortedByDescending { it.length }.fold(text) { s, t ->
+            val re = Regex("(?<![\\p{L}\\p{N}_])" + Regex.escape(fold(t)) + "(?![\\p{L}\\p{N}_])")
+            val out = StringBuilder()
+            var at = 0
+            for (m in re.findAll(fold(s))) { out.append(s, at, m.range.first).append(placeholder); at = m.range.last + 1 }
+            out.append(s, at, s.length).toString()
+        }
+
+    private val MARKS = Regex("\\p{M}+")
+
+    /** [s] lower-cased without its accents, one char for each of its chars, so a match's place is the same in [s]. */
+    private fun fold(s: String): String = buildString(s.length) {
+        for (c in s) append(Normalizer.normalize(c.toString(), Normalizer.Form.NFD).replace(MARKS, "").lowercase().singleOrNull() ?: c.lowercaseChar())
+    }
 
     /** The replies whose titles wait (for tests). */
     internal fun waiting(): Int = synchronized(titles) { titles.size }

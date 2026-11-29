@@ -5,15 +5,10 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import app.heyrobot.core.TimeWindow
 import app.heyrobot.core.i18n.LockStrings
 import app.heyrobot.core.lock.ActiveLock
 import app.heyrobot.core.lock.LockCodec
-import app.heyrobot.core.lock.LockFile
-import app.heyrobot.core.lock.LockRule
-import app.heyrobot.core.lock.LockSettings
 import app.heyrobot.core.lock.LockState
-import app.heyrobot.core.lock.PhoneLock
 import app.heyrobot.core.lock.RecordEvent
 import app.heyrobot.sys.AppLanguage
 import org.junit.After
@@ -29,9 +24,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.io.File
-import java.time.DayOfWeek
-import java.time.LocalTime
-import java.time.temporal.ChronoUnit
 
 /**
  * :lock's state.json when the write fails (storage full; here, a lock folder nothing can be written in): the state the
@@ -49,9 +41,7 @@ class LockStateWriteTest {
     @Before fun setUp() {
         dir = LockStore.dir(ctx)
         // Phone lock on, for you, with a Time of day lock whose window is open now.
-        val now = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
-        val homework = PhoneLock("lk_hw00", "Homework", LockRule.Time(TimeWindow(now.minusHours(1), now.plusHours(1)), DayOfWeek.entries.toSet()))
-        assertNotNull(LockStore.editLocks(ctx) { LockFile(LockSettings(on = true), listOf(homework)) })
+        ctx.writeLockOnNow("lk_hw00")
     }
 
     @After fun tearDown() {

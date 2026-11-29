@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.connect
 
+import app.heyrobot.core.i18n.Lang
+import app.heyrobot.core.i18n.ConnStrings
 import app.heyrobot.core.ActionRecord
 import app.heyrobot.core.ActionStatus
 import app.heyrobot.core.AskWhy
@@ -61,7 +63,7 @@ class TravelStepTest {
         // A step naming another routing server than the one found.
         assertEquals(ActionStatus.FAILED, (ConnStep.prepare(travel(conn = "c-other1"), x(osrm)) as Prepared.Refused).status)
         assertEquals("Save your home in Settings › Car mode first.", en(ConnStep.prepare(travel(), x(osrm, Places()))))
-        assertEquals("Save your work address in Settings › Car mode first.", en(ConnStep.prepare(travel("work"), x(osrm))))
+        assertEquals("Save your workplace in Settings › Car mode first.", en(ConnStep.prepare(travel("work"), x(osrm))))
         assertEquals("Robot isn't allowed to see where you are. Allow location for Robot in Android's settings.",
             en(ConnStep.prepare(travel(), x(osrm, located = false))))
         assertEquals("Robot's network access is off in Android's settings.", en(ConnStep.prepare(travel(), x(osrm, network = false))))
@@ -183,5 +185,13 @@ class TravelStepTest {
         assertTrue(round(t).actions.first().located)
         assertEquals(setOf(Personal.LOCATION), HelperContext.personal(listOf(round(t))))
         assertFalse(round(ha).actions.first().located)
+    }
+
+    // check-polish-mkt-3-c: with no work saved, the travel-time step asks for your workplace, as car mode's
+    // "navigate to work" does (HandsFreeStrings.noWork), not "your work address". Fails on 7e11e6566 at its first line.
+    @Test fun noWorkSavedAsksForTheWorkplace() {
+        assertEquals("Save your workplace in Settings › Car mode first.", en(ConnStep.prepare(travel("work"), x(osrm))))
+        val fr = ConnStrings.noWork("page" to "Réglages").render(Langs(Lang.FR, Lang.FR, Lang.FR))
+        assertTrue(fr, fr.contains("ton lieu de travail dans Réglages") && !fr.contains("adresse"))
     }
 }

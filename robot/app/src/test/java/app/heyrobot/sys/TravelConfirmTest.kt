@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
+import app.heyrobot.Repo
 import app.heyrobot.Source
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -14,7 +15,7 @@ import java.io.File
  * Settings › Files asks only through its store's one confirm, for Off, Unhide and Show alike.
  */
 class TravelConfirmTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val modules = listOf("core", "brain", "voice", "helpers", "mt", "link", "app")
 
     /** Every source of ours, comments out, by "module/path below app/heyrobot". */

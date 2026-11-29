@@ -124,6 +124,10 @@
         <item quantity="one">not restored: %1$d key has no helper or connection here to go with. Restore it along with Settings or Connections, or enter it in Settings.</item>
         <item quantity="other">not restored: %1$d keys have no helper or connection here to go with. Restore them along with Settings or Connections, or enter them in Settings.</item>
     </plurals>
+    <plurals name="backup_restore_reminders_left_out">
+        <item quantity="one">Routines: %1$d morning brief reminder from the backup didn\'t fit, because your list was full. Make room in Settings › Routines › Morning brief, then restore again.</item>
+        <item quantity="other">Routines: %1$d morning brief reminders from the backup didn\'t fit, because your list was full. Make room in Settings › Routines › Morning brief, then restore again.</item>
+    </plurals>
     <plurals name="backup_restore_files_left_out">
         <item quantity="one">Files: %1$d file couldn\'t be read when this backup was made, so it isn\'t in the backup and didn\'t come back.</item>
         <item quantity="other">Files: %1$d files couldn\'t be read when this backup was made, so they aren\'t in the backup and didn\'t come back.</item>

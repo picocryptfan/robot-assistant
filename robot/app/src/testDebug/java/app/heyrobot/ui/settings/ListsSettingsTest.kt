@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.settings
 
+import app.heyrobot.ui.testing.waitForSay
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -28,7 +29,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -106,14 +107,14 @@ class ListsSettingsTest {
         rule.waitUntil(5_000) { runCatching { rule.onNodeWithText(opened, substring = true).assertExists() }.isSuccess }
     }
 
-    private fun says(text: String) = rule.waitUntil(5_000) { log.lastOrNull() == "say $text" }
+    private fun says(text: String) = rule.waitForSay(log, text)
 
     @Test fun whatTheListsTakeThenDeleteThemAll() {
         store.seed("oat milk", "eggs", "bread")
         open()
         rule.onNodeWithText("2 lists · 3 items").assertExists()
         rule.onNodeWithText("Lists you keep by voice, such as “add oat milk to the shopping list”.").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("lists_settings")
         rule.onRow("Delete all lists").assert(hasText("Every list and item")).performClick()
         rule.inDialog("Every list and item goes, with anything added while the phone was locked. This can't be undone.").assertExists()
@@ -227,7 +228,7 @@ class ListsSettingsTest {
         store.vault.drop()
         open("key is gone")
         rule.onNodeWithText("Robot's lists key is gone, so your lists can't be read.").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("lists_settings_key_gone")
         rule.onRow("Restore from a backup").assert(hasText("In Back up and restore")).performClick()
         assertEquals("openPage ${Page.Settings(SettingsRoutes.BACKUP)}", log.last())
@@ -275,7 +276,7 @@ class ListsSettingsTest {
         rule.onNodeWithText("Des listes que tu tiens à la voix, comme «${nb}ajoute du lait d’avoine à la liste d’épicerie${nb}».").assertExists()
         rule.onRow("Utiliser les listes").assertExists()
         rule.onRow("Supprimer toutes les listes").assert(hasText("Chaque liste et chaque élément"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("lists_settings_fr")
         rule.scrollToText("Entendre et cocher sur l’écran de verrouillage")
         rule.onRow("Entendre et cocher sur l’écran de verrouillage")
@@ -298,7 +299,7 @@ class ListsSettingsTest {
         rule.onNodeWithText("La clé des listes de Robot n’existe plus${nb}: tes listes ne peuvent donc pas être lues.").assertExists()
         rule.onRow("Restaurer à partir d’une sauvegarde").assert(hasText("Dans Sauvegarde et restauration"))
         rule.onRow("Recommencer").assert(hasText("Le fichier est mis de côté sous le nom lists.enc.bad"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("lists_settings_key_gone_fr")
     }
 

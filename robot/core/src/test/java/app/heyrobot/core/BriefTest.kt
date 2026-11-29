@@ -217,7 +217,7 @@ class BriefTest {
         val evening = now.withHour(21)
         assertEquals(today, BriefReminders.dayFor(early, tomorrow = false))
         assertEquals(today.plusDays(1), BriefReminders.dayFor(evening, tomorrow = false))
-        assertEquals(today.plusDays(1), BriefReminders.dayFor(early, tomorrow = true))
+        assertEquals(today, BriefReminders.dayFor(early, tomorrow = true))
         var list = BriefReminders.add(emptyList(), "bring the passport.", today)
         list = BriefReminders.add(list, "Bring the passport", today)
         list = BriefReminders.add(list, "call the garage\nabout the tires", today.plusDays(1))
@@ -245,5 +245,16 @@ class BriefTest {
         assertNull(BriefControl.of("arrête"))
         assertNull(BriefControl.of("next week"))
         assertNull(BriefControl.of("stop the timer"))
+    }
+
+    // s02-2 (code-review-14 question 1, answered 21 Nov: reminders too): a brief reminder for "tomorrow" said at 00:30 or
+    // 04:30 goes in that morning's brief. The guards first (pass on the base): at 05:30 and 21:00 it is the next day's.
+    // Then fails on the base: dayFor(tomorrow = true) is always today plus one (Brief.kt:526). This contradicts
+    // briefReminders' third line (04:30, tomorrow = true: today plus one), which pins the reading the answer reverses.
+    @Test fun tomorrowsBriefSaidAfterMidnightIsThatMorning() {
+        assertEquals(today.plusDays(1), BriefReminders.dayFor(now.withHour(5).withMinute(30), tomorrow = true))
+        assertEquals(today.plusDays(1), BriefReminders.dayFor(now.withHour(21), tomorrow = true))
+        assertEquals(today, BriefReminders.dayFor(now.withHour(0).withMinute(30), tomorrow = true))
+        assertEquals(today, BriefReminders.dayFor(now.withHour(4).withMinute(30), tomorrow = true))
     }
 }

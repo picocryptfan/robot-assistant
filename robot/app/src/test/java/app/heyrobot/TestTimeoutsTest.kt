@@ -11,7 +11,7 @@ import java.io.File
  * timeout as the backstop, and the panel's report Compose tests keep their own per-test limit.
  */
 class TestTimeoutsTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
 
     @Test fun everyTestTaskHasAGradleTimeout() {
         val build = File(root, "build.gradle").readText()

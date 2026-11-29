@@ -119,7 +119,7 @@ object TermuxCalls {
                 val command = unwrap(raw)
                 if (command.isBlank()) return bad("command is required") // l10n: not text (the model reads it)
                 if (command.length > CommandAnalyzer.MAX_CHARS) return bad("the command is too long; write a shorter one") // l10n: not text (the model reads it)
-                val why = str("why", "reason", "description")?.replace(Regex("\\s+"), " ")?.trim()?.take(MAX_WHY)?.takeIf { it.isNotEmpty() }
+                val why = str("why", "reason", "description")?.replace(Spaces.RUN, " ")?.trim()?.take(MAX_WHY)?.takeIf { it.isNotEmpty() }
                 ParsedCall.Ok(TermuxCommandAction(command, why))
             }
             else -> bad("unknown tool") // l10n: not text (the model reads it)

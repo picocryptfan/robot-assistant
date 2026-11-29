@@ -3,6 +3,7 @@ package app.heyrobot.sys
 
 import android.content.Context
 import app.heyrobot.core.OpenAppsFile
+import app.heyrobot.core.writeAtomic
 import java.io.File
 
 /**
@@ -28,9 +29,6 @@ object OpenAppsStore {
     } catch (_: Exception) { false }
 
     fun set(ctx: Context, on: Boolean) {
-        val f = file(ctx)
-        val tmp = File(f.parentFile, f.name + ".tmp")
-        tmp.writeText(OpenAppsFile.write(OpenAppsFile(named = on)))
-        if (!tmp.renameTo(f)) { tmp.delete(); throw java.io.IOException(f.name) }
+        writeAtomic(file(ctx), OpenAppsFile.write(OpenAppsFile(named = on)))
     }
 }

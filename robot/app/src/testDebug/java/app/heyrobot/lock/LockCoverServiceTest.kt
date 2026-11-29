@@ -5,14 +5,8 @@ import android.content.Context
 import android.content.Intent
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import app.heyrobot.core.lock.LockFile
-import app.heyrobot.core.lock.LockRule
-import app.heyrobot.core.lock.LockSettings
-import app.heyrobot.core.lock.PhoneLock
-import app.heyrobot.core.TimeWindow
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,10 +16,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import java.io.File
-import java.time.DayOfWeek
-import java.time.LocalTime
-import java.time.temporal.ChronoUnit
 
 /** Phone lock's service, run for real as a lock starts: when the cover goes up, and how. The events of a real phone stay in LockCoverWatchTest's source checks. */
 @RunWith(RobolectricTestRunner::class)
@@ -35,16 +25,12 @@ class LockCoverServiceTest {
     private val service by lazy { Robolectric.buildService(LockAccessibilityService::class.java).create().get() }
 
     private fun lockOn(): LockEngine.Snapshot {
-        val now = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
-        val l = PhoneLock("lk_cover", "Homework", LockRule.Time(TimeWindow(now.minusHours(1), now.plusHours(1)), DayOfWeek.entries.toSet()))
-        assertNotNull(LockStore.editLocks(ctx) { LockFile(LockSettings(on = true), listOf(l)) })
+        ctx.writeLockOnNow("lk_cover")
         return LockEngine.refresh(ctx).also { assertTrue(it.active) }
     }
 
     @After fun lockOff() {
-        File(LockStore.dir(ctx), LockStore.STATE).delete()
-        File(LockStore.dir(ctx), LockStore.LOCKS).delete()
-        LockEngine.refresh(ctx)
+        ctx.clearLocks()
     }
 
     private fun started(): Intent? {

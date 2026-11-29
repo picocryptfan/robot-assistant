@@ -6,13 +6,18 @@ import android.content.Context
 import app.heyrobot.assistant.ask.SharedItem
 import app.heyrobot.core.NoteSearch
 import app.heyrobot.core.ask.SharedKind
+import app.heyrobot.core.files.FileEntry
 import app.heyrobot.core.files.FileViews
+import app.heyrobot.core.files.FilesForHelper
 import app.heyrobot.core.parse.FileType
 import app.heyrobot.core.parse.ParseLimits
+import app.heyrobot.core.parse.ParseReply
 import app.heyrobot.core.parse.ParseRequest
 import app.heyrobot.core.parse.ParseResult
 import app.heyrobot.core.RLog
 import app.heyrobot.core.i18n.HandsFreeStrings
+import app.heyrobot.core.i18n.LockStrings
+import app.heyrobot.lock.PhoneLockNow
 import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.read.ReadChunker
 import app.heyrobot.core.read.ReadCommand
@@ -43,22 +48,28 @@ import java.security.SecureRandom
 object PanelRead {
     fun route(q: String): ReadCommand? = StepVoice.route(q) ?: StepRouter.route(q) ?: ReadRouter.route(q, ReadingVoice.state)
 
-    /** [shared]: what another app shared, on this turn (the panel's draft), or null. */
-    suspend fun handle(ctx: Context, c: ReadCommand, shared: SharedItem? = null): Phrase = when (c) {
+    /** [shared]: what another app shared, on this turn (the panel's draft), or null. [mark]: the open steps' source marks,
+     *  for a reply of theirs (fix-sec-14-e; [mark] below puts them on the reply). */
+    suspend fun handle(ctx: Context, c: ReadCommand, shared: SharedItem? = null, mark: (StepVoice.Marks) -> Unit): Phrase = when (c) {
         is ReadCommand.Note -> note(ctx, c.query)
         is ReadCommand.File -> file(ctx, c.query)
         ReadCommand.Shared -> shared(ctx, sharedText(shared))
         is StepsOf -> steps(ctx, c.what, shared)
-        is StepSay -> StepVoice.panel(c)
+        is StepSay -> StepVoice.panel(c, mark)
         else -> ReadingVoice.command(c)()
     }
+
+    /** fix-sec-14-k-b: what the panel says of [c]'s reply [p] in [langs]: a step's line only where StepVoice.said lets it. */
+    fun said(c: ReadCommand, p: Phrase, langs: app.heyrobot.core.i18n.Langs, may: (String) -> Boolean = StepVoice.mayNow): Phrase =
+        if (c is StepSay) StepVoice.said(p, langs, may) else p
 
     /** The text Read it to me reads of a shared item: a shared text's, never a photo's or a voice message's. */
     fun sharedText(item: SharedItem?): String? = item?.takeIf { it.kind == SharedKind.TEXT }?.text?.takeIf { it.isNotBlank() }
 
-    /** A File's text as :files gave it with PAGE_BREAKS: a PDF's by page, any other's as plain text. */
-    fun fileText(type: FileType, text: String): ReadText =
-        if (type == FileType.PDF) ReadChunker.pdf(text.split(ParseRequest.PAGE_BREAK)) else ReadChunker.plain(text)
+    /** A File's text as :files gave it with PAGE_BREAKS: a PDF's by page, any other's as plain text. [cut]: :files cut it (TEXT_CUT). */
+    fun fileText(type: FileType, text: String, cut: Boolean = false): ReadText =
+        (if (type == FileType.PDF) ReadChunker.pdf(text.split(ParseRequest.PAGE_BREAK)) else ReadChunker.plain(text))
+            .let { if (cut) ReadText(it.text, it.pieces, cut = true) else it }
 
     private val random = SecureRandom()
 
@@ -83,10 +94,10 @@ object PanelRead {
     }
 
     /** Null: no such file. A null text: found, but it won't open or has no text (a scanned PDF). */
-    private fun fileRead(ctx: Context, query: String): Pair<String, ReadText?>? = fileOpen(ctx, query, ::fileText)
+    private fun fileRead(ctx: Context, query: String): Pair<String, ReadText?>? = fileOpen(ctx, query) { _, type, text, cut -> fileText(type, text, cut) }
 
     /** [fileRead] with the text made by [make]: Read it to me's pieces, or step by step's plain text. */
-    private fun <T> fileOpen(ctx: Context, query: String, make: (FileType, String) -> T): Pair<String, T?>? {
+    private fun <T> fileOpen(ctx: Context, query: String, make: (FileEntry, FileType, String, Boolean) -> T): Pair<String, T?>? {
         val idx = try { RobotFiles.shown(ctx) } catch (t: Throwable) { RLog.w("read_files", t); null } ?: return null
         val e = FileViews.search(idx, query).firstOrNull() ?: return null
         val bytes = try {
@@ -97,7 +108,7 @@ object PanelRead {
             if (!link.start()) return e.id.hex to null
             val r = link.read(bytes, ParseRequest.TEXT or ParseRequest.PAGE_BREAKS) as? ParseResult.Ok ?: return e.id.hex to null
             val text = r.out.text?.takeIf { it.isNotBlank() } ?: return e.id.hex to null
-            return e.id.hex to make(r.out.type, text)
+            return e.id.hex to make(e, r.out.type, text, r.out.has(ParseReply.TEXT_CUT))
         } finally {
             bytes.fill(0)
             link.end("read_done") // l10n: not text (a log code)
@@ -119,18 +130,44 @@ object PanelRead {
 
     /** Step by step on a shared text or page, a note or a file: their plain text, before Read it to me's chunking. */
     private suspend fun steps(ctx: Context, what: ReadCommand, shared: SharedItem?): Phrase {
-        if (keyguard(ctx)) return HandsFreeStrings.readUnlockFirst()
+        // fix-sec-14-g: before anything is read, so no step is shown or said ahead of the lock's cover.
+        stepsRefusal(keyguard(ctx), phoneLock(ctx))?.let { return it }
+        var secret = false
         val text: String = when (what) {
             ReadCommand.Shared -> sharedText(shared) ?: return HandsFreeStrings.readNothing()
             is ReadCommand.Note -> withContext(Dispatchers.IO) { findNote(ctx, what.query) }
                 ?.let { n -> listOf(n.title, n.text).filter { it.isNotBlank() }.joinToString("\n\n") } ?: return HandsFreeStrings.readNoNote()
             is ReadCommand.File -> {
                 FilesIntake.gateText(FilesIntake.gate(ctx))?.let { return it }
-                val (_, t) = withContext(Dispatchers.IO) { fileOpen(ctx, what.query) { _, s -> s } } ?: return HandsFreeStrings.readNoFile()
+                val (_, t) = withContext(Dispatchers.IO) { fileOpen(ctx, what.query) { e, _, s, _ -> s to FilesForHelper.private(e) } } ?: return HandsFreeStrings.readNoFile()
                 t ?: return HandsFreeStrings.readNoText()
+                secret = t.second
+                t.first
             }
             else -> return HandsFreeStrings.readNothing()
         }
-        return withContext(Dispatchers.Default) { StepVoice.start(text) }
+        return withContext(Dispatchers.Default) { StepVoice.start(text, stepMarks(secret)) }
+    }
+
+    /** fix-sec-14-g: step by step's refusal before its source is read: any Phone lock's closed-now line (as the panel's
+     *  unlockFirst), the lock screen's "unlock first"; null when neither is up. */
+    fun stepsRefusal(keyguard: Boolean, phoneLock: Boolean): Phrase? = when {
+        phoneLock -> LockStrings.closedNow()
+        keyguard -> HandsFreeStrings.readUnlockFirst()
+        else -> null
+    }
+
+    /** A Phone lock is on now, or it can't be told: fails closed. */
+    private fun phoneLock(ctx: Context): Boolean = try { PhoneLockNow.on(ctx) } catch (t: Throwable) { RLog.w("read_lock", t); true }
+
+    /** fix-sec-14-e: a step session's marks. Its lines are always words Robot didn't write (a page, a note, a file, as their
+     *  plain paths: a page's summary, a note's tool); a private file's ([FilesForHelper.private]) stay its placeholder. */
+    fun stepMarks(privateFile: Boolean) = StepVoice.Marks(private = privateFile, content = true)
+
+    /** [m] on the reply [replyId]: History keeps a private file's placeholder (PanelFileAnswer), and [content] marks the
+     *  turn as a page summary's is (ChatTurn.page). The screen and the voice are left as they are. */
+    fun mark(replyId: String, m: StepVoice.Marks, content: () -> Unit) {
+        if (m.private) app.heyrobot.assistant.PanelFileAnswer.markPrivate(replyId)
+        if (m.content) content()
     }
 }

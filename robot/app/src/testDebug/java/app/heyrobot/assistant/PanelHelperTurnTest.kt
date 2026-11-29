@@ -2,15 +2,12 @@
 package app.heyrobot.assistant
 
 import android.graphics.Bitmap
-import android.os.Handler
-import android.os.Looper
 import app.heyrobot.core.ActionRecord
 import app.heyrobot.core.ActionStatus
 import app.heyrobot.core.Attachment
 import app.heyrobot.core.Card
 import app.heyrobot.core.ChatTurn
 import app.heyrobot.core.Confirmations
-import app.heyrobot.core.Cue
 import app.heyrobot.core.DoneReason
 import app.heyrobot.core.HelperBlock
 import app.heyrobot.core.HelperCommand
@@ -42,7 +39,6 @@ import app.heyrobot.helpers.HelperOutcome
 import app.heyrobot.helpers.HelperSession
 import app.heyrobot.helpers.HelperTurnListener
 import app.heyrobot.helpers.HelperTurnReport
-import app.heyrobot.voice.SpeechToText
 import java.time.ZonedDateTime
 import app.heyrobot.core.helpers.HelperChoice
 import kotlinx.coroutines.MainScope
@@ -83,14 +79,6 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class PanelHelperTurnTest {
-    private class FakeStt : SpeechToText {
-        override var available = true
-        override fun start(listener: SpeechToText.Listener, shortAnswer: Boolean) {}
-        override fun stop() {}
-        override fun cancel() {}
-        override fun release() {}
-    }
-
     /**
      * A session that records what it was asked and answers "Paris." ([deltas], piece by piece), then declines if it
      * [declines], and ends with [outcome]; [lastReport]: the turn's numbers.
@@ -122,27 +110,7 @@ class PanelHelperTurnTest {
     private val voice = ReplyVoice().also { it.start("r1") }
     private val helperMode = PanelHelperMode(scope, state) { false }
     private val screen = PanelScreenShare(scope, state, { true }, { 0L }, { Langs.EN }) { true to true }
-    private val cardVoice = PanelCardVoice(state, replies, screen, object : PanelCardVoice.Port {
-        override val main = Handler(Looper.getMainLooper())
-        override val stt: SpeechToText = FakeStt()
-        override val settings = RobotSettings()
-        override val speaking = false
-        override val shown = true
-        override val spokenTurn = false
-        override val turnLangs = Langs.EN
-        override fun screenLangs() = Langs.EN
-        override val routineTapOnly: Pair<String, String>? = null
-        override val carQuiet get() = this@PanelHelperTurnTest.carQuiet
-        override val carTrusted get() = this@PanelHelperTurnTest.carTrusted
-        override fun wakePaused(paused: Boolean) {}
-        override fun notify(text: String) {}
-        override fun speakRobot(text: String) {}
-        override fun said(p: Phrase) = p.render(Langs.EN)
-        override fun speak(text: String) {}
-        override fun cue(c: Cue) {}
-        override fun confirm(actionId: String, yes: Boolean) {}
-        override fun choose(actionId: String, index: Int) {}
-    })
+    private val cardVoice = PanelCardVoice(state, replies, screen, quietCardVoicePort(FakeStt(), spokenTurn = false, carQuiet = { carQuiet }, carTrusted = { carTrusted }))
 
     /** A server on your network: no key, its API, a known price (free). */
     private val server = HelperConfig("h2", "home", "My server", "m")

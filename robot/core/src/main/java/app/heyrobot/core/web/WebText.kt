@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.web
 
-import java.text.Normalizer
-import java.util.Locale
+import app.heyrobot.core.Fold
 
 // Pure. Text helpers web search shares (design A7, A10.3): characters that show nothing but can carry words a reader
 // never sees, HTML character references, and the words QueryCheck matches and Passages ranks (English and French).
@@ -129,11 +128,10 @@ object Entities {
  * stemmer for plurals and a few endings.
  */
 object WebWords {
-    private val MARKS = Regex("\\p{Mn}+")
     private val WORD = Regex("[\\p{L}\\p{N}]+")
 
     /** Accents and case folded ("Montréal" → "montreal"). */
-    fun fold(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(MARKS, "").lowercase(Locale.ROOT)
+    fun fold(s: String): String = Fold.plain(s)
 
     /** Every word of [s], folded. */
     fun words(s: String): List<String> = WORD.findAll(fold(s)).map { it.value }.toList()

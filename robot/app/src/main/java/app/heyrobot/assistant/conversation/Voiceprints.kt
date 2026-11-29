@@ -2,16 +2,13 @@
 package app.heyrobot.assistant.conversation
 
 import android.content.Context
-import android.security.keystore.KeyGenParameterSpec
-import android.security.keystore.KeyProperties
 import app.heyrobot.core.RLog
 import app.heyrobot.core.Voiceprint
 import app.heyrobot.core.VoiceprintCodec
 import app.heyrobot.core.writeAtomicBytes
+import app.heyrobot.sys.AndroidKeystoreKeys
 import app.heyrobot.sys.VoiceprintFiles
-import java.security.KeyStore
 import javax.crypto.Cipher
-import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
@@ -24,18 +21,8 @@ import javax.crypto.spec.GCMParameterSpec
 object Voiceprints {
     private const val GCM_TAG_BITS = 128
 
-    private fun key(create: Boolean): SecretKey? {
-        val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        (ks.getKey(VoiceprintCodec.KEY_ALIAS, null) as? SecretKey)?.let { return it }
-        if (!create) return null
-        val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
-        gen.init(KeyGenParameterSpec.Builder(VoiceprintCodec.KEY_ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
-            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-            .setKeySize(256)
-            .build())
-        return gen.generateKey()
-    }
+    private fun key(create: Boolean): SecretKey? =
+        AndroidKeystoreKeys.get(VoiceprintCodec.KEY_ALIAS) ?: if (create) AndroidKeystoreKeys.create(VoiceprintCodec.KEY_ALIAS) else null
 
     /** The Keystore key as the codec's sealer: a fresh IV from the Keystore each time, the file's header authenticated. */
     private class Sealer(private val key: SecretKey) : VoiceprintCodec.Sealer {

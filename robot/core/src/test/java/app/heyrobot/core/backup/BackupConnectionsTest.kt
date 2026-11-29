@@ -70,10 +70,11 @@ class BackupConnectionsTest {
         assertEquals(BackupCategory.KEYS, BackupCategory.coveredBy(BackupCategory.CONN_KEYS))
         assertEquals(BackupCategory.CONNECTIONS, BackupCategory.coveredBy(BackupCategory.CONNECTIONS))
         assertEquals(setOf(BackupCategory.KEYS, BackupCategory.CONN_KEYS), BackupCategory.covers(BackupCategory.KEYS))
-        assertEquals(setOf(BackupCategory.CONNECTIONS), BackupCategory.covers(BackupCategory.CONNECTIONS))
+        // fix-ha-spoken-yes-c: Connections' row covers the operations' switches too.
+        assertEquals(setOf(BackupCategory.CONNECTIONS, BackupCategory.CONN_VOICE), BackupCategory.covers(BackupCategory.CONNECTIONS))
         // skills-backup-b: Skills' row covers the keys you trust and the MCP tool choices too.
         // auto-open-plan §4: Settings' row covers open_apps.json.
-        assertEquals(BackupCategory.entries - BackupCategory.CONN_KEYS - BackupCategory.SKILL_TRUST - BackupCategory.OPEN_APPS - BackupCategory.SKILL_OPENS - BackupCategory.MOMENTS, BackupCategory.ROWS)
+        assertEquals(BackupCategory.entries - BackupCategory.CONN_KEYS - BackupCategory.SKILL_TRUST - BackupCategory.OPEN_APPS - BackupCategory.SKILL_OPENS - BackupCategory.MOMENTS - BackupCategory.CONN_VOICE, BackupCategory.ROWS)
     }
 
     @Test fun aBackupWithConnectionsVerifiesKeepingOnlyEachKeysParts() {

@@ -28,7 +28,7 @@ class WebRouterTest {
     @Test fun explicitFrenchForms() {
         assertEquals("la mairesse de Montréal", WebRouter.explicit("cherche sur le web la mairesse de Montréal"))
         assertEquals("les horaires du traversier", WebRouter.explicit("Cherche les horaires du traversier sur internet"))
-        assertEquals("horaires du métro de Montréal", WebRouter.explicit("recherche horaires du métro de Montréal"))
+        assertEquals("horaires du métro de Montréal", WebRouter.explicit("recherche sur le web horaires du métro de Montréal"))
         assertEquals("la recette de pouding chômeur", WebRouter.explicit("fais une recherche sur la recette de pouding chômeur"))
         assertEquals("Gabrielle Roy", WebRouter.explicit("cherche en ligne Gabrielle Roy s'il te plait"))
     }
@@ -45,6 +45,29 @@ class WebRouterTest {
         assertNull(WebRouter.explicit("search"))
         // "Ask Claude to search…" is Claude's: HelperRouter runs before WebRouter, and the form isn't web search's either.
         assertNull(WebRouter.explicit("ask Claude to search the web for the latest news"))
+    }
+
+    // m28-1 (code-review-14): the base's bare « recherche (.+) » makes these web searches (OWN is anchored, no rappels or rendez-vous), so the words leave the phone.
+    @Test fun frenchRechercheOfYourOwnThingsStaysOnThePhone() {
+        for (q in listOf("recherche mes rappels de demain", "Recherche mes rappels", "Recherche Marie dans mes contacts", "recherche mon rendez-vous chez le dentiste",
+            "Recherche mon rendez-vous de jeudi", "recherche mes alarmes", "recherche ma liste d'épicerie",
+            "Dis Robot, recherche mes rappels de demain s'il te plaît", "recherche mes rapels de demain")) {
+            assertNull(q, WebRouter.explicit(q))
+            assertNull(q, BrowserRouter.route(q))
+        }
+        assertTrue(ToolGroup.CALENDAR in ToolRouter.route("recherche mes rappels de demain"))
+        assertTrue(ToolGroup.CALENDAR in ToolRouter.route("recherche mon rendez-vous chez le dentiste"))
+        assertTrue(ToolGroup.PEOPLE in ToolRouter.route("Recherche Marie dans mes contacts"))
+    }
+
+    // m28-1 guard: « recherche » with « sur le web », « en ligne » or « sur internet » still searches the web (passes on the base).
+    @Test fun frenchRechercheOnTheWebStillSearches() {
+        for ((q, x) in listOf("recherche sur le web les horaires du traversier" to "les horaires du traversier", "Recherche en ligne Gabrielle Roy" to "Gabrielle Roy",
+            "recherche le prix du homard en ligne" to "le prix du homard", "Recherche sur internet la mairesse de Montréal" to "la mairesse de Montréal")) {
+            assertEquals(q, x, WebRouter.explicit(q))
+            assertEquals(q, WebRoute.Search(x), BrowserRouter.route(q))
+        }
+        assertNull(WebRouter.explicit("search for my reminders for tomorrow"))
     }
 
     @Test fun theWebGroupsWordsInBothLanguages() {

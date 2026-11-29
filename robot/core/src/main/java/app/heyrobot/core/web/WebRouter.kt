@@ -2,10 +2,11 @@
 package app.heyrobot.core.web
 
 import app.heyrobot.core.HelperRouter
+import app.heyrobot.core.Spaces
 import java.util.Locale
 
 // Pure. Which questions are web search's (design A4.3, A6.1 WebRouter), in English and French: the explicit forms Robot
-// routes in code before Gemma ("search the web for X", "look up X online", "cherche sur le web X", "recherche X"), whose
+// routes in code before Gemma ("search the web for X", "look up X online", "cherche sur le web X", "recherche sur le web X"), whose
 // query is exactly your words X; and the words that make the WEB tool group described to Gemma (search, look up, online,
 // news, who won, cherche, actualité…). Searches of your own things stay with them: "search my notes for…" is a note
 // search, "look up Bob" a contact lookup, "ask Jarvis to search…" the helper's (HelperRouter runs first). Also the question's
@@ -36,30 +37,31 @@ object WebRouter {
         RegexOption.IGNORE_CASE)
     private val TAIL = Regex("[\\s,.!?;:…]*(?:\\s+(?:please|for me|s['’ ]il te pla[iî]t|s['’ ]il vous pla[iî]t|stp|svp|merci))?[\\s,.!?;:…]*$", RegexOption.IGNORE_CASE)
 
+    /** The explicit forms [explicit] tries in order. */
+    private val PATTERNS = listOf(
+        Regex("^(?:do a |run a )?(?:web search|search (?:the web|online|the internet|on the web|on the internet|the net))(?: for| about)?:? (.+)$", RegexOption.IGNORE_CASE),
+        Regex("^(?:search|look) (?:for|up) (.+?) (?:online|on the web|on the internet|on the net)$", RegexOption.IGNORE_CASE),
+        Regex("^look (.+?) up (?:online|on the web|on the internet)$", RegexOption.IGNORE_CASE),
+        Regex("^(?:look up|lookup) (.+?) (?:online|on the web|on the internet)$", RegexOption.IGNORE_CASE),
+        Regex("^google(?: for)? (.+)$", RegexOption.IGNORE_CASE),
+        Regex("^(?:cherche|recherche|trouve)(?:-moi| moi)? (?:sur le web|sur internet|sur le net|en ligne)(?: pour)? (.+)$", RegexOption.IGNORE_CASE),
+        Regex("^(?:cherche|recherche|trouve)(?:-moi| moi)? (.+?) (?:sur le web|sur internet|sur le net|en ligne)$", RegexOption.IGNORE_CASE),
+        Regex("^fais (?:une )?recherche (?:sur le web |sur internet |en ligne )?(?:sur|pour|a propos de|à propos de) (.+)$", RegexOption.IGNORE_CASE),
+    )
+
     /**
      * The explicit forms (A4.3), on the question as written: the query is what follows, exactly your words. English
      * "search (the web|online|the internet) for X", "search for X (online|on the web|on the internet)", "look up X
      * (online|on the web|on the internet)", "look X up online", "google X", "web search X"; French "cherche (sur le
-     * web|sur internet|en ligne) X", "cherche X (sur le web|sur internet|en ligne)", "recherche X", "fais une recherche
+     * web|sur internet|en ligne) X", "cherche X (sur le web|sur internet|en ligne)", "fais une recherche
      * (sur|pour) X". Null when it isn't one, X is one of your own things ("search my notes for…"), or X stands for something
      * said before ("google it"). 1.0: « … sur Google » names an engine, so it opens in your browser (BrowserRouter).
      */
     fun explicit(question: String): String? {
-        val q = question.trim().replace(Regex("\\s+"), " ")
+        val q = question.trim().replace(Spaces.RUN, " ")
         if (q.length < 4 || q.length > 400) return null
         val body = LEAD.replace(q, "").trim()
-        val patterns = listOf(
-            Regex("^(?:do a |run a )?(?:web search|search (?:the web|online|the internet|on the web|on the internet|the net))(?: for| about)?:? (.+)$", RegexOption.IGNORE_CASE),
-            Regex("^(?:search|look) (?:for|up) (.+?) (?:online|on the web|on the internet|on the net)$", RegexOption.IGNORE_CASE),
-            Regex("^look (.+?) up (?:online|on the web|on the internet)$", RegexOption.IGNORE_CASE),
-            Regex("^(?:look up|lookup) (.+?) (?:online|on the web|on the internet)$", RegexOption.IGNORE_CASE),
-            Regex("^google(?: for)? (.+)$", RegexOption.IGNORE_CASE),
-            Regex("^(?:cherche|recherche|trouve)(?:-moi| moi)? (?:sur le web|sur internet|sur le net|en ligne)(?: pour)? (.+)$", RegexOption.IGNORE_CASE),
-            Regex("^(?:cherche|recherche|trouve)(?:-moi| moi)? (.+?) (?:sur le web|sur internet|sur le net|en ligne)$", RegexOption.IGNORE_CASE),
-            Regex("^fais (?:une )?recherche (?:sur le web |sur internet |en ligne )?(?:sur|pour|a propos de|à propos de) (.+)$", RegexOption.IGNORE_CASE),
-            Regex("^recherche (.+)$", RegexOption.IGNORE_CASE),
-        )
-        for (p in patterns) {
+        for (p in PATTERNS) {
             val m = p.find(body) ?: continue
             val x = TAIL.replace(m.groupValues[1], "").trim().trim('"', '“', '”', '«', '»', '\'').trim()
             if (x.isEmpty() || WebWords.fold(x) in PRONOUN) return null

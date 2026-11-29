@@ -19,6 +19,10 @@ import app.heyrobot.core.link.requests.EvAccept
 import app.heyrobot.core.link.requests.FbReply
 import app.heyrobot.core.link.requests.GrpPerson
 import app.heyrobot.core.link.requests.GrpStatus
+import app.heyrobot.core.link.requests.RequestRead
+import app.heyrobot.core.link.requests.EvDecline
+import app.heyrobot.core.link.requests.AckState
+import app.heyrobot.core.link.requests.RequestType
 import app.heyrobot.core.link.requests.GrpWho
 import app.heyrobot.core.link.requests.LinkBody
 import app.heyrobot.core.link.requests.LinkRequest
@@ -59,11 +63,14 @@ class GroupPlansHarnessTest {
         val g get() = r.desk!!.groups!!
     }
 
+    /** rem-5-c: each Robot's plans handler, by name. */
+    private val events = HashMap<String, EventsHandler>()
+
     private fun robot(name: String): Bot {
         val env = TestDeskEnv()
         val cal = LinkCalendarHarnessTest.FakeCalendar(zone)
         val r = TestRobot(tmp.newFolder(), FakeEnv(t0), null, 0, null, push, name, deskEnv = env, more = { st ->
-            val fb = FreeBusyHandler(st, cal); val ev = EventsHandler(st, cal) { env.settings }
+            val fb = FreeBusyHandler(st, cal); val ev = EventsHandler(st, cal) { env.settings }.also { events[name] = it }
             listOf(fb, ev, GroupPlans(st, cal, ev, fb))
         })
         robots += r; r.n().start(); r.n().wake()
@@ -347,5 +354,28 @@ class GroupPlansHarnessTest {
         assertEquals(GroupSeen.key(x.samP, g.id), x.sam.st.groupSeen.keys.single())
         assertEquals(s.rev, GroupSeen.decode(GroupSeen.encode(s))!!.rev)
         assertEquals(g.members.size, LinkGroup.decode(LinkGroup.encode(g))!!.members.size)
+    }
+
+    /**
+     * rem-5-c B: Sam says No to your group's proposal and the No's ack lands before its ev.decline (the ack applied on your
+     * Robot's thread, as LinkCalendarHarnessTest.aCardsNoAfterARestartStillTellsYou does, then Sam's ev.decline sent): the
+     * others hear of it once, Kim one grp.status, the group's rev one step. On 8f8ba7e64 the ack's onChange
+     * (CalendarHandlers.kt:258) and the ev.decline's (:224) both tell group plans: Kim gets two revs and the rev moves twice.
+     */
+    @Test fun aNoWhoseAckLandsFirstIsToldOnce() {
+        val x = three()
+        val g = proposed(x)
+        val heard = java.util.concurrent.CopyOnWriteArrayList<GrpStatus>()
+        x.kim.r.reads = { p, c -> StandInParser.decode(p, c).also { (it as? RequestRead.Ok)?.request?.body?.let { b -> if (b is GrpStatus && b.grp == g.id) heard += b } } }
+        val p = on(x.org) { x.org.st.plans.values.first { it.mine && it.pairing == x.toSam && it.event.grp == g.id } }
+        val sent = p.sent!!; val ev = p.id; val planRev = p.rev
+        val rev = on(x.org) { x.org.st.groups[g.id]!!.rev }
+        on(x.org) { events.getValue("org").acked(x.toSam, sent, RequestType.EV_PROPOSE, AckState.DECLINED, out(x.org)) }
+        idle()
+        send(x.sam, x.samP, EvDecline(ev, planRev)); idle()
+        until("Kim hears of Sam's No") { heard.isNotEmpty() }
+        idle()
+        assertEquals("revs Kim hears for one No: ${heard.map { it.rev }}", 1, heard.map { it.rev }.distinct().size)
+        assertEquals("the group's rev for one No", rev + 1, on(x.org) { x.org.st.groups[g.id]!!.rev })
     }
 }

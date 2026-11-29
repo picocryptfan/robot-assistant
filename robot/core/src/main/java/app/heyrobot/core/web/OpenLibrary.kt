@@ -9,6 +9,7 @@ package app.heyrobot.core.web
 // published …"; the card says "From Open Library".
 
 object OpenLibraryWire {
+    private val WORK_KEY = Regex("/works/OL[0-9]{1,12}W")
     const val SEARCH = "https://openlibrary.org/search.json"
     const val SITE = "https://openlibrary.org"
     const val LIMIT = 5
@@ -29,7 +30,7 @@ object OpenLibraryWire {
         val o = SearchWire.json(body) ?: return SearchAnswer.Failed(WebFail.SERVICE)
         val docs = o.optJSONArray("docs") ?: return SearchAnswer.Failed(WebFail.SERVICE)
         val results = SearchWire.objects(docs).mapNotNull { d ->
-            val key = SearchWire.str(d, "key")?.takeIf { it.matches(Regex("/works/OL[0-9]{1,12}W")) } ?: return@mapNotNull null
+            val key = SearchWire.str(d, "key")?.takeIf { it.matches(WORK_KEY) } ?: return@mapNotNull null
             val authors = SearchWire.strings(d.optJSONArray("author_name")).take(3)
             val year = d.optInt("first_publish_year", 0).takeIf { it in 1..2999 }
             val snippet = listOfNotNull(authors.takeIf { it.isNotEmpty() }?.joinToString(", ")?.let { "by $it" }, year?.let { "first published $it" }) // l10n: not text (a result's snippet the model reads)

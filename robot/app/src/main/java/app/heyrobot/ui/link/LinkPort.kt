@@ -56,6 +56,15 @@ interface LinkPort {
     fun makeCode(mode: LinkMode, inPerson: Boolean): MadeCodeReply?
     fun useCode(text: String, form: PairCodeForm, mode: LinkMode): UsedCodeReply?
     fun codeState(id: String): Pair<CodeState, String?>?
+    /** r2r-pair-walkthrough: why a CLOSED code closed unused ([PairWalk.EXPIRED] or [PairWalk.CANCELLED]; null: not said). */
+    fun codeEnd(id: String): String? = null
+    /** r2r-pair-walkthrough F4: each pairing's stored walk on this phone (empty: none, or :link not answering). */
+    fun walks(): Map<String, app.heyrobot.core.link.PairWalk> = emptyMap()
+    fun walk(pairing: String): app.heyrobot.core.link.PairWalk? = walks()[pairing]
+    /** F4, F5: this phone's [step] (and compare [answer]) stored, and told the other phone by pair.step. */
+    fun setWalk(pairing: String, step: String, answer: String? = null): Boolean = false
+    /** F7: when (epoch seconds) the other phone's Robot switched each pairing to Anonymous. */
+    fun switched(): Map<String, Long> = emptyMap()
     fun cancelCode(id: String): Boolean
     fun cancelCodes(): Boolean
     /** The QR code's text in [photo], read by :files (never in this process); null when there is none. */
@@ -82,6 +91,8 @@ interface LinkPort {
     fun locked(): Boolean = false
     fun desk(): DeskView? = null
     fun answer(id: String, choice: DeskChoice): Boolean = false
+    /** polish-r2r-4 P-4.1: [answer], and how it went (core DeskAnswer). */
+    fun answerHow(id: String, choice: DeskChoice): Int = if (answer(id, choice)) app.heyrobot.core.link.DeskAnswer.DONE else app.heyrobot.core.link.DeskAnswer.NOT
     /** L8: every file sent and received. */
     fun transfers(): List<app.heyrobot.core.link.TransferView> = emptyList()
     /** L8: asks [pairing]'s Robot for a file ([what]: your words); false when nothing went. */
@@ -137,6 +148,10 @@ class PhoneLinkPort(ctx: Context) : LinkPort {
     override fun makeCode(mode: LinkMode, inPerson: Boolean) = client.makeCode(mode, inPerson)
     override fun useCode(text: String, form: PairCodeForm, mode: LinkMode) = client.useCode(text, form, mode)
     override fun codeState(id: String) = client.codeState(id)
+    override fun codeEnd(id: String) = client.codeEnd(id)
+    override fun walks() = client.walks().orEmpty()
+    override fun switched() = client.switched().orEmpty()
+    override fun setWalk(pairing: String, step: String, answer: String?) = client.setWalk(pairing, step, answer)
     override fun cancelCode(id: String) = client.cancelCode(id)
     override fun cancelCodes() = client.cancelCodes()
 
@@ -167,6 +182,7 @@ class PhoneLinkPort(ctx: Context) : LinkPort {
     override fun locked(): Boolean = Assistant.locked(app)
     override fun desk(): DeskView? = client.desk()
     override fun answer(id: String, choice: DeskChoice) = client.answer(id, choice)
+    override fun answerHow(id: String, choice: DeskChoice) = client.answerHow(id, choice)
     override fun transfers() = client.transfers().orEmpty()
     override fun askFile(pairing: String, what: String): Boolean {
         val r = try {

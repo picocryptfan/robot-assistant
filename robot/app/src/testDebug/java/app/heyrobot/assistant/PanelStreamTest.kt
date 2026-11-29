@@ -123,6 +123,22 @@ class PanelStreamTest {
         assertEquals("", replies.text("r1"))
     }
 
+    /** 1.4.3: a claim no tool made (an ask() round) reaches neither the bubble nor the voice; the honest line does. */
+    @Test fun aHeldClaimReachesNeitherTheBubbleNorTheVoice() {
+        val ch = Channel<BrainMsg>(Channel.UNLIMITED)
+        "Okay, I've removed milk from your Shopping list. Anything else?".chunked(3).forEach { ch.trySend(BrainMsg.Chunk(it)) }
+        ch.trySend(done(DoneReason.END))
+        ch.close()
+        var out: ModelOutcome? = null
+        scope.launch { out = stream.collect(client, 5 to ch.consumeAsFlow(), "r1", "remove milk from Shopping", guardClaims = true) }
+        looper.idle()
+        assertEquals(ModelOutcome.Done(DoneReason.END), out)
+        val honest = PanelStrings.claimList().render(Langs.EN)
+        assertEquals(honest, replies.text("r1"))
+        assertEquals(honest, port.spoken.joinToString(""))
+        assertTrue(port.spoken.toString(), port.spoken.none { "I've" in it || "removed" in it || "Okay" in it })
+    }
+
     @Test fun aModelSilentForAMinuteIsGivenUp() {
         val ch = Channel<BrainMsg>(Channel.UNLIMITED)
         streams()[9] = ch

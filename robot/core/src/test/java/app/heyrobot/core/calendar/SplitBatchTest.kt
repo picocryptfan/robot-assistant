@@ -15,13 +15,20 @@ class SplitBatchTest {
 
     @Test fun aSplitOffIsOneBatchSoAFailedExdateTakesTheCopyBack() {
         val steps = SplitBatch.split(listOf(10 to 1, 60 to 1), excludes = 2)
-        assertEquals(listOf(Step.AddEvent, Step.AddAlert(10, 1, 0), Step.AddAlert(60, 1, 0), Step.Exclude(0), Step.Exclude(1)), steps)
+        assertEquals(listOf(Step.NoException, Step.AddEvent, Step.AddAlert(10, 1, 1), Step.AddAlert(60, 1, 1), Step.Exclude(0), Step.Exclude(1)), steps)
         // The copy, its alerts and the series' writes all go in the one list: none is written on its own afterwards.
         assertTrue(steps.filterIsInstance<Step.AddAlert>().all { steps[it.eventAt] == Step.AddEvent })
     }
 
     @Test fun aDeletedOccurrenceWritesTheSeriesAndItsExceptionsTogether() {
-        assertEquals(listOf(Step.Exclude(0), Step.Exclude(1), Step.Exclude(2)), SplitBatch.delete(3))
+        assertEquals(listOf(Step.NoException, Step.Exclude(0), Step.Exclude(1), Step.Exclude(2)), SplitBatch.delete(3))
+    }
+
+    // fix-calendar-lows-c (review-fix-calendar-lows E): the exception check and the batch were apart, so an exception your
+    // calendar app wrote in between slipped through. Each batch asserts first that the series still has none.
+    @Test fun eachBatchFirstAssertsTheSeriesStillHasNoException() {
+        for (steps in listOf(SplitBatch.split(emptyList(), 1), SplitBatch.split(listOf(10 to 1), 3), SplitBatch.delete(1), SplitBatch.delete(2)))
+            assertEquals(steps.toString(), listOf(Step.NoException), steps.take(1) + steps.drop(1).filter { it == Step.NoException })
     }
 
     @Test fun anAllDaySeriesTakesADate() {

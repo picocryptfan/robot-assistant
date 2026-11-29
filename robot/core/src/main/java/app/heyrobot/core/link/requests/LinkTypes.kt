@@ -22,6 +22,8 @@ enum class RequestType(val wire: String, val code: Int, val capability: LinkCapa
     MODE_LOWER("mode.lower", 4, null), // l10n: not text (a wire name)
     UNPAIR("unpair", 5, null), // l10n: not text (a wire name)
     ACK("ack", 6, null), // l10n: not text (a wire name)
+    /** r2r-pair-walkthrough F5: the sender's step in a pairing's walkthrough; sent only to a Robot whose caps list it. */
+    PAIR_STEP("pair.step", 7, null), // l10n: not text (a wire name)
 
     FB_ASK("fb.ask", 10, LinkCapability.FREE_BUSY), // l10n: not text (a wire name)
     FB_REPLY("fb.reply", 11, LinkCapability.FREE_BUSY), // l10n: not text (a wire name)
@@ -51,6 +53,10 @@ enum class RequestType(val wire: String, val code: Int, val capability: LinkCapa
     CARD_OFFER("card.offer", 60, LinkCapability.CONTACT_CARDS), // l10n: not text (a wire name)
     ETA_TELL("eta.tell", 70, LinkCapability.ETA), // l10n: not text (a wire name)
     REM_OFFER("rem.offer", 80, LinkCapability.REMINDERS), // l10n: not text (a wire name)
+    /** A reminder for a day (rem-5-b): rem.offer's keys and its date. 1.4.3 doesn't list it, so only a peer that does gets it. */
+    REM_DAY("rem.day", 81, LinkCapability.REMINDERS), // l10n: not text (a wire name)
+    /** polish-r2r-1: a reminder with a clock time said, rem.offer's keys: their Yes adds it with an alert then. Only to a peer that lists it. */
+    REM_AT("rem.at", 82, LinkCapability.REMINDERS), // l10n: not text (a wire name)
 
     Q_ASK("q.ask", 90, LinkCapability.QUESTIONS), // l10n: not text (a wire name)
     Q_REPLY("q.reply", 91, LinkCapability.QUESTIONS), // l10n: not text (a wire name)

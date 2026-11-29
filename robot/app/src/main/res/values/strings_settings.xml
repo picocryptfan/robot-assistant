@@ -109,7 +109,7 @@
     <string name="settings_setup_mic_todo">Needed for wake words and voice questions</string>
     <string name="settings_setup_mic_allow">Allow the microphone</string>
     <string name="settings_setup_notifications">Notifications</string>
-    <string name="settings_setup_notifications_todo">Needed for the restart reminder</string>
+    <string name="settings_setup_notifications_todo">Needed for your reminders, requests from paired Robots, update notices and the restart reminder</string>
     <string name="settings_setup_notifications_allow">Allow notifications</string>
     <string name="settings_setup_adb_detail">Make Robot stay the assistant after a restart</string>
     <string name="settings_setup_footer_restart">After a restart: Android 17 keeps a non-system assistant across a restart only when a default speech recognizer is set, and it never picks one from an app like Robot by itself. GrapheneOS has no screen to choose one. So after a restart, Android may quietly turn Robot off as your assistant. Robot checks 3 minutes after every restart. If it was turned off, you get a notification: tap it, choose “Digital assistant app” and pick Robot again. To make it stay, use the one-time fix in %1$s.</string>

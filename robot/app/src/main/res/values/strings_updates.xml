@@ -50,6 +50,8 @@
     <string name="update_skipped">You skipped this version: Robot won\'t tell you about it.</string>
     <string name="update_ready">Downloaded and checked.</string>
     <string name="update_install">Install</string>
+    <!-- 1.4.3: the Install button while Android takes the update (until its installer shows). -->
+    <string name="update_install_busy">Installing…</string>
     <string name="update_unskip">Don\'t skip</string>
     <string name="update_skip">Skip this version</string>
     <string name="update_github">See it on GitHub</string>

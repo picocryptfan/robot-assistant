@@ -136,6 +136,11 @@ class PairingRecord(
     var since: Long = 0
     /** ENDED: their identity key, kept for Block. */
     var peerIdentity: ByteArray? = null
+    /**
+     * rem-5-c: the caps bitmap you last sent this pairing (in your hello or a caps message); null for none, as on a pairing made
+     * on 1.4.3 or restored from a backup. Kept in its own record (LinkPurpose.SENT_CAPS), not in this one's layout.
+     */
+    var sentCaps: ByteArray? = null
 
     init {
         require(LinkIds.isId(id) && this.caps.size == LinkCaps.BITMAP)
@@ -193,7 +198,7 @@ class PairingRecord(
                 if ((p.verified == Verified.NO) != (p.verifiedAt == 0L)) Bin.bad()
                 if (r.flag()) p.person = r.text(64).also { if (!PeopleStore.validId(it)) Bin.bad() }
                 p.preset = r.readUnsignedByte().let { c -> if (c == 0) null else LinkLevels.preset(c) ?: Bin.bad() }
-                p.levels = LinkLevels.decode(r.blob(64)) ?: Bin.bad()
+                p.levels = LinkLevels.decodeSaved(r.blob(64)) ?: Bin.bad()
                 p.scanned = r.readBoolean()
                 p.movedIn = r.bytesOpt(16); p.movedOut = r.bytesOpt(16)
                 if (r.flag()) p.lowerAsked = r.id()
@@ -361,6 +366,50 @@ class SpoolItem(val id: String, val instance: String, val at: Long, bytes: ByteA
  * The carriers' records over [records] (robot_link_v1), read once ([load]) and written through. Every call may throw
  * [LinkStateException]. Used on :link's thread only.
  */
+/** r2r-pair-walkthrough F4: what became of the code [id] ([END_USED] with its [pairing], [END_MISMATCH], [END_CANCELLED], [END_EXPIRED]), kept [until] (epoch seconds). */
+class CodeEnd(val id: String, val end: Int, val pairing: String?, val until: Long) {
+    override fun toString(): String = "CodeEnd(end=$end)" // l10n: not text (toString for logs and tests)
+
+    companion object {
+        const val END_USED = 0
+        const val END_MISMATCH = 1
+        const val END_CANCELLED = 2
+        const val END_EXPIRED = 3
+        private val MAGIC = byteArrayOf('R'.code.toByte(), 'L'.code.toByte(), 'E'.code.toByte(), 1)
+        fun encode(c: CodeEnd): ByteArray = Bin.write { w -> w.write(MAGIC); w.id(c.id); w.writeByte(c.end); w.bytesOpt(c.pairing?.let { LinkBytes.unhex(it, LinkIds.BYTES) }, LinkIds.BYTES); w.writeLong(c.until) }
+        fun decode(b: ByteArray): CodeEnd = Bin.read(b) { r ->
+            r.magic(MAGIC)
+            val id = r.id(); val end = r.readUnsignedByte(); val pairing = r.bytesOpt(LinkIds.BYTES)?.let { LinkBytes.hex(it) }
+            if (end !in END_USED..END_EXPIRED || (end == END_USED) != (pairing != null) || (pairing != null && !LinkIds.isId(pairing))) Bin.bad()
+            CodeEnd(id, end, pairing, r.readLong())
+        }
+    }
+}
+
+/** r2r-pair-walkthrough F4: one pairing's walk on this phone (core PairWalk's fields, by index), kept out of backups as all :link state is. */
+class WalkRecord(val pairing: String, val role: Int, var step: Int, var mine: Int, var mineAt: Long, var theirStep: Int, var theirAnswer: Int, val started: Long) {
+    override fun toString(): String = "WalkRecord(step=$step)" // l10n: not text (toString for logs and tests)
+
+    companion object {
+        private val MAGIC = byteArrayOf('R'.code.toByte(), 'L'.code.toByte(), 'W'.code.toByte(), 1)
+        fun encode(w: WalkRecord): ByteArray = Bin.write { o ->
+            o.write(MAGIC); o.id(w.pairing); o.writeByte(w.role); o.writeByte(w.step); o.writeByte(w.mine + 1); o.writeLong(w.mineAt)
+            o.writeByte(w.theirStep + 1); o.writeByte(w.theirAnswer + 1); o.writeLong(w.started)
+        }
+        fun decode(b: ByteArray): WalkRecord = Bin.read(b) { r ->
+            r.magic(MAGIC)
+            WalkRecord(r.id(), r.readUnsignedByte(), r.readUnsignedByte(), r.readUnsignedByte() - 1, r.readLong(), r.readUnsignedByte() - 1, r.readUnsignedByte() - 1, r.readLong())
+        }
+    }
+}
+
+/** r2r-pair-walkthrough F7: when (epoch seconds) the other phone's Robot switched a pairing to Anonymous. */
+object SwitchedRecord {
+    private val MAGIC = byteArrayOf('R'.code.toByte(), 'L'.code.toByte(), 'S'.code.toByte(), 1)
+    fun encode(at: Long): ByteArray = Bin.write { w -> w.write(MAGIC); w.writeLong(at) }
+    fun decode(b: ByteArray): Long = Bin.read(b) { r -> r.magic(MAGIC); r.readLong().also { if (it < 0) Bin.bad() } }
+}
+
 class LinkStateStore(private val records: LinkRecords) {
     val pairings = LinkedHashMap<String, PairingRecord>()
     val replay = HashMap<String, ReplayWindow>()
@@ -369,6 +418,12 @@ class LinkStateStore(private val records: LinkRecords) {
     val inboxShare = HashMap<String, Int>()
     val outbox = LinkedHashMap<String, OutboxItem>()
     val codes = LinkedHashMap<String, CodeRecord>()
+    /** r2r-pair-walkthrough F4: what became of each code you made, by its id (replaces the in-memory outcomes). */
+    val codeEnds = LinkedHashMap<String, CodeEnd>()
+    /** r2r-pair-walkthrough F4: each pairing's walk on this phone, by pairing id. */
+    val walks = LinkedHashMap<String, WalkRecord>()
+    /** r2r-pair-walkthrough F7: when the other phone's Robot switched each pairing to Anonymous, by pairing id. */
+    val switched = LinkedHashMap<String, Long>()
     val spool = LinkedHashMap<String, SpoolItem>()
     val blocked = LinkedHashMap<String, BlockRecord>()
     /** L6: the desk's lines (core DeskEntry), by request id (a "Not now"'s own id). */
@@ -395,8 +450,12 @@ class LinkStateStore(private val records: LinkRecords) {
                 LinkPurpose.PAIRING -> PairingRecord.decode(v).also { if (it.id != k.id) Bin.bad() }.let { pairings[it.id] = it }
                 LinkPurpose.REPLAY -> replay[k.id] = ReplayWindow.decode(v) ?: Bin.bad()
                 LinkPurpose.LIST_RATE -> listRate[k.id] = v
+                LinkPurpose.SENT_CAPS -> { if (v.size != LinkCaps.BITMAP) Bin.bad(); sentStored[k.id] = v.copyOf() }
                 LinkPurpose.INBOX_SHARE -> inboxShare.putAll(InboxShare.decode(v))
                 LinkPurpose.OUTBOX -> OutboxItem.decode(v).also { if (it.id != k.id) Bin.bad() }.let { outbox[it.id] = it }
+                LinkPurpose.CODE_END -> CodeEnd.decode(v).also { if (it.id != k.id) Bin.bad() }.let { codeEnds[it.id] = it }
+                LinkPurpose.WALK -> WalkRecord.decode(v).also { if (it.pairing != k.id) Bin.bad() }.let { walks[it.pairing] = it }
+                LinkPurpose.SWITCHED -> { if (!LinkIds.isId(k.id)) Bin.bad(); switched[k.id] = SwitchedRecord.decode(v) }
                 LinkPurpose.CODE -> CodeRecord.decode(v).also { if (it.id != k.id) Bin.bad() }.let { codes[it.id] = it }
                 LinkPurpose.SPOOL -> SpoolItem.decode(v).also { if (it.id != k.id) Bin.bad() }.let { spool[it.id] = it }
                 LinkPurpose.TOR -> tor = TorRecord.decode(v)
@@ -415,9 +474,17 @@ class LinkStateStore(private val records: LinkRecords) {
         } catch (_: RuntimeException) {
             throw LinkStateException(LinkStateProblem.DAMAGED)
         }
+        for ((id, b) in sentStored) pairings[id]?.sentCaps = b.copyOf()
     }
 
-    fun put(p: PairingRecord) { records.write(RecordKey(LinkPurpose.PAIRING, p.id), PairingRecord.encode(p)); pairings[p.id] = p }
+    fun put(p: PairingRecord) { records.write(RecordKey(LinkPurpose.PAIRING, p.id), PairingRecord.encode(p)); pairings[p.id] = p; putSent(p) }
+    /** rem-5-c: [PairingRecord.sentCaps] as its own record, written or deleted only when it changed. */
+    private val sentStored = HashMap<String, ByteArray>()
+    private fun putSent(p: PairingRecord) {
+        val s = p.sentCaps; val was = sentStored[p.id]
+        if (s == null) { if (was != null) { records.delete(RecordKey(LinkPurpose.SENT_CAPS, p.id)); sentStored.remove(p.id) } }
+        else if (was == null || !was.contentEquals(s)) { records.write(RecordKey(LinkPurpose.SENT_CAPS, p.id), s.copyOf()); sentStored[p.id] = s.copyOf() }
+    }
     fun putReplay(pairing: String, w: ReplayWindow) { records.write(RecordKey(LinkPurpose.REPLAY, pairing), w.encode()); replay[pairing] = w }
     fun putInboxShare(share: Map<String, Int>) {
         val key = RecordKey(LinkPurpose.INBOX_SHARE, RecordKey.ZERO)
@@ -444,6 +511,8 @@ class LinkStateStore(private val records: LinkRecords) {
 
     fun deletePairing(id: String) {
         records.delete(RecordKey(LinkPurpose.PAIRING, id)); pairings.remove(id)
+        if (sentStored.remove(id) != null) records.delete(RecordKey(LinkPurpose.SENT_CAPS, id))
+        deleteWalk(id)
         records.delete(RecordKey(LinkPurpose.REPLAY, id)); replay.remove(id)
         records.delete(RecordKey(LinkPurpose.LIST_RATE, id)); listRate.remove(id)
         for (o in outbox.values.filter { it.pairing == id }) deleteOutbox(o.id)
@@ -451,11 +520,18 @@ class LinkStateStore(private val records: LinkRecords) {
     /** An ENDED note keeps its record: its replay window and outbox go. */
     fun deleteTraffic(id: String) {
         records.delete(RecordKey(LinkPurpose.REPLAY, id)); replay.remove(id)
+        pairings[id]?.sentCaps = null; if (sentStored.remove(id) != null) records.delete(RecordKey(LinkPurpose.SENT_CAPS, id))
         records.delete(RecordKey(LinkPurpose.LIST_RATE, id)); listRate.remove(id)
         for (o in outbox.values.filter { it.pairing == id }) deleteOutbox(o.id)
     }
     fun deleteOutbox(id: String) { records.delete(RecordKey(LinkPurpose.OUTBOX, id)); outbox.remove(id) }
     fun deleteCode(id: String) { records.delete(RecordKey(LinkPurpose.CODE, id)); codes.remove(id) }
+    fun put(e: CodeEnd) { records.write(RecordKey(LinkPurpose.CODE_END, e.id), CodeEnd.encode(e)); codeEnds[e.id] = e }
+    fun deleteCodeEnd(id: String) { records.delete(RecordKey(LinkPurpose.CODE_END, id)); codeEnds.remove(id) }
+    fun put(w: WalkRecord) { records.write(RecordKey(LinkPurpose.WALK, w.pairing), WalkRecord.encode(w)); walks[w.pairing] = w }
+    fun deleteWalk(pairing: String) { records.delete(RecordKey(LinkPurpose.WALK, pairing)); walks.remove(pairing) }
+    fun putSwitched(pairing: String, at: Long) { records.write(RecordKey(LinkPurpose.SWITCHED, pairing), SwitchedRecord.encode(at)); switched[pairing] = at }
+    fun deleteSwitched(pairing: String) { records.delete(RecordKey(LinkPurpose.SWITCHED, pairing)); switched.remove(pairing) }
     fun deleteSpool(id: String) { records.delete(RecordKey(LinkPurpose.SPOOL, id)); spool.remove(id) }
     fun deleteBlock(id: String) { records.delete(RecordKey(LinkPurpose.BLOCKED, id)); blocked.remove(id) }
     fun deleteListShare(r: app.heyrobot.core.link.ListShareRec) = app.heyrobot.core.link.ListShareRec.key(r.pairing, r.list).let { k -> records.delete(RecordKey(LinkPurpose.LIST_SHARE, k)); listShares.remove(k) }

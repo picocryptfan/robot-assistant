@@ -180,7 +180,7 @@ ONIONWRAPPER_ANDROID_SHA256=049ea14bd3329b441a3bd4ae33d67356c8ca70b5eb094e061566
 LITERTLM_VERSION=$(sed -n "s/.*litertlm-android:\([0-9][0-9.]*\).*/\1/p" "$ROBOT/brain/build.gradle" | head -1)
 LITERT_NPU_VERSION=$(sed -n "s/.*litert-npu-runtime-google-tensor:\([0-9][0-9.]*\).*/\1/p" "$ROBOT/brain/build.gradle" | head -1)
 GRAPHICS_PATH_VERSION=$(sed -n 's/.*name="graphics-path" version="\([^"]*\)".*/\1/p' "$ROBOT/gradle/verification-metadata.xml" | head -1)
-ROBOT_FILES="build.gradle mt/src/main/cpp brain/src/main/cpp tools/build_robotmt.sh tools/build_llama.sh wiki/src/main/cpp tools/build_libzim.sh tools/fetch_third_party.sh tools/make_source_bundle.sh tools/build_sherpa.sh tools/espeak_bounds_check.sh third_party/patches link/build.gradle link/src/main/java/app/heyrobot/r2r/TorRuntime.kt tools/fetch_libsignal.sh tools/fetch_link_deps.sh tools/build_lyrebird.sh third_party/$LIBSIGNAL_PINS third_party/link-carriers.sha256"
+ROBOT_FILES="build.gradle mt/src/main/cpp brain/src/main/cpp tools/build_robotmt.sh tools/build_llama.sh wiki/src/main/cpp tools/build_libzim.sh tools/fetch_third_party.sh tools/make_source_bundle.sh tools/lib.sh tools/build_sherpa.sh tools/espeak_bounds_check.sh third_party/patches link/build.gradle link/src/main/java/app/heyrobot/r2r/TorRuntime.kt tools/fetch_libsignal.sh tools/fetch_link_deps.sh tools/build_lyrebird.sh third_party/$LIBSIGNAL_PINS third_party/link-carriers.sha256"
 
 # Every native library the APK may hold and where its source is: file name | licence | a path in this archive (a shell
 # pattern) or "upstream: ..." for one not carried. A new library needs a row here: --check-apk, verify_apk.sh and every run
@@ -239,6 +239,7 @@ if [ "$LIST" = 1 ]; then
   exit 0
 fi
 for tool in curl git sha256sum md5sum tar gzip xz unzip python3; do command -v "$tool" >/dev/null || { echo "needs $tool" >&2; exit 2; }; done
+CURL=(curl -fsSL --retry 2 --connect-timeout 20)
 
 NAME="robot-${VERSION}-third-party-sources"
 [ "$ONLY_LINK" = 0 ] || NAME="$NAME-link-only"
@@ -254,13 +255,18 @@ say() { echo "== $*" >&2; }
 sha() { sha256sum "$1" | cut -d' ' -f1; }
 
 # git archive of [commit] of [repo] (fetched by [ref]), checked by its commit id; written to [out] as tar.gz.
+# A fresh shallow fetch of REF from REPO into DIR, stopped unless it is the pinned COMMIT.
+git_fetch_pinned() {
+  local dir=$1 repo=$2 ref=$3 commit=$4 got
+  rm -rf "$dir"; git init -q "$dir"
+  git -C "$dir" fetch -q --depth 1 "$repo" "$ref"
+  got=$(git -C "$dir" rev-parse 'FETCH_HEAD^{commit}')
+  [ "$got" = "$commit" ] || { echo "$repo $ref is $got, not the pinned $commit" >&2; exit 1; }
+}
 git_archive() {
   local repo=$1 ref=$2 commit=$3 prefix=$4 out=$5 dir
   dir="$WORK/git/$(basename "$out" .tar.gz)"
-  rm -rf "$dir"; git init -q "$dir"
-  git -C "$dir" fetch -q --depth 1 "$repo" "$ref"
-  local got; got=$(git -C "$dir" rev-parse 'FETCH_HEAD^{commit}')
-  [ "$got" = "$commit" ] || { echo "$repo $ref is $got, not the pinned $commit" >&2; exit 1; }
+  git_fetch_pinned "$dir" "$repo" "$ref" "$commit"
   git -C "$dir" archive --format=tar --prefix="$prefix/" "$commit" | gzip -n -9 > "$out"
   rm -rf "$dir"
 }
@@ -270,10 +276,7 @@ git_archive() {
 git_tar() {
   local repo=$1 ref=$2 commit=$3 prefix=$4 want=$5 out=$6 dir got
   dir="$WORK/git/$(basename "$out" .tar)"
-  rm -rf "$dir"; git init -q "$dir"
-  git -C "$dir" fetch -q --depth 1 "$repo" "$ref"
-  got=$(git -C "$dir" rev-parse 'FETCH_HEAD^{commit}')
-  [ "$got" = "$commit" ] || { echo "$repo $ref is $got, not the pinned $commit" >&2; exit 1; }
+  git_fetch_pinned "$dir" "$repo" "$ref" "$commit"
   if [ "$prefix" = - ]; then git -C "$dir" archive --format=tar "$commit" > "$out"
   else git -C "$dir" archive --format=tar --prefix="$prefix/" "$commit" > "$out"; fi
   got=$(sha "$out")
@@ -287,10 +290,10 @@ built_sha() { if [ -f "$ROBOT/$1/src/main/jniLibs/arm64-v8a/$2" ]; then echo "\`
 # A file on Maven Central, checked against its pin and Central's own .sha256.
 central_file() {
   local rel=$1 want=$2 out=$3 got published
-  curl -fsSL --retry 2 --connect-timeout 20 --max-time 1800 -o "$out" "$MAVEN_CENTRAL/$rel"
+  "${CURL[@]}" --max-time 1800 -o "$out" "$MAVEN_CENTRAL/$rel"
   got=$(sha "$out")
   [ "$got" = "$want" ] || { echo "SHA-256 MISMATCH $rel: $got != $want" >&2; exit 1; }
-  published=$(curl -fsSL --retry 2 --connect-timeout 20 --max-time 120 "$MAVEN_CENTRAL/$rel.sha256" | tr -d ' \n' | cut -c1-64)
+  published=$("${CURL[@]}" --max-time 120 "$MAVEN_CENTRAL/$rel.sha256" | tr -d ' \n' | cut -c1-64)
   [ "$published" = "$want" ] || { echo "Central's $(basename "$rel").sha256 says $published, the pin $want" >&2; exit 1; }
 }
 
@@ -299,7 +302,7 @@ carrier_binary() {
   local rel=$1 lib=$2 out=$3 jar got
   jar="$WORK/$(basename "$rel")"
   if [ -f "$ROBOT/third_party/maven-link/$rel" ]; then cp "$ROBOT/third_party/maven-link/$rel" "$jar"
-  else curl -fsSL --retry 2 --connect-timeout 20 --max-time 1800 -o "$jar" "$MAVEN_CENTRAL/$rel"; fi
+  else "${CURL[@]}" --max-time 1800 -o "$jar" "$MAVEN_CENTRAL/$rel"; fi
   got=$(sha "$jar")
   [ "$got" = "$(carrier_pin "$rel")" ] || { echo "$rel is $got, not its pin in third_party/link-carriers.sha256" >&2; exit 1; }
   unzip -p "$jar" "arm64-v8a/$lib" > "$out"
@@ -308,7 +311,9 @@ carrier_binary() {
   rm -f "$jar"
 }
 
-row() { printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$(sha "$STAGE/$1")" "$2" "$3" "$4" >> "$MANIFEST"; }
+# A manifest row: FILE (under $STAGE) SOURCE PIN CHECKED [SHA], SHA by default the file's own (a pin already checked
+# saves rehashing a big tarball).
+row() { printf '%s\t%s\t%s\t%s\t%s\n' "$1" "${5:-$(sha "$STAGE/$1")}" "$2" "$3" "$4" >> "$MANIFEST"; }
 
 # The checks Python does better than shell: `lock` (the vendored crates against Cargo.lock) and `lyrebird` (the vendored
 # tree against the commit and the modules liblyrebird.so's build information names).
@@ -457,7 +462,7 @@ link_sources() {
   say "cargo $CARGO_VERSION, to vendor libsignal's crates"
   [ "$(uname -sm)" = "Linux x86_64" ] || { echo "the pinned cargo is for x86-64 Linux" >&2; exit 2; }
   tool="$WORK/cargo.tar.xz"
-  curl -fsSL --retry 2 --connect-timeout 20 --max-time 1800 -o "$tool" "$CARGO_URL"
+  "${CURL[@]}" --max-time 1800 -o "$tool" "$CARGO_URL"
   [ "$(sha "$tool")" = "$CARGO_TAR_SHA256" ] || { echo "SHA-256 MISMATCH $CARGO_URL" >&2; exit 1; }
   rm -rf "$WORK/cargo"; mkdir -p "$WORK/cargo"
   tar -xJf "$tool" -C "$WORK/cargo" --strip-components=1; rm -f "$tool"
@@ -501,7 +506,7 @@ link_sources() {
   row "$src" "$LYREBIRD_GIT" "lyrebird $LYREBIRD_VERSION: commit $LYREBIRD_COMMIT, with third_party/patches/lyrebird-$LYREBIRD_VERSION-deps.patch and vendor/ (the modules read from the pinned liblyrebird.so)" "files against the commit; vendored files against each module's zip and its h1:"
   row lyrebird/go-modules.tsv "made here from liblyrebird.so's build information" "-" "-"
   out="lyrebird/go$GO_VERSION.src.tar.gz"
-  curl -fsSL --retry 2 --connect-timeout 20 --max-time 1800 -o "$STAGE/$out" "https://go.dev/dl/go$GO_VERSION.src.tar.gz"
+  "${CURL[@]}" --max-time 1800 -o "$STAGE/$out" "https://go.dev/dl/go$GO_VERSION.src.tar.gz"
   [ "$(sha "$STAGE/$out")" = "$GO_SRC_SHA256" ] || { echo "SHA-256 MISMATCH $out" >&2; exit 1; }
   row "$out" "https://go.dev/dl/go$GO_VERSION.src.tar.gz" "go$GO_VERSION, the version in liblyrebird.so's build information" "sha256 (pinned, go.dev's)"
   LINK_TABLE="$LINK_TABLE| lyrebird $LYREBIRD_VERSION (commit \`$LYREBIRD_COMMIT\`) and its Go modules | \`$src\`, \`lyrebird/go-modules.tsv\` | The tree \`tools/build_lyrebird.sh\` builds \`liblyrebird.so\` from, with \`vendor/\`; checked against that library's own build information |
@@ -535,7 +540,7 @@ native_rows() {
         elif [ "$WITH_LLAMA" = 0 ] && [ "$l" = librobot_llama.so ]; then where="upstream: $LLAMA_GIT tag $LLAMA_TAG, left out with --without-llama"
         else compgen -G "$STAGE/$where" >/dev/null || { echo "$l: its source $where isn't in the archive" >&2; exit 1; }; fi ;;
     esac
-    printf '%s\t%s\t%s\t%s\t%s\n' "lib/arm64-v8a/$l (in the APK)" "-" "$where" "$lic" "source named" >> "$MANIFEST"
+    row "lib/arm64-v8a/$l (in the APK)" "$where" "$lic" "source named" "-"
     NATIVE_TABLE="$NATIVE_TABLE| \`$l\` | $lic | \`$where\` |
 "
   done <<<"$NATIVE_SOURCES"
@@ -571,7 +576,7 @@ fi
 say "sherpa-onnx $SHERPA_VERSION ($SHERPA_COMMIT)"
 SHERPA_TGZ="$STAGE/sherpa-onnx-$SHERPA_VERSION.tar.gz"
 git_archive "$SHERPA_REPO" "$SHERPA_COMMIT" "$SHERPA_COMMIT" "sherpa-onnx-$SHERPA_VERSION" "$SHERPA_TGZ"
-printf '%s\t%s\t%s\t%s\t%s\n' "$(basename "$SHERPA_TGZ")" "$(sha "$SHERPA_TGZ")" "$SHERPA_REPO" "commit $SHERPA_COMMIT (tag v$SHERPA_VERSION)" "git commit id" >> "$MANIFEST"
+row "$(basename "$SHERPA_TGZ")" "$SHERPA_REPO" "commit $SHERPA_COMMIT (tag v$SHERPA_VERSION)" "git commit id"
 SRC="$WORK/sherpa-src"
 rm -rf "$SRC"; mkdir -p "$SRC"
 tar -xzf "$SHERPA_TGZ" -C "$SRC" --strip-components=1
@@ -604,11 +609,11 @@ while IFS='|' read -r name file var repo ref commit; do
     base=$(basename "${u%%\?*}")
     case "$base" in "$name"*) ;; *) base="$name-${base#v}" ;; esac
     dest="$STAGE/deps/$base"
-    if curl -fsSL --retry 2 --connect-timeout 20 --max-time 1800 -o "$dest" "$u" 2>/dev/null && [ "$(sha "$dest")" = "$want" ]; then got="$dest"; break; fi
+    if "${CURL[@]}" --max-time 1800 -o "$dest" "$u" 2>/dev/null && [ "$(sha "$dest")" = "$want" ]; then got="$dest"; break; fi
     rm -f "$dest"
   done
   if [ -n "$got" ]; then
-    printf '%s\t%s\t%s\t%s\t%s\n' "deps/$(basename "$got")" "$want" "$url" "sha256 $want in sherpa-onnx's $file" "sha256 (pinned)" >> "$MANIFEST"
+    row "deps/$(basename "$got")" "$url" "sha256 $want in sherpa-onnx's $file" "sha256 (pinned)" "$want"
     DEPS_TABLE="$DEPS_TABLE| $name | \`deps/$(basename "$got")\` | the archive sherpa-onnx pins (SHA-256 checked) |
 "
   else
@@ -616,7 +621,7 @@ while IFS='|' read -r name file var repo ref commit; do
     say "$name: archive unreachable, taking $repo $ref from git"
     out="$STAGE/deps/$name-git-${commit:0:12}.tar.gz"
     git_archive "$repo" "$ref" "$commit" "$name-${commit:0:12}" "$out"
-    printf '%s\t%s\t%s\t%s\t%s\n' "deps/$(basename "$out")" "$(sha "$out")" "$repo" "$ref = commit $commit (the same source as the archive sherpa-onnx pins, $url, sha256 $want, which this machine couldn't download)" "git commit id" >> "$MANIFEST"
+    row "deps/$(basename "$out")" "$repo" "$ref = commit $commit (the same source as the archive sherpa-onnx pins, $url, sha256 $want, which this machine couldn't download)" "git commit id"
     DEPS_TABLE="$DEPS_TABLE| $name | \`deps/$(basename "$out")\` | \`git archive\` of $ref (commit \`$commit\`); sherpa-onnx's pinned archive \`$url\` (SHA-256 \`$want\`) holds the same source |
 "
   fi
@@ -627,7 +632,7 @@ if [ "$WITH_ORT" = 1 ]; then
   say "onnxruntime $ORT_VERSION ($ORT_COMMIT)"
   ORT_TGZ="$STAGE/onnxruntime-$ORT_VERSION.tar.gz"
   git_archive "$ORT_REPO" "refs/tags/v$ORT_VERSION" "$ORT_COMMIT" "onnxruntime-$ORT_VERSION" "$ORT_TGZ"
-  printf '%s\t%s\t%s\t%s\t%s\n' "$(basename "$ORT_TGZ")" "$(sha "$ORT_TGZ")" "$ORT_REPO" "tag v$ORT_VERSION = commit $ORT_COMMIT" "git commit id" >> "$MANIFEST"
+  row "$(basename "$ORT_TGZ")" "$ORT_REPO" "tag v$ORT_VERSION = commit $ORT_COMMIT" "git commit id"
   ORT_ROW="| ONNX Runtime $ORT_VERSION | \`onnxruntime-$ORT_VERSION.tar.gz\` | \`git archive\` of tag v$ORT_VERSION (commit \`$ORT_COMMIT\`) |"
 else
   ORT_ROW="| ONNX Runtime $ORT_VERSION | not in this archive | $ORT_REPO, tag v$ORT_VERSION (commit \`$ORT_COMMIT\`) |"
@@ -639,7 +644,7 @@ while read -r name repo commit want dir; do
   say "mt/$name ($commit)"
   out="$STAGE/mt/$name-${commit:0:12}.tar"
   git_tar "$repo" "$commit" "$commit" - "$want" "$out"
-  printf '%s\t%s\t%s\t%s\t%s\n' "mt/$(basename "$out")" "$want" "$repo" "commit $commit (tools/build_robotmt.sh; unpacked at $dir in slimt's tree)" "git commit id and sha256 (pinned)" >> "$MANIFEST"
+  row "mt/$(basename "$out")" "$repo" "commit $commit (tools/build_robotmt.sh; unpacked at $dir in slimt's tree)" "git commit id and sha256 (pinned)" "$want"
   MT_TABLE="$MT_TABLE| $name | \`mt/$(basename "$out")\` | $repo at \`$commit\`, unpacked at \`$dir\` of slimt's tree |
 "
 done <<<"$MT_SOURCES"
@@ -651,14 +656,14 @@ if [ "$WITH_LLAMA" = 1 ]; then
   say "llama.cpp $LLAMA_TAG ($LLAMA_COMMIT)"
   out="$STAGE/llama/llama.cpp-$LLAMA_TAG.tar"
   git_tar "$LLAMA_GIT" "refs/tags/$LLAMA_TAG" "$LLAMA_COMMIT" "llama.cpp-$LLAMA_TAG" "$LLAMA_TAR_SHA256" "$out"
-  printf '%s\t%s\t%s\t%s\t%s\n' "llama/$(basename "$out")" "$LLAMA_TAR_SHA256" "$LLAMA_GIT" "tag $LLAMA_TAG = commit $LLAMA_COMMIT (tools/build_llama.sh)" "git commit id and sha256 (pinned)" >> "$MANIFEST"
+  row "llama/$(basename "$out")" "$LLAMA_GIT" "tag $LLAMA_TAG = commit $LLAMA_COMMIT (tools/build_llama.sh)" "git commit id and sha256 (pinned)" "$LLAMA_TAR_SHA256"
   LLAMA_TABLE="| llama.cpp $LLAMA_TAG (with ggml) | \`llama/$(basename "$out")\` | \`git archive\` of tag $LLAMA_TAG (commit \`$LLAMA_COMMIT\`), the tar tools/build_llama.sh checks |
 "
   say "KleidiAI $KLEIDIAI_TAG"
   out="$STAGE/llama/kleidiai-$KLEIDIAI_TAG-src.tar.gz"
-  if curl -fsSL --retry 2 --connect-timeout 20 --max-time 1800 -o "$out" "$KLEIDIAI_URL" 2>/dev/null && [ "$(sha "$out")" = "$KLEIDIAI_TGZ_SHA256" ] \
+  if "${CURL[@]}" --max-time 1800 -o "$out" "$KLEIDIAI_URL" 2>/dev/null && [ "$(sha "$out")" = "$KLEIDIAI_TGZ_SHA256" ] \
       && [ "$(md5sum "$out" | cut -d' ' -f1)" = "$KLEIDIAI_TGZ_MD5" ]; then
-    printf '%s\t%s\t%s\t%s\t%s\n' "llama/$(basename "$out")" "$KLEIDIAI_TGZ_SHA256" "$KLEIDIAI_URL" "release $KLEIDIAI_TAG (llama.cpp's ggml-cpu CMake names it)" "sha256 and md5 (pinned)" >> "$MANIFEST"
+    row "llama/$(basename "$out")" "$KLEIDIAI_URL" "release $KLEIDIAI_TAG (llama.cpp's ggml-cpu CMake names it)" "sha256 and md5 (pinned)" "$KLEIDIAI_TGZ_SHA256"
     LLAMA_TABLE="$LLAMA_TABLE| KleidiAI $KLEIDIAI_TAG | \`llama/$(basename "$out")\` | its release tarball, the one llama.cpp's CMake fetches (SHA-256 and MD5 checked) |
 "
   else
@@ -666,7 +671,7 @@ if [ "$WITH_LLAMA" = 1 ]; then
     say "KleidiAI: release tarball unreachable, taking $KLEIDIAI_TAG from git"
     out="$STAGE/llama/kleidiai-$KLEIDIAI_TAG.tar"
     git_tar "$KLEIDIAI_GIT" "refs/tags/$KLEIDIAI_TAG" "$KLEIDIAI_COMMIT" "kleidiai-$KLEIDIAI_TAG" "$KLEIDIAI_TAR_SHA256" "$out"
-    printf '%s\t%s\t%s\t%s\t%s\n' "llama/$(basename "$out")" "$KLEIDIAI_TAR_SHA256" "$KLEIDIAI_GIT" "tag $KLEIDIAI_TAG = commit $KLEIDIAI_COMMIT (the release tarball couldn't be downloaded)" "git commit id and sha256 (pinned)" >> "$MANIFEST"
+    row "llama/$(basename "$out")" "$KLEIDIAI_GIT" "tag $KLEIDIAI_TAG = commit $KLEIDIAI_COMMIT (the release tarball couldn't be downloaded)" "git commit id and sha256 (pinned)" "$KLEIDIAI_TAR_SHA256"
     LLAMA_TABLE="$LLAMA_TABLE| KleidiAI $KLEIDIAI_TAG | \`llama/$(basename "$out")\` | \`git archive\` of tag $KLEIDIAI_TAG (commit \`$KLEIDIAI_COMMIT\`), the same source as its release tarball |
 "
   fi
@@ -679,9 +684,9 @@ while read -r line; do
   eval "set -- ${line#fetch }"
   say "wiki/$1"
   if [ -f "$ROBOT/wiki/native/src/$1" ] && [ "$(sha "$ROBOT/wiki/native/src/$1")" = "$3" ]; then cp "$ROBOT/wiki/native/src/$1" "$STAGE/wiki/$1"
-  else curl -fsSL --retry 2 --connect-timeout 20 --max-time 1800 -o "$STAGE/wiki/$1" "$2"; fi
+  else "${CURL[@]}" --max-time 1800 -o "$STAGE/wiki/$1" "$2"; fi
   [ "$(sha "$STAGE/wiki/$1")" = "$3" ] || { echo "wiki/$1: sha256 $(sha "$STAGE/wiki/$1"), tools/build_libzim.sh pins $3" >&2; exit 1; }
-  printf '%s\t%s\t%s\t%s\t%s\n' "wiki/$1" "$3" "$2" "release archive (tools/build_libzim.sh)" "sha256 (pinned)" >> "$MANIFEST"
+  row "wiki/$1" "$2" "release archive (tools/build_libzim.sh)" "sha256 (pinned)" "$3"
   WIKI_TABLE="$WIKI_TABLE| ${1%%.t*} | \`wiki/$1\` | its release archive, $2, the one tools/build_libzim.sh checks |
 "
 done <<<"$WIKI_FETCH"
@@ -692,7 +697,7 @@ ROBOT_TGZ="$STAGE/robot/robot-native-${ROBOT_COMMIT:0:12}.tar.gz"
 # shellcheck disable=SC2086
 (cd "$ROBOT" && tar --sort=name --mtime='@0' --owner=0 --group=0 --numeric-owner -cf - $ROBOT_FILES) | gzip -n -9 > "$ROBOT_TGZ"
 [ -z "$(git -C "$ROBOT" status --porcelain -- $ROBOT_FILES 2>/dev/null)" ] && ROBOT_STATE="as committed" || ROBOT_STATE="with uncommitted changes"
-printf '%s\t%s\t%s\t%s\t%s\n' "robot/$(basename "$ROBOT_TGZ")" "$(sha "$ROBOT_TGZ")" "Robot's repository" "commit $ROBOT_COMMIT, $ROBOT_STATE: $ROBOT_FILES" "-" >> "$MANIFEST"
+row "robot/$(basename "$ROBOT_TGZ")" "Robot's repository" "commit $ROBOT_COMMIT, $ROBOT_STATE: $ROBOT_FILES" "-"
 MT_SHIPPED=$(built_sha mt librobotmt.so)
 SHERPA_SHIPPED=$(built_sha voice libsherpa-onnx-jni.so)
 LLAMA_SHIPPED=$(built_sha brain librobot_llama.so)

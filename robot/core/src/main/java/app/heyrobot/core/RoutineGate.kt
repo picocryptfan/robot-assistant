@@ -105,6 +105,8 @@ data class RoutineSettings(
     val briefEnabled: Boolean = false,
     /** `briefItems`, in the order spoken. */
     val briefItems: List<BriefItem> = BriefItem.DEFAULTS,
+    /** Idea 33: the parts you left out from the home page's card (none); Settings › Routines puts them back. */
+    val briefLeftOut: Set<BriefItem> = emptySet(),
     /** `briefLock`. */
     val briefLock: BriefLock = BriefLock.TIME_WEATHER,
     /** `briefFinishOnUnlock`: the held part continues when you unlock soon after ([RoutineGate.resumes]). */

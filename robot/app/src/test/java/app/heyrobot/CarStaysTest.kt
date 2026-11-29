@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot
 
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -11,7 +13,7 @@ import java.io.File
  * screen's opener (CarSplitOpen), and when Android puts it over the car screen anyway, the car screen comes back and says so.
  */
 class CarStaysTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.let { if (File(it, "app").isDirectory) it else it.parentFile }
+    private val root: File = Repo.root
     private fun code(path: String) = Source.strip(File(root, "app/src/main/java/app/heyrobot/assistant/$path").readText(), keepStrings = false)
     /** fix-car-133: with its strings, for a pin that names one ([code] blanks them). */
     private fun withStrings(path: String) = Source.strip(File(root, "app/src/main/java/app/heyrobot/assistant/$path").readText(), keepStrings = true)
@@ -24,7 +26,7 @@ class CarStaysTest {
     }
 
     @Test fun aRouteByVoiceOpensBesideTheCarScreen() {
-        val nav = code("handsfree/PanelHandsFree.kt").substringAfter("MapsApps.route(app, here, CarNavigate.HERE.get(lang), to.lat to to.lon, to.label)").substringBefore("CarModeController.routeOpened()")
+        val nav = code("handsfree/PanelHandsFree.kt").substringAfter("MapsApps.route(app, to.lat to to.lon, to.label)").substringBefore("CarModeController.routeOpened()")
         assertTrue(nav.contains("CarModeController.openBeside(i) ?:"))
     }
 
@@ -244,4 +246,19 @@ class CarStaysTest {
         assertTrue(line.contains("once you're parked") && line.contains("l'auto stationnée") && !line.contains("tap") && !line.contains("touche"))
     }
 
+
+    // check-polish-mkt-3-c: since M-3.1 your maps app opens the place (Organic Maps' card, Route to from where you are),
+    // so the footer of Settings › Car mode promises no route preview and no Start, and the car screen's tile after a
+    // navigate says "Back to map", not directions that may not run yet. Fails on 7e11e6566 at its first line.
+    @Test fun theFooterAndTheTileClaimNoRouteBeforeThereIsOne() {
+        val en = res("values/strings_handsfree.xml")
+        val fr = res("values-fr-rCA/strings_handsfree.xml")
+        fun line(xml: String, name: String) = Regex("<string name=\"$name\">(.*?)</string>").find(xml)!!.groupValues[1]
+        assertTrue(line(en, "car_footer").contains("Navigation opens the place in your maps app."))
+        assertTrue(line(fr, "car_footer").contains("La navigation ouvre le lieu dans ton appli de cartes."))
+        assertFalse(line(en, "car_footer").contains("route preview") || line(en, "car_footer").contains("tap Start"))
+        assertFalse(line(fr, "car_footer").contains("aperçu d’itinéraire") || line(fr, "car_footer").contains("Démarrer"))
+        assertEquals("Back to map", line(en, "car_directions"))
+        assertEquals("Retour à la carte", line(fr, "car_directions"))
+    }
 }

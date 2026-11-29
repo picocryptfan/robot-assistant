@@ -157,6 +157,7 @@ object LockEngine {
         // F116: a Robot to Robot card or answer already in the shade goes as the lock starts, from here so it goes even with :voice down.
         if (started0.isNotEmpty()) app.heyrobot.sys.LinkShade.hide(ctx)
         if (started0.isNotEmpty() && file?.settings?.forWho == LockFor.SOMEONE_ELSE) app.heyrobot.sys.LockShade.hide(ctx)
+        else app.heyrobot.sys.LockShade.back(ctx)
         timeCheck(ctx, snap, screen)
         synchronized(listeners) { listeners.toList() }.forEach { it() }
         return snap

@@ -1,9 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.skills
 
+import app.heyrobot.core.Fold
 import app.heyrobot.core.ToolName
-import java.text.Normalizer
-import java.util.Locale
 
 // Pure. Skills (docs/plans/skills-1.1-plan.md §3): a name you say, up to 3 questions with a default each, and 1 to 8 of
 // Robot's own actions, fixed when the skill is saved. A skill runs on the phone, each step through the same approval gate
@@ -305,10 +304,10 @@ data class Skill(
     val opens: Set<String> = emptySet(),
 ) {
     /** Every name it answers to, the name included, as said. */
-    val allNames: List<String> get() = (listOf(name) + namesEn + namesFr).distinctBy { SkillKey.of(it) }
+    val allNames: List<String> by lazy { (listOf(name) + namesEn + namesFr).distinctBy { SkillKey.of(it) } }
 
     /** The folded keys of [allNames]. */
-    val keys: Set<String> get() = allNames.map { SkillKey.of(it) }.filter { it.isNotEmpty() }.toSet()
+    val keys: Set<String> by lazy { allNames.map { SkillKey.of(it) }.filter { it.isNotEmpty() }.toSet() }
 
     fun param(name: String): SkillParam? = params.firstOrNull { it.name == name }
 
@@ -458,8 +457,10 @@ object SkillNumbers {
 
 /** How names are compared: folded (no accents or case), letters and digits only, single spaces. */
 object SkillKey {
-    fun of(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
-        .replace("œ", "oe").replace("æ", "ae").replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
+    private val NOT_WORD = Regex("[^\\p{L}\\p{N}]+")
+
+    fun of(s: String): String = Fold.plain(s)
+        .replace("œ", "oe").replace("æ", "ae").replace(NOT_WORD, " ").trim()
 
     fun words(s: String): List<String> = of(s).split(' ').filter { it.isNotEmpty() }
 }

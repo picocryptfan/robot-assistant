@@ -16,7 +16,7 @@ import java.security.MessageDigest
  * README's table. The local repository serves org.signal alone, and org.signal comes from nowhere else.
  */
 class LibsignalPinsTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val pinsFile = File(root, "third_party/libsignal-0.105.2.sha256")
     private val repo = File(root, "third_party/maven-local")
 

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.lock
 
+import app.heyrobot.core.Fold
 import app.heyrobot.core.i18n.Lang
-import java.text.Normalizer
 import java.time.Duration
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -42,7 +42,7 @@ object LockRouter {
     private val LEAD = Regex("""^(?:(?:hey|ok|okay|hi)\s+)?(?:robot[,!.]?\s+)?(?:(?:please|can you|could you|would you|will you|peux-tu|pourrais-tu|est-ce que tu peux|s'il te plait|stp)[,]?\s+)*""")
     private val TAIL = Regex("""[\s,]*(?:please|s'il te plait|stp|svp)?[\s.!?]*$""")
 
-    private fun plain(s: String): String = Normalizer.normalize(s.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+    private fun plain(s: String): String = Fold.marks(s.lowercase(Locale.ROOT))
         .replace('’', '\'').replace(Regex("\\s+"), " ").trim()
 
     /** The phone, as you name it. */

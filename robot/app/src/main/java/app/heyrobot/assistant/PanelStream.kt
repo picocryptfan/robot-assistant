@@ -43,6 +43,8 @@ internal class PanelStream(private val scope: CoroutineScope, private val replie
         fun refused(f: ControlRefusal.Found)
         /** Streamed text for the voice: the sentences it completes are spoken. */
         fun speak(replyId: String, text: String)
+        /** fix-20-rc1-rem-b: Robot may read your calendar (Calendar is granted). */
+        fun calendarGranted(): Boolean = false
     }
 
     /** The model side of a turn on reply [replyId]: [gen] (and [img]) to :brain through [c]. */
@@ -55,15 +57,21 @@ internal class PanelStream(private val scope: CoroutineScope, private val replie
         private val gen: BrainMsg.Generate, private val img: ByteArray?,
     ) : TurnModel {
         private var round = 0
+        /** fix-20-rc1-rem-b: this round's call is Robot's own calendar read in place of a "no access" claim: no model answers it. */
+        private var own = false
 
         override suspend fun ask(): ModelOutcome {
             currentCoroutineContext().ensureActive()
             VoiceLog.add(VoiceEvent.BRAIN_SENT, 0, if (img != null || gen.hasImage) 1 else 0)
-            return collect(c, c.request(BrainProtocol.REQ_GENERATE, gen, img), replyId, gen.text)
+            // 1.4.3: no tool has run in this turn yet, so a reply that says it changed something is held to that (ClaimGuard).
+            return collect(c, c.request(BrainProtocol.REQ_GENERATE, gen, img), replyId, gen.text, guardClaims = true,
+                calendar = app.heyrobot.core.ToolName.READ_CALENDAR.id in gen.tools && port.calendarGranted(), ownRead = { own = true })
         }
 
         override suspend fun answer(results: List<Pair<String, Map<String, Any?>>>): ModelOutcome {
             currentCoroutineContext().ensureActive()
+            // The model's round ended in text, so :brain waits for no result: its conversation goes, rebuilt next time.
+            if (own) { own = false; close(); return ModelOutcome.Done(DoneReason.END) }
             VoiceLog.add(VoiceEvent.BRAIN_SENT, ++round, 0)
             return collect(c, c.request(BrainProtocol.REQ_TOOL_RESULT, BrainMsg.ToolResult(convId, results)), replyId, gen.text)
         }
@@ -80,7 +88,10 @@ internal class PanelStream(private val scope: CoroutineScope, private val replie
     }
 
     /** One request's events ([req]: its id and its stream) into reply [replyId], until its end or the watchdog's. */
-    suspend fun collect(c: BrainClient, req: Pair<Int, Flow<BrainMsg>>, replyId: String, question: String = ""): ModelOutcome {
+    suspend fun collect(
+        c: BrainClient, req: Pair<Int, Flow<BrainMsg>>, replyId: String, question: String = "", guardClaims: Boolean = false,
+        calendar: Boolean = false, ownRead: () -> Unit = {},
+    ): ModelOutcome {
         port.reqId = req.first
         // 1.2: the model this request runs on, for its reply's numbers (BrainKeeper.measured).
         val plan = BrainKeeper.planNow()
@@ -90,6 +101,8 @@ internal class PanelStream(private val scope: CoroutineScope, private val replie
         val echo = ClockEcho()
         // 1.2.3 (bug 4): and for a "no real-time data, but" opening before an answer it knows (core LiveHedge).
         val hedge = app.heyrobot.core.LiveHedge(question)
+        // 1.4.3 (fix-model-claims-143): and, in a round no tool ran before, for a change it says it made (core ClaimGuard).
+        val claims = if (guardClaims) app.heyrobot.core.ClaimGuard(question, calendar = calendar) else null
         val t0 = SystemClock.elapsedRealtime()
         var first = -1L
         var chars = 0
@@ -118,7 +131,7 @@ internal class PanelStream(private val scope: CoroutineScope, private val replie
                             VoiceLog.add(VoiceEvent.BRAIN_FIRST, first.toInt())
                         }
                         chars += m.text.length
-                        streamText(replyId, hedge.feed(echo.feed(m.text)))
+                        streamText(replyId, hedge.feed(echo.feed(m.text)).let { claims?.feed(it) ?: it })
                     }
                     is BrainMsg.ToolCallsMsg -> calls = m.calls
                     is BrainMsg.Done -> {
@@ -138,7 +151,18 @@ internal class PanelStream(private val scope: CoroutineScope, private val replie
                 }
             }
             // A reply shorter than the hold-back window.
-            streamText(replyId, hedge.feed(echo.flush()) + hedge.flush())
+            streamText(replyId, (hedge.feed(echo.flush()) + hedge.flush()).let { claims?.feed(it) ?: it })
+            if (claims != null) {
+                streamText(replyId, claims.flush(calls = out is ModelOutcome.Calls))
+                if (claims.noAccess && out is ModelOutcome.Done) {
+                    // fix-20-rc1-rem-b: "no access to your calendar" with read_calendar offered and Calendar granted: Robot reads it.
+                    out = ModelOutcome.Calls(listOf(RawToolCall(app.heyrobot.core.ToolName.READ_CALENDAR.id, mapOf("day" to app.heyrobot.core.ClaimGuard.calendarDay(question)))))
+                    ownRead()
+                } else if (claims.claimed) {
+                    val sep = if (replies.text(replyId)?.lastOrNull()?.isWhitespace() == false) " " else ""
+                    streamText(replyId, sep + claims.honest().render(port.langs))
+                }
+            }
             // 1 Nov: a reply never names a tool (core ReplyWords); each sentence read out went through it too (speakSentence).
             replies.text(replyId)?.let { t -> app.heyrobot.core.ReplyWords.scrub(t, port.langs.say).let { if (it != t) replies.setText(replyId, it) } }
         } finally {

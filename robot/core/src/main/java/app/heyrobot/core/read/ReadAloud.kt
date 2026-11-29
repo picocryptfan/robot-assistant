@@ -88,9 +88,12 @@ object ReadAloud {
     fun panelAsk(text: String, attached: Attachment, hasPicture: Boolean, taken: Boolean, car: Boolean): Ask? =
         if (taken) null else ask(text, attached, hasPicture)?.takeUnless { car && it == Ask.CAMERA }
 
+    private val ALL_MARKS = Regex("\\p{M}+")
+    private val NON_ALNUM = Regex("[^a-z0-9]+")
+
     private fun norm(s: String): String {
-        var t = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").lowercase(Locale.ROOT)
-        t = t.replace(Regex("[^a-z0-9]+"), " ").trim()
+        var t = Normalizer.normalize(s, Normalizer.Form.NFD).replace(ALL_MARKS, "").lowercase(Locale.ROOT)
+        t = t.replace(NON_ALNUM, " ").trim()
         for (f in FILLER) t = t.removePrefix("$f ").removeSuffix(" $f").trim()
         return t
     }

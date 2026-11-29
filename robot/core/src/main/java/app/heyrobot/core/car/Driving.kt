@@ -21,8 +21,8 @@ import app.heyrobot.core.output.Utterance
 // Pure. Car mode's output: short spoken answers ("Want
 // more?" after two sentences), no long text read out, and one status line on the big-button screen. 1.0 (the user, 13
 // Oct 2026): nothing is held for when you park; what needs the screen opens as it would outside the car, since a
-// passenger may be the one asking. Navigation opens your maps app's route preview (om://route: no link starts navigation
-// by itself, so you tap Start). Music is the current player's play, pause, next and previous, sent as media keys.
+// passenger may be the one asking. Navigation opens the place in your maps app (no link starts navigation
+// by itself, so you tap Route to or Start). Music is the current player's play, pause, next and previous, sent as media keys.
 
 /** Car mode's spoken style. */
 object CarSpeech {
@@ -101,7 +101,7 @@ sealed class NavPlan {
     abstract val say: String
     abstract val kind: NavKind
 
-    /** Open [uri] (Organic Maps' route preview, or the place when Robot doesn't know where you are). */
+    /** Open [uri]: the place as a geo: link, which Organic Maps routes from My Position (M-3.1). */
     data class Route(val uri: String, override val say: String, override val kind: NavKind) : NavPlan()
     /** Hand to the nearest-place flow for [what]. */
     data class Nearest(val what: String, override val say: String) : NavPlan() { override val kind get() = NavKind.NEAREST }
@@ -116,7 +116,6 @@ object CarNavigate {
     val ROUTE_LOCKED = Line(HandsFreeStrings.routeLocked())
     val UNLOCK_TO_START = Line(HandsFreeStrings.unlockToStart())
     val PICK_IN_MAPS = Line(HandsFreeStrings.pickInMaps())
-    val HERE = Line(HandsFreeStrings.here())
 
     fun noPlace(home: Boolean, lang: Lang): String = spoken(noPlaceText(home), lang)
 
@@ -125,11 +124,11 @@ object CarNavigate {
         (if (home) HandsFreeStrings.noHome else HandsFreeStrings.noWork)("page" to UiStrings.inSettings(UiStrings.carMode))
 
     /**
-     * The plan for [dest]. [here]: the approximate position (README 0.4.0), or null. Locked: a saved place opens in a
+     * The plan for [dest]; where the phone is plays no part (M-3.1: no link carries a start point). Locked: a saved place opens in a
      * trusted session (Organic Maps' screen then waits behind the lock, EST: phone check C2); anything else says
      * "Unlock to start the route".
      */
-    fun plan(dest: NavDestination, s: CarSettings, here: Pair<Double, Double>?, locked: Boolean, trusted: Boolean, lang: Lang): NavPlan {
+    fun plan(dest: NavDestination, s: CarSettings, locked: Boolean, trusted: Boolean, lang: Lang): NavPlan {
         val saved = when (dest) {
             NavDestination.Home -> s.home ?: return NavPlan.NoPlace(noPlace(true, lang))
             NavDestination.Work -> s.work ?: return NavPlan.NoPlace(noPlace(false, lang))
@@ -141,7 +140,7 @@ object CarNavigate {
             NavDestination.Home, NavDestination.Work -> {
                 val p = saved!!
                 val kind = if (dest == NavDestination.Home) NavKind.HOME else NavKind.WORK
-                val uri = if (here != null) OrganicMapsRoute.uri(here.first, here.second, HERE.get(lang), p.lat, p.lon, p.label) else OrganicMapsRoute.geo(p.lat, p.lon, p.label)
+                val uri = OrganicMapsRoute.geo(p.lat, p.lon, p.label) // never a start point (M-3.1)
                 NavPlan.Route(uri, say, kind)
             }
             is NavDestination.Nearest -> NavPlan.Nearest(dest.what, say)

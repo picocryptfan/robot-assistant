@@ -17,7 +17,7 @@ import java.io.File
  * library itself runs only on the phone (Robolectric can't load arm64 code): this checks both sides' sources agree.
  */
 class LlamaPromptContractTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val cpp = File(root, "brain/src/main/cpp/robot_llama.cpp").readText()
     private val ipc = File(root, "brain/src/main/java/app/heyrobot/brain/LlamaIpc.kt").readText()
     private val engine = Source.strip(File(root, "brain/src/main/java/app/heyrobot/brain/LlamaEngine.kt").readText(), keepStrings = true, kotlin = true)

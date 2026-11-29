@@ -110,15 +110,15 @@ class ListsShareHandler(
 
     override fun code(pairing: String, r: LinkRequest, locked: Boolean, out: DeskOut): AckState = when (val b = r.body) {
         is LsOp -> when (rec(pairing, b.list)?.state) {
-            ListShareState.JOINED -> try {
+            // m31-1: a change from them while yours still waits is their yes (its ack may have run out on the way): joined.
+            ListShareState.JOINED, ListShareState.OFFERED -> try {
                 box.put(pairing, out.now(), app.heyrobot.core.link.requests.LinkRequests.wire(r))
+                rec(pairing, b.list)?.takeIf { it.state == ListShareState.OFFERED }?.let { st.put(it.copy(state = ListShareState.JOINED, ids = emptyList())) }
                 env.ping()
                 AckState.RECEIVED
             } catch (_: LinkStateException) {
                 AckState.BUSY
             }
-            // Their yes hasn't reached you yet: it's on its way, ahead of this on any order but a lost one.
-            ListShareState.OFFERED -> AckState.BUSY
             else -> AckState.DECLINED
         }
         is LsLeave -> {

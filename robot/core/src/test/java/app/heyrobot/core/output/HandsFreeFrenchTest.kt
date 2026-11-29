@@ -53,9 +53,9 @@ class HandsFreeFrenchTest {
         assertEquals("Appeler Martine Martin, domicile, qui finit par 0101", CallTarget.readBack(home, Lang.FR))
         assertEquals("Call Martine Martin, home, ending 0101", CallTarget.readBack(home, Lang.EN))
         // A page named aloud: Réglages, Mode auto (the voice's pause for "›").
-        assertEquals("Enregistre d’abord l’adresse de ton travail dans Réglages, Mode auto.", CarNavigate.noPlace(false, Lang.FR))
+        assertEquals("Enregistre d’abord ton lieu de travail dans Réglages, Mode auto.", CarNavigate.noPlace(false, Lang.FR))
         // On English menus the page keeps the menus' words.
-        assertEquals(f("Enregistre d'abord l'adresse de ton domicile dans ") + "Settings › Car mode.",
+        assertEquals(f("Enregistre d'abord ton domicile dans ") + "Settings › Car mode.",
             CarNavigate.noPlaceText(true).render(Langs(Lang.FR, Lang.EN, Lang.EN)))
     }
 

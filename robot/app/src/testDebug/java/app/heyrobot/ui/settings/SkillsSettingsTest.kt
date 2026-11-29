@@ -34,7 +34,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -75,13 +75,13 @@ class SkillsSettingsTest {
     fun inFrench() {
         rule.show { SkillsScreen(data(), actions(), SnackbarHostState(), onBack = {}, now = now) }
         rule.onNodeWithText("Tes compétences").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("skills_fr")
     }
 
     @Test fun theListShowsEachSkillWithItsLevelAndLastRun() {
         rule.show { SkillsScreen(data(), actions(), SnackbarHostState(), onBack = {}, now = now) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Ask first · today 17:32 · 2 of 2 done").assertExists()
         rule.onNodeWithText("Just do it · Never run").assertExists()
         rule.onRow("Heading home").performClick()
@@ -142,7 +142,7 @@ class SkillsSettingsTest {
         var s by mutableStateOf(home)
         var back = 0
         rule.show { SkillPageScreen(s, data(listOf(s, pasta)), actions { s = it }, SnackbarHostState(), onBack = { back++ }, now = now) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         // A name Robot already uses: the reason shows and Save stays off (D15).
         rule.onRow("Name").performClick()
         rule.onNode(hasText("Name") and SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).performTextReplacement("read my messages")
@@ -277,7 +277,7 @@ class SkillsSettingsTest {
     fun aStepsPageTakesAValueAQuestionAndACondition() {
         var s by mutableStateOf(tell)
         rule.show { SkillStepScreen(s, 0, withConnections(listOf(s)), actions { s = it }, SnackbarHostState(), onBack = {}) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Not set yet").assertExists()
         rule.onRow("message").performClick()
         rule.inDialog("A value you set now").performClick()

@@ -124,6 +124,14 @@ object PanelStrings : Strings("panel", area = "panel") {
         "Déverrouille ton téléphone, puis redis-le, ou ouvre Robot › {page}.")
     val feedbackUnlockSpoken = s("feedback_unlock_spoken", "Unlock your phone, then say it again.", "Déverrouille ton téléphone, puis redis-le.")
     val feedbackUnlockOpens = s("feedback_unlock_opens", "Unlock your phone and the report opens.", "Déverrouille ton téléphone et le rapport s'ouvre.")
+    val feedbackMarked = s("feedback_marked", "I kept the last 10 minutes for a report. Say “report a bug” in the next 10 minutes to see it and send it.",
+        "J'ai gardé les 10 dernières minutes pour un rapport. Dis « signaler un bogue » dans les 10 prochaines minutes pour le voir et l'envoyer.")
+    // fix-feedback-voice-log-b N3: in Car mode the mark lasts until 10 minutes after the drive; nothing sends you to the phone.
+    // fix-feedback-voice-log-c N9: the sentence says that limit (Car mode's end, FeedbackFiles.carEnded).
+    val feedbackMarkedDriving = s("feedback_marked_driving", "I kept the last 10 minutes for a report. Nothing to do now: once you've parked, say “report a bug” within 10 minutes of leaving Car mode to see it and send it. If you're still driving 8 hours from now, I won't keep it.",
+        "J'ai gardé les 10 dernières minutes pour un rapport. Rien à faire pour l'instant : quand tu seras stationné, dis « signaler un bogue » dans les 10 minutes après la sortie du mode auto pour le voir et l'envoyer. Si tu conduis encore dans 8 heures, je ne le garderai pas.")
+    val feedbackNothingToMark = s("feedback_nothing_to_mark", "There's nothing from the last 10 minutes to keep. Say “report a bug” to write a report.",
+        "Il n'y a rien des 10 dernières minutes à garder. Dis « signaler un bogue » pour écrire un rapport.")
     val openingFeedback = s("opening_feedback", "Opening {page}. Nothing is sent until you choose an app.",
         "J'ouvre {page}. Rien n'est envoyé tant que tu ne choisis pas une appli.")
     val unlockToText = s("unlock_to_text", "Unlock your phone to send a text.", "Déverrouille ton téléphone pour envoyer un texto.")
@@ -134,6 +142,23 @@ object PanelStrings : Strings("panel", area = "panel") {
     val modelTimedOut = s("model_timed_out", "Robot's model didn't answer in time. Please try again.", "Le modèle de Robot n'a pas répondu à temps. Réessaie.")
     val removedFromNotes = s("removed_from_notes", "Removed from Robot Notes.", "Retiré des notes de Robot.")
     val answerWentWrong = s("answer_went_wrong", "(The answer went wrong, so Robot stopped it.)", "(La réponse a déraillé, alors Robot l'a arrêtée.)")
+    // 1.4.3: in place of a reply that said it changed something no tool changed (core ClaimGuard), by what was asked.
+    val claimList = s("claim_list", "I couldn't change that list from here, so nothing changed. Try \"remove milk from the Shopping list\".",
+        "Je n'ai pas pu changer cette liste d'ici, alors rien n'a changé. Essaie « enlève le lait de la liste d'épicerie ».")
+    val claimAlarm = s("claim_alarm", "I couldn't set an alarm from here, so no alarm was set. Try \"set an alarm for 7:30\".",
+        "Je n'ai pas pu régler d'alarme d'ici, alors aucune alarme n'a été réglée. Essaie « mets une alarme à 7 h 30 ».")
+    val claimTimer = s("claim_timer", "I couldn't start a timer from here, so no timer was started. Try \"set a timer for 5 minutes\".",
+        "Je n'ai pas pu lancer de minuterie d'ici, alors aucune minuterie n'a été lancée. Essaie « mets une minuterie de 5 minutes ».")
+    val claimReminder = s("claim_reminder", "I couldn't set a reminder from here, so no reminder was set. Try \"remind me at 5 to call Sam\".",
+        "Je n'ai pas pu créer de rappel d'ici, alors aucun rappel n'a été créé. Essaie « rappelle-moi à 17 h d'appeler Sam ».")
+    val claimMessage = s("claim_message", "I couldn't send a message from here, so nothing was sent. Try \"text Sam I'm on my way\".",
+        "Je n'ai pas pu envoyer de message d'ici, alors rien n'est parti. Essaie « texte Sam que j'arrive ».")
+    val claimEvent = s("claim_event", "I couldn't add that event from here, so your calendar is unchanged. Try \"add lunch with Sam tomorrow at noon\".",
+        "Je n'ai pas pu ajouter cet événement d'ici, alors ton agenda n'a pas changé. Essaie « ajoute un dîner avec Sam demain à midi ».")
+    val claimSetting = s("claim_setting", "I couldn't change that setting from here, so nothing changed. Try \"turn on Do Not Disturb\".",
+        "Je n'ai pas pu changer ce réglage d'ici, alors rien n'a changé. Essaie « active Ne pas déranger ».")
+    val claimOther = s("claim_other", "I couldn't do that from here, so nothing changed. Try asking another way.",
+        "Je n'ai pas pu faire ça d'ici, alors rien n'a changé. Essaie de demander autrement.")
     val noAnswer = s("no_answer", "Robot had no answer. Try asking another way.", "Robot n'avait pas de réponse. Essaie de demander autrement.")
 
     // The standard look's status line (PanelUi.statusLine), in the menus' language.

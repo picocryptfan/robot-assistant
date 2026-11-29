@@ -3,7 +3,6 @@ package app.heyrobot.core
 
 import app.heyrobot.core.car.NavDestination
 import java.text.Normalizer
-import java.util.Locale
 
 // Pure. What Robot hands Organic Maps to search for (0.3.1). Organic Maps' search has no idea of "near me": it
 // searches the words, and already ranks results around you (or around the map's view when it has no position yet).
@@ -71,7 +70,7 @@ object SavedPlace {
 
     /** The saved place [destination] names, or null. */
     fun of(destination: String): NavDestination? {
-        val k = Normalizer.normalize(destination, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+        val k = Fold.plain(destination)
             .replace(Regex("[\\s.,!?]+"), " ").trim()
         return when (k) {
             in HOME -> NavDestination.Home

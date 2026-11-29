@@ -15,7 +15,7 @@
     <string name="home_voice_progress">Voix&#160;: %1$s</string>
     <string name="home_voice_size">%1$s, une seule fois, pour parler à Robot. Wi-Fi recommandé.</string>
     <string name="home_allow_mic">Autoriser le micro et les notifications</string>
-    <string name="home_allow_mic_why">Pour «&#160;hey robot&#160;», et pour te prévenir si Android désactive Robot après un redémarrage.</string>
+    <string name="home_allow_mic_why">Pour «&#160;hey robot&#160;», tes rappels, les demandes des Robots jumelés et les avis de mise à jour, et pour te prévenir si Android désactive Robot après un redémarrage.</string>
     <string name="home_allow">Autoriser</string>
     <string name="home_make_assistant_row">Faire de Robot ton assistant numérique</string>
     <string name="home_done">Fait</string>

@@ -8,6 +8,7 @@ import app.heyrobot.core.everyday.EverydaySettings
 import app.heyrobot.core.everyday.EverydaySettingsCodec
 import app.heyrobot.core.everyday.EverydaySettingsFile
 import app.heyrobot.core.everyday.EverydaySettingsWrite
+import app.heyrobot.core.fileStamp
 import app.heyrobot.core.readOrNull
 import app.heyrobot.core.readTextForUpdate
 import app.heyrobot.core.withFileLock
@@ -25,7 +26,7 @@ object EverydaySettingsStore {
 
     fun file(ctx: Context): File = File(Paths.dir(ctx), EverydaySettingsCodec.FILE)
 
-    private fun stamp(f: File): Long = if (f.isFile) f.lastModified() * 31 + f.length() else 0L
+    private fun stamp(f: File): Long = fileStamp(f)
 
     /** The file as read (the defaults when there is none; a damaged or newer one's defaults apply). */
     fun read(ctx: Context): EverydaySettingsFile {

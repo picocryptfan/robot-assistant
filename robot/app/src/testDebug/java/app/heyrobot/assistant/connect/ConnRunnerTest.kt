@@ -38,12 +38,10 @@ import app.heyrobot.helpers.connect.ConnCall
 import app.heyrobot.sys.ConnFiles
 import app.heyrobot.sys.ConnKeyFiles
 import app.heyrobot.sys.KeystoreSecret
-import app.heyrobot.sys.SecretKeys
 import app.heyrobot.sys.SkillFiles
+import app.heyrobot.sys.SoftSecretKeys
 import java.io.File
 import java.security.KeyStoreException
-import javax.crypto.KeyGenerator
-import javax.crypto.SecretKey
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -73,13 +71,7 @@ class ConnRunnerTest {
     private val before = KeystoreSecret.keys
     private val token = "zq9TOKEN" + "Ab1_".repeat(10) + "X9z7"
 
-    private val keys = object : SecretKeys {
-        val held = HashMap<String, SecretKey>()
-        var failure: Throwable? = null
-        override fun get(alias: String): SecretKey? = failure?.let { throw it } ?: held[alias]
-        override fun create(alias: String): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { held[alias] = it }
-        override fun delete(alias: String) { held.remove(alias) }
-    }
+    private val keys = SoftSecretKeys()
 
     private val origin = "https://zq9home.example.org"
     private val light = ConnOp("light_off", "Turn off a light", OpSpec.HaCall("light", "turn_off"),

@@ -112,6 +112,16 @@ data class ConsentRecord(val at: Long) {
 }
 
 /** Whether a session may start on the lock screen (docs/conversation-mode.md 1.7). */
+/** fix-conversation-idle-stop-c, L7: the conversation screen's cards, so it shows one Start button at a time. */
+object ConversationCards {
+    /** The start card shows: nothing on, and no lines to show (none heard, or a screen over the lock screen). */
+    fun start(active: Boolean, hasLines: Boolean, locked: Boolean): Boolean = !active && (!hasLines || locked)
+
+    /** The saved card's Start shows only when neither the start card nor the reminder ([asking]) does. */
+    fun savedStart(asking: Boolean, active: Boolean, hasLines: Boolean, locked: Boolean): Boolean =
+        !asking && !start(active, hasLines, locked)
+}
+
 object ConversationLock {
     /** Starting needs an unlocked phone unless "Start from the lock screen" is on. */
     fun mayStart(locked: Boolean, s: RobotSettings): Boolean = !locked || s.convStartLocked

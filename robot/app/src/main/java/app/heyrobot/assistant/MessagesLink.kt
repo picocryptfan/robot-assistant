@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant
 
+import app.heyrobot.core.car.CarDirectionsNow
 import app.heyrobot.core.messages.HoldAsk
 import app.heyrobot.core.messages.HoldPlan
 import app.heyrobot.core.messages.HoldResult
@@ -125,6 +126,10 @@ class MessagesLink(ctx: Context) : AutoCloseable {
 
     /** 1.3, "What did I miss?": the main process's answer (counts only while locked); null when unreachable. */
     suspend fun missed(): MissedAnswer? = ask(MessagesProtocol.REQ_MISSED, null)?.let(MissedSummary::fromJson)
+
+    /** 1.4, the car screen's Directions panel: your maps app's next turn, or that Real-time is off (people.DirectionsPanelTap). */
+    suspend fun directions(maps: String?): CarDirectionsNow? =
+        ask(MessagesProtocol.REQ_DIRECTIONS, CarDirectionsNow.ask(maps))?.let(CarDirectionsNow::fromJson)
 
     /** 1.3, a hold asked for: the main process plans and starts it; null when unreachable. */
     suspend fun hold(a: HoldAsk): HoldResult? = ask(MessagesProtocol.REQ_HOLD, HoldPlan.askJson(a))?.let(HoldPlan::fromJson)

@@ -108,4 +108,10 @@
     <string name="skill_plan_step">Approuver un plan étape par étape</string>
     <string name="skill_plan_step_summary">Chaque action d’un plan attend sa propre carte.</string>
     <string name="skill_plan_cap">Nombre maximal d’étapes dans un plan</string>
+    <!-- Skills 1.2 : le raccourci d’une compétence sur l’écran d’accueil (sa page). -->
+    <string name="skill_add_home">Ajouter à l’écran d’accueil</string>
+    <string name="skill_add_home_summary">Le toucher affiche la carte de cette compétence. Rien ne s’exécute tant que tu n’as pas répondu à la carte.</string>
+    <string name="skill_add_home_unsupported">Ton appli d’écran d’accueil ne peut pas ajouter de raccourcis.</string>
+    <string name="skill_add_home_updated">Le raccourci sur ton écran d’accueil est à jour.</string>
+    <string name="skill_add_home_failed">Robot n’a pas pu ajouter le raccourci. Réessaie.</string>
 </resources>

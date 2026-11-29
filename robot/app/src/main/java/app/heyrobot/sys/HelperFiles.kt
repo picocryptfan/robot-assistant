@@ -1,14 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.PersistableBundle
 import app.heyrobot.core.AppHandOff
 import app.heyrobot.core.ClaudeAppLink
 import app.heyrobot.core.ClaudeSpend
@@ -190,9 +186,7 @@ object HandOffIntents {
      */
     fun copy(ctx: Context, text: String, app: String) {
         try {
-            val clip = ClipData.newPlainText("Question for $app", text) // l10n: not text (a key alias, an exception, a clip label)
-            clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, false) }
-            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+            Clips.copy(ctx, "Question for $app", text, sensitive = false) // l10n: not text (a key alias, an exception, a clip label)
         } catch (t: Throwable) {
             RLog.w("handoff_clip", t)
         }

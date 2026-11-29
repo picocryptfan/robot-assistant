@@ -96,13 +96,14 @@ class AndroidTextToSpeech(ctx: Context, val engine: String) : TextToSpeech {
     private val watchdog = object : Runnable {
         override fun run() {
             if (outstanding.get() == 0) return
-            val busy = ready && try { tts.isSpeaking } catch (_: Throwable) { false }
+            val busy = TurnFocus.waiting || (ready && try { tts.isSpeaking } catch (_: Throwable) { false })
             quiet = SpeechWatchdog.next(quiet, busy)
             if (SpeechWatchdog.stuck(quiet, ready)) {
                 // The engine won't report the rest: end the run, so the voice, the call mode and the capture come back.
                 RLog.i("tts_stuck", "ready" to ready)
                 generation++
                 pending.clear()
+                inEngine.clear()
                 try { if (ready) tts.stop() } catch (_: Throwable) {}
                 if (outstanding.getAndSet(0) > 0) idle()
                 return
@@ -130,6 +131,12 @@ class AndroidTextToSpeech(ctx: Context, val engine: String) : TextToSpeech {
     private val risky = ConcurrentHashMap<String, Int>()
     /** The utterance playing now (the engine's thread, under [echo]'s guard of it). */
     private var playingId: String? = null
+    /** C-5.1: sentences handed to the engine and not finished, by utterance id, in order: a turn instruction cuts them. */
+    private val inEngine: MutableMap<String, Pair<String, Boolean>> = java.util.Collections.synchronizedMap(LinkedHashMap())
+    /** C-5.1: TurnFocus says wait (a turn instruction plays) or go on; main thread. */
+    private val waiter = TurnFocus.Waiter { wait -> if (wait) cut() else resume() }
+
+    init { TurnFocus.addWaiter(waiter) }
 
     private val tts: android.speech.tts.TextToSpeech = android.speech.tts.TextToSpeech(app, { status ->
         main.post { onInit(status == android.speech.tts.TextToSpeech.SUCCESS) }
@@ -155,6 +162,29 @@ class AndroidTextToSpeech(ctx: Context, val engine: String) : TextToSpeech {
             override fun onStop(utteranceId: String?, interrupted: Boolean) = finished(utteranceId)
         })
         applyConfig()
+        if (!TurnFocus.waiting) while (pending.isNotEmpty()) pending.removeFirst().let { (t, other) -> enqueue(t, other) }
+    }
+
+    /** C-5.1: a turn instruction starts: the sentence said now stops, and it and those after it wait in [pending]. */
+    private fun cut() {
+        if (!ready || failed) return
+        val cut = synchronized(inEngine) { inEngine.values.toList().also { inEngine.clear() } }
+        if (cut.isEmpty()) return
+        // The engine's stop callbacks for them belong to the old generation: they finish nothing.
+        generation++
+        risky.clear()
+        synchronized(echo) {
+            if (playingId != null) echo.close(SystemClock.elapsedRealtime())
+            playingId = null
+        }
+        try { tts.stop() } catch (_: Throwable) {}
+        for (s in cut.asReversed()) pending.addFirst(s)
+        RLog.i("tts_wait", "n" to cut.size)
+    }
+
+    /** C-5.1: the instruction ended (or Robot waited its cap): what waited is said, the cut sentence from its start. */
+    private fun resume() {
+        if (!ready || failed || TurnFocus.waiting) return
         while (pending.isNotEmpty()) pending.removeFirst().let { (t, other) -> enqueue(t, other) }
     }
 
@@ -173,6 +203,7 @@ class AndroidTextToSpeech(ctx: Context, val engine: String) : TextToSpeech {
     /** The engine's thread: a sentence played, or failed or was stopped. */
     private fun finished(id: String?) {
         if (!current(id)) return
+        inEngine.remove(id)
         // Its audio has played: the guard's window runs on from now. Only for the sentence playing: an error for one
         // still queued must not end the guard of the one being said.
         synchronized(echo) {
@@ -226,7 +257,8 @@ class AndroidTextToSpeech(ctx: Context, val engine: String) : TextToSpeech {
                 risky.clear()
                 listener?.onSpeakingChanged(true)
             }
-            if (ready) enqueue(sentence, other) else pending.addLast(sentence to other)
+            // C-5.1: while a turn instruction plays (and until what waited is said) the sentence waits its turn.
+            if (ready && !TurnFocus.waiting && pending.isEmpty()) enqueue(sentence, other) else pending.addLast(sentence to other)
         }
     }
 
@@ -234,12 +266,14 @@ class AndroidTextToSpeech(ctx: Context, val engine: String) : TextToSpeech {
         val id = "$generation:${ids.incrementAndGet()}"
         val f = (if (EchoGuard.soundsLikeStop(sentence)) RISK_STOP else 0) or (if (echo.saysWakeWord(sentence)) RISK_WAKE else 0)
         if (f != 0) risky[id] = f
+        inEngine[id] = sentence to other
         // Pitch applies to the next speak() call: set it for every sentence.
         tts.setPitch(if (other) OTHER_PITCH else 1.0f)
         val r = tts.speak(SpeechText.forEngine(sentence), android.speech.tts.TextToSpeech.QUEUE_ADD, Bundle(), id)
         // Never started: the sentence playing now keeps its guard.
         if (r != android.speech.tts.TextToSpeech.SUCCESS) {
             risky.remove(id)
+            inEngine.remove(id)
             done()
         }
     }
@@ -266,6 +300,7 @@ class AndroidTextToSpeech(ctx: Context, val engine: String) : TextToSpeech {
         main.post {
             generation++
             pending.clear()
+            inEngine.clear()
             if (ready) tts.stop()
             if (outstanding.getAndSet(0) > 0) idle()
         }
@@ -293,6 +328,7 @@ class AndroidTextToSpeech(ctx: Context, val engine: String) : TextToSpeech {
     }
 
     override fun release() {
+        TurnFocus.dropWaiter(waiter)
         main.post {
             generation++
             pending.clear()

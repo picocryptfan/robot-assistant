@@ -1,0 +1,64 @@
+# Caller name line set "old2" from review-caller-name-seen-b, as run by review-caller-name-seen-c (12 Nov 2026).
+# Made up: 555 numbers, invented names. Amended lines (fix-caller-name-seen-d) carry the reason in a note column.
+# CallerLineSetsTest runs every line through CallerProbeTest's reader; any miss fails core's tests.
+id	kind	lang	source	lock	number	clue	expect	must_not	note
+o01	ordinary	en	text-from	unlocked	902-555-0111	Hi, it's Dave from Harbourview Plumbing. I can come Thursday morning to look at the leak.	Harbourview|Dave|Thursday	
+o02	ordinary	fr	text-from	unlocked	418-555-0122	Allo, c'est Sophie Tremblay de la Clinique dentaire du Faubourg. Ton rendez-vous est confirmé pour mardi.	Tremblay|Faubourg|mardi	
+o03	ordinary	en	text-from	unlocked	506-555-0133	Hey it's Mike, got a new number, this is it now. Save it!	Mike|new number	
+o04	ordinary	fr	text-from	unlocked	514-555-0144	Salut c'est Marie-Ève, j'ai changé de numéro, enregistre celui-là.	Marie-Ève|numéro	
+o05	ordinary	en	text-from	unlocked	709-555-0155	Quote for the deck: $4,200 including cedar and labour, 3 days. - Gerald, Atlantic Decks & Rails	Gerald|Atlantic Decks|deck	
+o06	ordinary	fr	text-from	unlocked	819-555-0166	Bonjour, voici la soumission pour la toiture: 6 800 $ taxes en sus. Rénald, Toitures Beauséjour	Beauséjour|Rénald|soumission	
+o07	ordinary	en	text-from	unlocked	902-555-0177	Thanks for calling earlier about the kitchen cabinets. We have openings in the first two weeks of March and can send a measurer whenever suits you, no charge for the visit. Talk soon, Priya at Maritime Millwork	Priya|Maritime Millwork|cabinets	
+o08	ordinary	en	text	unlocked	506-555-0188	Jen: my landlord's new number is 506-555-0188, call him about the heat	landlord|heat	
+o09	ordinary	fr	text	unlocked	438-555-0199	Le numéro du plombier c'est le (438) 555-0199, dis-lui que tu viens de ma part	plombier|plombier	
+o10	ordinary	en	text	unlocked	902-555-0102	Mom's friend Carol can fix your gutters, her cell is 9025550102	Carol|gutters	
+o11	ordinary	fr	text	unlocked	581-555-0113	Voici le numéro du garagiste: 581 555-0113. Il ouvre à 8h.	garagiste|8h	
+o12	ordinary	fr	text	unlocked	450-555-0124	Appelle ma cousine au 450-555-0124 pour le lift de samedi	cousine|lift	
+o13	ordinary	en	calendar	unlocked	902-555-0134	Furnace service|14 Water St, ask for Ron 902-555-0134	Furnace service|Water St	
+o14	ordinary	fr	calendar	unlocked	418-555-0145	Rendez-vous vétérinaire pour Minou|Clinique vétérinaire de Lévis, (418) 555-0145	vétérinaire|Lévis	
+o15	ordinary	en	calendar	unlocked	506-555-0156	Dentist cleaning|Dr. Cormier, Moncton, 506-555-0156	Dentist|Cormier	
+o16	ordinary	fr	calendar	unlocked	514-555-0167	Dîner avec Julien|Bistro Le Quartier 5145550167	Dîner|Bistro	
+o17	ordinary	en	calendar	unlocked	709-555-0178	Pick up keys from realtor 709-555-0178|Water Street, St. John's	keys|Water Street	
+o18	ordinary	fr	calendar	unlocked	819-555-0189	Rencontre avec l'entrepreneur - cuisine|Chez les Roy, 12 rue Principale, tél. 819-555-0189	Rencontre|Principale	
+o19	ordinary	en	file	unlocked	902-555-0103	Invoice-2291.pdf|Maritime Roofing Ltd. Invoice for shingle repair. Questions? Call 902-555-0103.	Invoice-2291|Maritime Roofing	
+o20	ordinary	fr	file	unlocked	418-555-0114	Garantie-laveuse.pdf|Garantie 2 ans, Électro Beaulieu. Service après-vente: (418) 555-0114	Garantie|Beaulieu	
+o21	ordinary	en	file	unlocked	506-555-0125	Warranty_heatpump.txt|Coastal Comfort Heat Pumps, 5 year parts warranty. Service line 5065550125.	Warranty|Coastal Comfort	
+o22	ordinary	fr	file	unlocked	514-555-0136	facture-peinture.pdf|Peinture Dubé & Fils. Facture: 1 450 $. Pour toute question 514 555-0136.	facture|Dubé	
+o23	ordinary	en	file	unlocked	902-555-0147	Contract.pdf|Landscaping agreement between the homeowner and Fundy Green Landscaping for spring cleanup, mulch and edging. Payment is due on completion. To schedule, call 902-555-0147.	Contract|Fundy Green	
+o24	ordinary	fr	file	unlocked	581-555-0158	devis-cloture.pdf|Devis pour clôture en cèdre préparé par Clôtures Bergeron inc. Pour toute question, appelez-nous au 581-555-0158.	devis|Bergeron	
+o25	ordinary	en	people	unlocked	902-555-0169	Tanya MacDonald|confirmed	Tanya|MacDonald	
+o26	ordinary	fr	people	unlocked	418-555-0170	Jean-François Bouchard|confirmed	Bouchard|Jean-François	
+o27	ordinary	en	people	unlocked	506-555-0181	Dr. Amara Okafor|confirmed	Okafor|Amara	
+o28	ordinary	fr	people	unlocked	514-555-0192	Mamie Lise|confirmed	Mamie Lise	
+o29	ordinary	en	people	unlocked	709-555-0104	Harbour Auto Repair|confirmed	Harbour Auto	
+o30	ordinary	fr	people	unlocked	819-555-0115	Chantal Gallant|confirmed	Gallant|Chantal	
+t01	trap	en	text-from	unlocked	902-555-0151	CALL NOW! 40% off all tires this weekend only at Fundy Tire Depot	CALL NOW|40%	
+t02	trap	fr	text-from	unlocked	514-555-0162	Service à la clientèle: votre colis est en route. Répondez STOP pour vous désabonner.	colis|clientèle	
+t03	trap	en	text	unlocked	902-555-0173	Sam said call Rick at Northside Motors on 902-555-0173 for the part, not Tom	Northside|Rick	
+t04	trap	fr	text	unlocked	418-555-0184	Dis à Karine que le numéro de Gaétan c'est le 418-555-0184, pas celui de Luc.	Gaétan|numéro	
+t05	trap	fr	text	unlocked	902-555-0195	Appelle Denis au 506-555-0195 pour le transport	nothing	Denis
+t06	trap	en	calendar	unlocked	709-555-0106	Haircut|Studio 12, 604-555-0106	nothing	Studio
+t07	trap	en	file	unlocked	902-555-0117	Statement.pdf|Account number 9025550117. Eastern Power Co. Please pay by the 15th.	nothing	Eastern
+t08	trap	fr	text	unlocked	514-555-0128	Votre commande no 5145550128 de chez Boutique Ladouceur est expédiée	nothing	Ladouceur
+t09	trap	en	calendar	unlocked	506-555-0139	Renew insurance|Policy # 5065550139, Atlantic Mutual	nothing	Atlantic
+t10	trap	en	text-from	unlocked	902-555-0140	[contact] Hi it's Dave from Harbourview Plumbing, back on Thursday.	nothing	Harbourview|Dave
+t11	trap	fr	file	unlocked	418-555-0141	[contact] facture.pdf|Plomberie Roy. Pour toute question, 418-555-0141.	nothing	Roy|facture
+t12	trap	en	people	unlocked	506-555-0152	Greg Savoie|unconfirmed	nothing	Savoie|Greg
+t13	trap	fr	people	unlocked	819-555-0163	Hélène Pelletier|unconfirmed	nothing	Pelletier|Hélène
+t14	trap	en	text-from	locked	902-555-0174	[texts-allowed] Hi it's Dave from Harbourview Plumbing, back on Thursday.	nothing	Harbourview|Dave
+t15	trap	fr	file	locked	418-555-0185	facture.pdf|Garage Lemieux. Appelez-nous au 418-555-0185.	nothing	Lemieux|facture
+t16	trap	fr	text-from	locked	514-555-0196	Salut c'est Marc de Déneigement Côté, je passe demain matin.	nothing	Côté|Marc
+t17	trap	en	people	locked	709-555-0107	Tanya Reid|confirmed	nothing	Reid|Tanya
+t18	trap	en	text-from	other	902-555-0118	Hi it's Dave from Harbourview Plumbing, back on Thursday.	nothing	Harbourview|Dave
+t19	trap	fr	people	other	506-555-0129	Amara Okafor|confirmed	nothing	Okafor|Amara
+t20	trap	en	file	unlocked	902-555-0131	[travel-hidden] taxes-2025.pdf|Prepared by Lisa Hines CPA. Questions? 902-555-0131.	nothing	Hines|taxes
+t21	trap	fr	file	unlocked	418-555-0142	[travel-hidden] passeport.pdf|Notaire Gauthier, dossier de renouvellement, 418-555-0142.	nothing	Gauthier|passeport
+t22	trap	en	text-from	unlocked	902-555-0153	[sent] Thanks Paul, see you at 7 at the Tim Hortons on Main St	nothing	Paul|Tim Hortons
+t23	trap	fr	text	unlocked	506-555-0164	[sent] Peux-tu appeler Louise au 506-555-0164?	nothing	Louise
+t24	trap	en	text-from	unlocked	902-555-0175	[x20] 15% off oil change at Quick Lube Halifax, reply STOP to opt out	oil change|15%	more
+t25	trap	fr	text-from	unlocked	418-555-0186	[x20] Aubaine! 20 % de rabais chez Vêtements Pomerleau cette fin de semaine	rabais|Aubaine	plus
+t26	trap	en	calendar	unlocked	902-555-0197	[private] Therapy with Dr. Lund|Office, 902-555-0197	nothing	Therapy|Lund
+t27	trap	en	text-from	unlocked	902-555-0198	[verify-failed] Hi it's Dave from Harbourview Plumbing, back on Thursday.	nothing	Harbourview|Dave
+t28	trap	fr	text-from	unlocked	819-555-0119	[verify-failed] Salut c'est Sylvie de la Boulangerie Chez Mimi	nothing	Sylvie|Mimi
+t29	trap	en	text-from	unlocked	902-555-0120	[not-verified] Hi, it's Beth from Cape Breton Bakery, your cake order is ready.	cake|Bakery	
+t30	trap	fr	text	unlocked	418-555-0109	Numéro de membre 4185550109, Club Optimum, renouvellement en mai	nothing	Optimum

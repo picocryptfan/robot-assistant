@@ -49,7 +49,7 @@ object SpeakerLabels {
         "′".repeat((labels.maxOfOrNull { l -> SHAPE.matchEntire(l)?.groupValues?.get(2)?.length ?: 0 } ?: 0) + 1)
 
     /** A name as you typed it: one line, at most [MAX_NAME] characters (empty: back to the label). */
-    fun cleanName(s: String): String = s.replace(Regex("\\s+"), " ").trim().take(MAX_NAME).trim()
+    fun cleanName(s: String): String = Spaces.oneLine(s).take(MAX_NAME).trim()
 }
 
 /**

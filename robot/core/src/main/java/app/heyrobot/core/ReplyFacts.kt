@@ -2,12 +2,10 @@
 package app.heyrobot.core
 
 import app.heyrobot.core.i18n.Lang
-import java.text.Normalizer
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
 import java.time.temporal.ChronoUnit
-import java.util.Locale
 
 // Pure. 1.1 (docs/pm/handoff-dated-reminders.md point 1): Robot never says what its card contradicts. On a 1.1 phone the
 // card read "Alarm set for 18:00" and the reply "I've set an alarm for 6:00 PM on November 20th": an alarm can't ring on a
@@ -125,7 +123,7 @@ object ReplyFacts {
         return out
     }
 
-    private fun plain(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT).replace('’', '\'')
+    private fun plain(s: String) = Fold.plain(s).replace('’', '\'')
 
     private fun sentences(text: String): List<String> = text.split(Regex("""(?<=[.!?…])\s+""")).filter { it.isNotBlank() }
 }

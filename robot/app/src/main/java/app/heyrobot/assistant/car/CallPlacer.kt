@@ -79,7 +79,7 @@ object CallPlacer {
         return Recipients.forText(book.cards(matches) { Contacts.cards(ctx, it) }, xmppOk = true, gateway = settings.smsGateway).mapNotNull { r ->
             if (r.xmpp) return@mapNotNull PhoneCandidate(r.name, r.address, learned = r.learned, xmpp = true)
             val e164 = Phones.e164(r.address, region) ?: return@mapNotNull null
-            PhoneCandidate(r.name, e164, label(r.label), r.learned)
+            PhoneCandidate(r.name, e164, label(r.label), r.learned, contact = r.contactId)
         }.distinctBy { it.digits.ifEmpty { it.number } }
     }
 

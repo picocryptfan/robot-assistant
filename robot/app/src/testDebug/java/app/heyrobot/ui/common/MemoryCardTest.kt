@@ -19,7 +19,7 @@ import app.heyrobot.core.memory.MemoryReplies
 import app.heyrobot.ui.classic.ClassicActionCard
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -62,7 +62,7 @@ class MemoryCardTest {
                 for (a in listOf(saved, gone, pick, all)) ClassicActionCard(a, confirm, more)
             }
         }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("My sister's birthday is May 3").assertExists()
         rule.onNodeWithText("Not done. Only Settings › Memory deletes everything.").assertExists()
         rule.onNodeWithText("Julie is vegetarian").performScrollTo().performClick()

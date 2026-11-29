@@ -8,6 +8,9 @@ import java.io.FileOutputStream
 // see either the old or the new content, never a half-written file.
 
 /** Writes through a temporary file, fsyncs it and renames it over [f]. */
+/** A file's change stamp, a stat and not a read: its time and size; 0 when it isn't a file. */
+fun fileStamp(f: File): Long = if (f.isFile) f.lastModified() * 31 + f.length() else 0L
+
 fun writeAtomic(f: File, text: String) = writeAtomicBytes(f, text.toByteArray(Charsets.UTF_8))
 
 /** A run of failed saves (storage full) is told once: at the first failure, and again only after one has worked. */

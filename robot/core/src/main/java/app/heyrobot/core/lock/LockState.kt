@@ -76,8 +76,11 @@ data class LastSeen(val alive: Long = 0, val shutdown: Long = 0)
 
 data class LockState(
     val active: List<ActiveLock> = emptyList(),
-    /** Time of day occurrences that won't come on: the lock's id → the date its occurrence starts (skipped, or ended early). */
-    val skip: Map<String, LocalDate> = emptyMap(),
+    /**
+     * Time of day occurrences that won't come on: the lock's id → the dates their occurrences start (skipped, or ended early).
+     * A set (m24-1): ending tonight's and skipping the next both hold.
+     */
+    val skip: Map<String, Set<LocalDate>> = emptyMap(),
     /** The edit session's end (wall-clock ms; 0: none): Settings › Phone lock may change things without the code until then. */
     val edit: Long = 0,
     /** A lock code is set (only :lock reads code.json; this is how the other processes know). */

@@ -11,7 +11,7 @@ import java.io.File
  * nothing took the question. core's CarTurn.listensOnPhone says when; this holds the three places that act on it.
  */
 class CarListensOnPhoneTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.let { if (File(it, "app").isDirectory) it else it.parentFile }
+    private val root: File = Repo.root
     private fun code(path: String) = Source.strip(File(root, "app/src/main/java/app/heyrobot/assistant/$path").readText(), keepStrings = false)
 
     @Test fun thePanelListensWhenTheShowAsksIt() {

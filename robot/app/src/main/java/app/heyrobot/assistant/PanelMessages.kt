@@ -44,7 +44,10 @@ import app.heyrobot.core.messages.MessageAccess
 import app.heyrobot.core.messages.MessageApp
 import app.heyrobot.core.messages.MessageCommand
 import app.heyrobot.core.messages.MessageLanguage
+import app.heyrobot.core.messages.CardWho
 import app.heyrobot.core.messages.MessagePeople
+import app.heyrobot.core.messages.ReplyWho
+import app.heyrobot.core.messages.WhoLine
 import app.heyrobot.core.messages.MessagePrompts
 import app.heyrobot.core.messages.MessageQuarantine
 import app.heyrobot.core.messages.MessageReader
@@ -611,12 +614,6 @@ object PanelMessages {
         else -> null
     }
 
-    private fun langOfCode(code: String?): Lang? = when (code) {
-        "fr" -> Lang.FR
-        "en" -> Lang.EN
-        else -> null
-    }
-
     // ------------------------------------------------------------------ replies
 
     /** The reply card waiting (one at a time), and its 3 seconds. */
@@ -648,6 +645,8 @@ object PanelMessages {
         var plan: ReplyPlan.Send? = null
         /** Robot took the newest conversation for a "reply …" that named none, with none read here: never sent without a tap or a yes. */
         var guessed = false
+        /** The name "reply to …" said (fix-sec-14-f): the card is sure only if it names this conversation by its address. */
+        var named: String? = null
         /** [line] quotes a message ("Mom wrote again: «…»"): it goes with the rest of the message's words ([dropText]). */
         var lineHasMessage = false
         /**
@@ -657,6 +656,8 @@ object PanelMessages {
         var stopped = false
         /** fix-car-long-card-b: the words Robot read out on this card ([speakCard]), cleared when its voice is cut off. */
         var readOut: String? = null
+        /** fix-sec-14-f-b: whom that read-out named (core ReplyWho.line): a spoken yes counts only while the card still does. */
+        var readFor: WhoLine? = null
         var state = ReplyCardState.WAITING
         var line: String? = null
 
@@ -669,7 +670,7 @@ object PanelMessages {
         var to = cmd.to
         var words = cmd.words
         if (cmd.split && to != null) {
-            val (n, w) = MessagesRouter.split(to, MessagePeople.names(all, people))
+            val (n, w) = MessagesRouter.split(to, MessagePeople.splitNames(people))
             to = n
             words = w.ifBlank { null }
         }
@@ -687,6 +688,7 @@ object PanelMessages {
         val p = Pending(replyId, lang, found.first(), words?.let(ReplyText::of).orEmpty(), if (words == null) ReplySource.MODEL_DRAFT else ReplySource.DICTATED,
             cmd.inLang, if (found.size > 1) found else emptyList())
         p.guessed = to == null && lastRead == null
+        p.named = to
         card = p
         kept[replyId] = MessageReading.replyKeptText(ReplyKept.CARD, p.thread.name, p.thread.app).render(langs(lang))
         if (p.choices.isNotEmpty()) {
@@ -705,7 +707,7 @@ object PanelMessages {
         val lang = p.lang
         val t = p.thread
         p.person = MessagePeople.personOf(t, people, gateway)
-        val theirs = langOfCode(MessageLanguage.ofThread(t, langId))
+        val theirs = Lang.ofId(MessageLanguage.ofThread(t, langId))
         if (p.text.isEmpty()) {
             // "Answer her for me": a draft by Robot's model, from the chat's last messages only (no memory, no tools); a tap sends it.
             taint = taint.with(t, gateway)
@@ -719,7 +721,7 @@ object PanelMessages {
             p.source = ReplySource.MODEL_DRAFT
         }
         // "Reply in French: …", or her messages are in the other of your languages: the card offers them translated.
-        val words = langOfCode(MessageLanguage.of(p.text, langId)) ?: lang
+        val words = Lang.ofId(MessageLanguage.of(p.text, langId)) ?: lang
         val target = p.inLang ?: theirs?.takeIf { f.settings.offerTheirLanguage && it != words && p.source == ReplySource.DICTATED }
         if (target != null && target != words) {
             p.toLang = target
@@ -750,7 +752,7 @@ object PanelMessages {
         val lang = p.lang
         // Only to the person's own address: a name the sender chose never sends without a card (core MessagePeople).
         val noCard = MessagePeople.withoutCard(p.thread, people, f.noCard, gateway)
-        when (val r = ReplyPlanner.plan(p.thread, p.sendText, p.sendSource, app.heyrobot.core.lock.SomeoneElseLock.messages(f.settings, app.heyrobot.lock.PhoneLockNow.someoneElse(ctx)), locked, noCard, sure = !p.guessed)) {
+        when (val r = ReplyPlanner.plan(p.thread, p.sendText, p.sendSource, app.heyrobot.core.lock.SomeoneElseLock.messages(f.settings, app.heyrobot.lock.PhoneLockNow.someoneElse(ctx)), locked, noCard, sure = sure(p))) {
             is ReplyPlan.Send -> { p.plan = if (p.stopped) ReplyPlanner.stopped(r, f.settings) else r; return true }
             is ReplyPlan.HandOff -> {
                 // "Open the chat; I press Send", or no reply action: the chat opens with your words. Nothing is sent by Robot.
@@ -773,19 +775,20 @@ object PanelMessages {
         }
     }
 
+    /** Not guessed, and a name said means this conversation by its address (core MessagePeople.sure): else a card, never the 3 seconds. */
+    private fun sure(p: Pending): Boolean = cardWho(p).sure
+
+    /** Who the card goes to as People and the conversation are now (core ReplyWho): asked again at each use. */
+    private fun cardWho(p: Pending): CardWho = ReplyWho.of(p.named, p.guessed, p.thread, people, gateway)
+
+    /** Who a card matched by a name alone goes to: the sender's number or address, or "not in People"; null when [sure]. */
+    private fun who(p: Pending): Any? = cardWho(p).who
+
     /** The card's headline: "Reply to **Mom** · Cheogram". */
-    private fun headline(p: Pending): String {
-        val n = "name" to "**${p.thread.name}**"
-        val app = "appName" to p.thread.app.titleText
-        return (if (p.thread.isGroup) MessageStrings.headlineGroup(n, app) else MessageStrings.headline(n, app)).render(langs(p.lang))
-    }
+    private fun headline(p: Pending): String = ReplyWho.headline(cardWho(p), langs(p.lang))
 
     /** The answer above the card: "Reply to Mom · Cheogram." */
-    private fun said(p: Pending): String {
-        val n = "name" to p.thread.name
-        val app = "appName" to p.thread.app.titleText
-        return (if (p.thread.isGroup) MessageStrings.headlineGroupSaid(n, app) else MessageStrings.headlineSaid(n, app)).render(langs(p.lang))
-    }
+    private fun said(p: Pending): String = ReplyWho.said(cardWho(p), langs(p.lang))
 
     private fun waitingLine(p: Pending): String {
         val yes = p.plan?.voiceYesCounts == true && VoiceHub.settings.voiceCards
@@ -827,10 +830,12 @@ object PanelMessages {
         if (CarModeController.quietTurn && !CarModeController.trusted) return run { p.readOut = null; speak(listOf(spoken(TurnStrings.carTap(), lang))) }
         // fix-car-133: words a voice can't say (emoji only) aren't heard, so their yes takes a tap: no "Send it?".
         val yes = p.plan?.voiceYesCounts == true && VoiceHub.settings.voiceCards && SpeechText.heardWhole(p.sendText)
-        val head = MessageStrings.replyToHead("name" to p.thread.name)
+        val w = cardWho(p)
+        val head = ReplyWho.head(w)
         val tail = if (yes) MessageStrings.sendIt() else MessageStrings.tapSend("send" to send)
         val words = p.sendText
         p.readOut = if (speak(listOf(spoken(head, lang), Spoken(words, MessageLanguage.frenchLine(langId)(words)), spoken(tail, lang)))) words else null
+        p.readFor = p.readOut?.let { ReplyWho.line(w, langs(lang)) }
         // A draft is Robot's model's words from the chat's messages: heard back, it is theirs too.
         if (p.sendSource == ReplySource.MODEL_DRAFT) saidAloud(p.sendText)
     }
@@ -1087,7 +1092,7 @@ object PanelMessages {
     fun answerCard(q: String, fromVoice: Boolean): Boolean {
         sync()
         val p = card ?: return false
-        val wakes = VoiceHub.settings.wakePhrases.filter { it.enabled }.map { it.text }
+        val wakes = VoiceHub.settings.wakeTexts
         if (p.state == ReplyCardState.STOP_WINDOW) {
             // Anything said in its 3 seconds but a yes stops it (core ReplyWindow): "no, no, don't send it" as well as "stop".
             return when (app.heyrobot.core.messages.ReplyWindow.answer(q, wakes)) {
@@ -1107,6 +1112,13 @@ object PanelMessages {
         }
         val yesCounts = p.plan!!.voiceYesCounts && (!fromVoice || VoiceHub.settings.voiceCards)
         if (!yesCounts) {
+            val words = MessageStrings.tapSendOnCard("send" to send)
+            PanelController.notify(words.render(langs(p.lang)))
+            speak(listOf(spoken(words, p.lang)))
+            return true
+        }
+        // fix-sec-14-f(-b): a spoken yes counts only for whom the line read in full named, checked again now (core ReplyWho).
+        if (fromVoice && !ReplyWho.voiceYes(cardWho(p), langs(p.lang), p.readFor.takeIf { p.readOut != null })) {
             val words = MessageStrings.tapSendOnCard("send" to send)
             PanelController.notify(words.render(langs(p.lang)))
             speak(listOf(spoken(words, p.lang)))

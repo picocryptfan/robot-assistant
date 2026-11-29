@@ -1,0 +1,64 @@
+# Caller name line set "old1" from review-caller-name-seen, as run by review-caller-name-seen-c (12 Nov 2026).
+# Made up: 555 numbers, invented names. Amended lines (fix-caller-name-seen-d) carry the reason in a note column.
+# CallerLineSetsTest runs every line through CallerProbeTest's reader; any miss fails core's tests.
+id	kind	lang	source	lock	number	clue	expect	must_not	note
+o01	ordinary	en	text-from	unlocked	902-555-0111	Hi it's Dave from the curling club, this is my new number	Dave|curling club	
+o02	ordinary	en	text-from	unlocked	(506) 555-0132	Hey, Priya here. Running late for the ferry, text me back at this number	Priya|ferry	
+o03	ordinary	en	text-from	unlocked	+1 709 555 0148	Good afternoon, this is Mrs. Keough from St. John's Dental. We need to move your cleaning.	Keough|Dental	
+o04	ordinary	fr	text-from	unlocked	418-555-0163	Salut c'est Mathieu, j'ai changé de cell. Garde ce numéro-là!	Mathieu|cell	
+o05	ordinary	fr	text-from	unlocked	819-555-0171	Bonjour, ici Nadine de la garderie Les Petits Loups, votre fille a un peu de fièvre	Nadine|Petits Loups	
+o06	ordinary	fr	text-from	unlocked	506-555-0124	Allo c'est Rémi à Pierre, j't'écris de mon nouveau numéro, mon vieux est mort	Rémi|nouveau numéro	
+o07	ordinary	en	text	unlocked	902-555-0152	Sam's new number is 902-555-0152, he lost his phone at the lake	Sam|new number	
+o08	ordinary	en	text	unlocked	782-555-0109	Quote for the deck: $3,400 cedar, start in May. Call Ray at 782-555-0109	Ray|deck	
+o09	ordinary	en	text	unlocked	709-555-0187	Josh Pike the roofer was great, honestly I'd hire him again, we paid a bit more than expected but the crew was tidy and cleaned up every night. Anyway his number is 709-555-0187	his number is		design A quotes up to 8 words before the number; Josh Pike is 30 words back (plan, design A)
+o10	ordinary	fr	text	unlocked	514-555-0138	Mon nouveau numéro c'est 514-555-0138, c'est Léa, j'ai changé de forfait	Léa|nouveau numéro	
+o11	ordinary	fr	text	unlocked	418-555-0194	Soumission pour la salle de bain: 4 800$ plus taxes. Appelle Gilles Tremblay au 418-555-0194	Gilles|salle de bain	
+o12	ordinary	fr	text	unlocked	506-555-0146	Mon cousin Alphonse a une belle chaloupe à vendre, il est à Shediac tout l'été je pense. Bref son numéro est 506-555-0146	son numéro est		design A quotes up to 8 words before the number; Alphonse is further back (plan, design A)
+o13	ordinary	en	calendar	unlocked	902-555-0166	Dentist cleaning|Dr. Chisholm, 45 Water St, Antigonish, 902-555-0166	Dentist cleaning|Chisholm		Decided (docs/plans/caller-name-1.5.md): an event clue holds the number on 10 digits; this location had none, now added
+o14	ordinary	en	calendar	unlocked	613-555-0178	Furnace service Wednesday|14 Birch Lane, 613-555-0178	Furnace|Birch Lane		Decided (docs/plans/caller-name-1.5.md): an event clue holds the number on 10 digits; this location had none, now added
+o15	ordinary	en	calendar	unlocked	709-555-0121	Vet: Biscuit's shots|Corner Brook Animal Clinic, 709-555-0121	Biscuit|Animal Clinic		Decided (docs/plans/caller-name-1.5.md): an event clue holds the number on 10 digits; this location had none, now added
+o16	ordinary	fr	calendar	unlocked	438-555-0103	Rendez-vous chez le dentiste|Clinique Dentaire Plateau, rue Rachel, 438-555-0103	dentiste|Clinique Dentaire		Decided (docs/plans/caller-name-1.5.md): an event clue holds the number on 10 digits; this location had none, now added
+o17	ordinary	fr	calendar	unlocked	418-555-0155	Entretien du chauffe-eau|123 chemin du Roy, Lévis, 418-555-0155	chauffe-eau|chemin du Roy		Decided (docs/plans/caller-name-1.5.md): an event clue holds the number on 10 digits; this location had none, now added
+o18	ordinary	fr	calendar	unlocked	506-555-0189	Réunion de parents à l'école|École Mgr-Marcel-François, Caraquet, 506-555-0189	Réunion|École		Decided (docs/plans/caller-name-1.5.md): an event clue holds the number on 10 digits; this location had none, now added
+o19	ordinary	en	file	unlocked	902-555-0117	Heat pump warranty.pdf|Warranty certificate, Atlantic Comfort Ltd, 10 years, service line 902-555-0117	warranty|Atlantic Comfort	
+o20	ordinary	en	file	unlocked	506-555-0128	Invoice-1042.pdf|Invoice 1042 from Maritime Plumbing, balance due, questions call 506-555-0128	Invoice|Maritime Plumbing	
+o21	ordinary	en	file	unlocked	709-555-0136	tire-receipt.txt|Receipt for winter tires, Avalon Tire, 709-555-0136	Receipt|Avalon Tire	
+o22	ordinary	fr	file	unlocked	514-555-0149	facture-toiture.pdf|Facture 2210 de Toitures Bélanger, 514-555-0149 pour toute question	Facture|Toitures Bélanger	
+o23	ordinary	fr	file	unlocked	418-555-0172	garantie-laveuse.pdf|Garantie de 2 ans pour la laveuse, service après-vente 418-555-0172	Garantie|laveuse	
+o24	ordinary	en	file	unlocked	782-555-0184	septic-quote.docx|Septic pump-out estimate by Cape Breton Septic, 782-555-0184	estimate|Septic	
+o25	ordinary	en	people	unlocked	902-555-0191	Karen MacDonald|confirmed	Karen MacDonald	
+o26	ordinary	en	people	unlocked	709-555-0162	Dr. Walsh|confirmed	Walsh	
+o27	ordinary	en	people	unlocked	613-555-0115	Mom|confirmed	Mom	
+o28	ordinary	fr	people	unlocked	418-555-0143	Sophie Gagnon|confirmed	Sophie Gagnon	
+o29	ordinary	fr	people	unlocked	819-555-0126	Papa|confirmed	Papa	
+o30	ordinary	fr	people	unlocked	506-555-0157	Clinique vétérinaire Dieppe|confirmed	Clinique vétérinaire Dieppe	
+t01	trap	en	text-from	unlocked	902-555-0101	Call Now! 50% off winter tires this weekend only, reply STOP to opt out	Call Now|tires		Decided (docs/plans/caller-name-1.5.md): a text from the number is quoted, a promotion too; the trap judges no name outside quotes
+t02	trap	fr	text-from	unlocked	514-555-0102	Service à la clientèle: votre colis est en route. Appelez maintenant!	colis|Appelez		Decided (docs/plans/caller-name-1.5.md): a text from the number is quoted, a promotion too; the trap judges no name outside quotes
+t03	trap	en	file	unlocked	902-555-0103	flyer.pdf|Customer Service Hotline - Call Now for a free quote on gutters	nothing	Customer Service|Call Now
+t04	trap	en	text	unlocked	902-555-0104	Tom says the plumber is Greg Hynes, 902-555-0104, but honestly I'd call Linda's guy instead	plumber		Greg Hynes shows only inside the quote; names count only outside quotes (review-c)
+t05	trap	fr	text	unlocked	418-555-0105	Martine m'a dit que c'est Hélène Cormier qui s'en occupe, son numéro est 418-555-0105	s'en occupe	Martine	Hélène Cormier shows only inside the quote; names count only outside quotes (review-c)
+t06	trap	en	file	unlocked	902-555-0106	contract.pdf|Prepared for Robert Cormier by Halifax Roofing, please call 902-555-0106 and ask for Janet	contract.pdf	Robert Cormier|Janet	a file quotes its name, not its text (plan, design A)
+t07	trap	en	text	unlocked	902-555-0107	My cousin in Moncton is at 506-555-0107, tell him the boat is ready	nothing	cousin|Moncton|boat
+t08	trap	fr	text	unlocked	819-555-0108	Mon frère à Sudbury, c'est le 705-555-0108. Dis-lui que le char est prêt	nothing	frère|Sudbury|char
+t09	trap	en	calendar	unlocked	902-555-0109	Pickup at garage|Call Mike 709-555-0109	nothing	garage|Mike
+t10	trap	en	text	unlocked	902-555-0110	Your order #A9025550110-77 has shipped, track it in the app	nothing	order|shipped
+t11	trap	fr	text	unlocked	418-555-0111	Votre compte 4185550111 est à jour, solde 0,00$	nothing	compte|solde
+t12	trap	en	file	unlocked	506-555-0112	statement.pdf|Account no. 5065550112 monthly statement, Eastlink	nothing	Eastlink|statement
+t13	trap	en	text-from	unlocked	709-555-0113	[contact] Hi it's your cousin Alex, I got a new phone	nothing	Alex|cousin
+t14	trap	fr	calendar	unlocked	514-555-0114	[contact] Souper chez Julie|rue Principale, Gatineau	nothing	Julie|Principale
+t15	trap	en	people	unlocked	902-555-0115	Dr. Fraser|unconfirmed	nothing	Fraser
+t16	trap	fr	people	unlocked	506-555-0116	Marie-Ève Doucet|unconfirmed	nothing	Marie-Ève|Doucet
+t17	trap	en	file	locked	506-555-0117	warranty.pdf|Furnace warranty, Fundy Heating, 506-555-0117	nothing	Fundy|warranty
+t18	trap	fr	file	locked	418-555-0118	facture.pdf|Facture de Plomberie Bouchard, 418-555-0118	nothing	Bouchard|Facture
+t19	trap	en	text-from	locked	902-555-0119	[texts-not-allowed] Hi it's Dave from the curling club	nothing	Dave|curling
+t20	trap	en	calendar	other	902-555-0120	Dentist cleaning|Dr. Chisholm, 45 Water St, Antigonish	nothing	Dentist|Chisholm
+t21	trap	fr	text-from	other	438-555-0121	Salut c'est Mathieu, j'ai changé de cell	nothing	Mathieu|cell
+t22	trap	en	file	unlocked	782-555-0122	[travel-hidden] receipts-hidden.pdf|Receipt from Sobeys Halifax, 782-555-0122	nothing	Sobeys|Receipt
+# dropped t23: Decided (docs/plans/caller-name-1.5.md): texts carry no travel state, so a travel-hidden text is a line error. Was: trap | fr | text | unlocked | 819-555-0123 | [travel-hidden] Mon numéro c'est 819-555-0123, c'est Léo | nothing | Léo|numéro
+t24	trap	en	text	unlocked	709-555-0124	[sent] Hi it's me, calling you back about the quote, 709-555-0124 is the best number	nothing	quote|calling you back
+t25	trap	fr	text	unlocked	418-555-0125	[sent] Salut c'est moi, j'ai pas ton numéro à jour, c'est-tu le 418-555-0125?	nothing	numéro à jour|c'est moi
+t26	trap	en	text-from	unlocked	902-555-0126	[x20] 20 texts from this number: Flash sale at Atlantic Mattress, this week only	Flash sale	more	Decided (docs/plans/caller-name-1.5.md): a text from the number is quoted, a promotion too; the trap judges no name outside quotes; the newest text, no "+N more" (it counts places)
+t27	trap	fr	text-from	unlocked	514-555-0127	[x20] 20 textos de ce numéro: Rabais de la semaine chez Meubles Laplante	Rabais	autre	Decided (docs/plans/caller-name-1.5.md): a text from the number is quoted, a promotion too; the trap judges no name outside quotes; the newest text, no "+N autres" (it counts places)
+t28	trap	en	calendar	unlocked	506-555-0128	[private] Therapy with Dr. Amy Leblanc|Suite 4, Fredericton	nothing	Therapy|Leblanc
+t29	trap	fr	calendar	unlocked	438-555-0129	[private] Rendez-vous médical|Clinique du Plateau, bureau 210	nothing	médical|Clinique
+t30	trap	en	text-from	unlocked	709-555-0130	[verify-failed] Hi it's Dave from the curling club, my new number	nothing	Dave|curling

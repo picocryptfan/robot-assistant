@@ -4,6 +4,9 @@ package app.heyrobot.assistant.music
 import android.content.ComponentName
 import android.media.session.PlaybackState
 import app.heyrobot.assistant.routines.PanelRoutines
+import app.heyrobot.core.ConversationCodec
+import app.heyrobot.core.Quoted
+import app.heyrobot.core.StoredConversation
 import app.heyrobot.core.ActionStatus
 import app.heyrobot.core.Card
 import app.heyrobot.core.ChatTurn
@@ -110,6 +113,8 @@ class PanelMusicTest {
         override suspend fun tool(replyId: String, step: RoutineStep.Tool) = null
         override fun finish(replyId: String) { finished = true }
         override fun quoted(replyId: String) { quoted = true }
+        var source: Quoted.Source? = null
+        override fun quoted(replyId: String, source: Quoted.Source) { quoted = true; this.source = source }
         override suspend fun leave() {}
         override fun langs(said: String?, router: Lang?): Langs = if ((router ?: l) == Lang.FR) Langs(Lang.FR, Lang.FR, Lang.FR) else Langs.EN
     }
@@ -332,6 +337,20 @@ class PanelMusicTest {
         assertEquals("other", PanelMusic.forHistory(ChatTurn("r1", TurnRole.ASSISTANT, "other", 0L), Langs.EN).text)
         port.now = MusicDoor.Now("Creep", null)
         assertEquals("Creep.", run(MusicCommand.NowPlaying(Lang.EN)).text)
+    }
+
+    // fix-quoted-label-143: History lists the reply by what Robot did, never as a calendar reading, and it stays quoted.
+    @Test fun whatsPlayingIsNeverListedAsTheCalendar() {
+        port.settings = EverydaySettings(musicApp = app)
+        for ((lang, words) in listOf(Lang.EN to "Check what's playing", Lang.FR to "Vérifier ce qui joue")) {
+            val h = run(MusicCommand.NowPlaying(lang))
+            val l = h.langs(null, lang)
+            val turn = ChatTurn("r1", TurnRole.ASSISTANT, h.text, 0L, actions = listOf(Quoted.record(l, h.source!!)))
+            val back = ConversationCodec.fromJson(ConversationCodec.toJson(
+                StoredConversation("c", 0, 0, listOf(PanelMusic.forHistory(turn, l)))))!!.turns.single()
+            assertEquals("$lang", listOf(words), back.actions.map { it.summary })
+            assertTrue("$lang: still quoted", Quoted.of(back))
+        }
     }
 
     @Test fun whatsPlayingWithoutAnAppOrAnswer() {

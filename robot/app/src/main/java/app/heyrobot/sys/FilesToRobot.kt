@@ -1,6 +1,7 @@
 // Copyright 2026 Robot contributors
 package app.heyrobot.sys
 
+import app.heyrobot.core.files.FilePeer
 import android.content.Context
 import app.heyrobot.core.files.FileEntry
 import app.heyrobot.core.files.FileOut
@@ -18,7 +19,7 @@ import app.heyrobot.core.parse.ParseLimits
 import app.heyrobot.core.parse.ParseResult
 import java.io.ByteArrayInputStream
 
-// MAIN PROCESS. 1.5, Robot to Robot (robot-to-robot-plan.md §3.6 step 1; job L8): a file from Robot Files offered to another
+// MAIN PROCESS, and :voice for a file sent by voice (PanelFileSend; the vault allows it). 1.5, Robot to Robot (robot-to-robot-plan.md §3.6 step 1; job L8): a file from Robot Files offered to another
 // Robot. The copy is :files' stripped one whatever the Share setting says ("sent copies are always made by :files"); a type it
 // can't strip goes only after you said so, as with Share. Sealed here, then :link is told: it never reads Robot Files.
 
@@ -48,6 +49,9 @@ object FilesToRobot {
                     out?.let(::ByteArrayInputStream)
                 }
             }
+            // files-1.5-link: the send kept on the file's own entry (the pairing, the offer's id), so a person's page lists it and
+            // opens it as a received one; the offer already went, so a record that can't be written (locked now) loses only that.
+            if (sent == PeerSent.OFFERED) try { vault.update { FilePeer.recordSent(it, e.id, pairing, offered) } } catch (_: Exception) {}
             if (sent == PeerSent.OFFERED && ask != null) {
                 val file = offered
                 if (ask.question && file != null) client.answerWithFile(ask.card, file) else client.answer(ask.card, DeskChoice.YES)

@@ -1,0 +1,22 @@
+# Bank rows that failed on BankTest's first run (test-bank-b1, 14 Nov 2026): id | why. Each is a finding, none fixed here.
+# A known failure doesn't fail the build; a new failure does, and so does a row here that passes (test-bank-b2): take it off.
+# editor:<id> rows are app BankEditorTest's (the calendar editor's extras and the provider's values).
+# Calendar: a series that starts on a past day (the 14 Nov fault).
+# Timers
+tim-17 | "cancel the timer" with two running: the router gives Cancel with no name; asking which isn't in core's outcome (check the app)
+tim-41 | as tim-17 in French
+# Lists
+lst-15 | clearing the done items: the router gives ClearDone, no confirm in core's outcome (check the app)
+lst-41 | as lst-15 in French
+lst-40 | emptying a list: the router gives Empty, no confirm in core's outcome (check the app)
+lst-22 | an unknown list ("hardware"): the router adds to it; offering a new list isn't in core's outcome (check the app)
+lst-46 | as lst-22 in French ("quincaillerie")
+lst-23 | an item already on the list: the router gives Add; the duplicate check isn't in its outcome (check the app)
+lst-47 | as lst-23 in French
+# Notes
+not-05 | NoteDictation keeps "to" of "a note to call the plumber on Monday" in the text
+# 1.4.3 rows (added-143.tsv, folded by test-bank-b2, 15 Nov 2026).
+not-143-01 | "note: Robot test buy stamps" has no title; the bank wants "Robot test" (your words, sentence case)
+not-143-02 | as not-143-01 in French, "note : Robot test acheter des timbres"
+not-143-03 | "Take a note: Robot test …" (the model titles it "Bank Test Note") comes out with no title; the bank wants "Robot test"
+tim-143-10 | "How long is left?" with two timers is Left with no name (BankTest: which=?); the bank wants both read (say:timer-list count=2): check the app

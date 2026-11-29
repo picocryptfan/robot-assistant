@@ -253,10 +253,16 @@ object Citations {
     private val MARK = Regex("\\[(\\s*\\d{1,3}(?:\\s*[,;–-]\\s*\\d{1,3})*\\s*)]")
     private val MD_LINK = Regex("\\[([^\\]\\n]{1,200})]\\((\\s*https?://[^)\\s]{1,2000}\\s*)\\)")
     private val URL = Regex("https?://[^\\s<>\"'\\[\\]()]{1,2000}")
+    private val LIST_SEP = Regex("\\s*[,;]\\s*")
+    private val RANGE_SEP = Regex("\\s*[–-]\\s*")
+    private val GAP_BEFORE_MARK = Regex("[ \\t]+([,.;:!?…])")
+    private val EMPTY_PARENS = Regex("\\(\\s*\\)")
+    private val DOUBLE_GAP = Regex("[ \\t]{2,}")
+    private val GAP_BEFORE_NEWLINE = Regex(" +\\n")
 
     /** The source numbers a mark names ("[1]", "[1, 3]", "[2-4]"), in order, at most 10. */
-    private fun numbers(inner: String): List<Int> = inner.split(Regex("\\s*[,;]\\s*")).flatMap { part ->
-        val range = part.split(Regex("\\s*[–-]\\s*"))
+    private fun numbers(inner: String): List<Int> = inner.split(LIST_SEP).flatMap { part ->
+        val range = part.split(RANGE_SEP)
         if (range.size == 2) {
             val a = range[0].trim().toIntOrNull() ?: return@flatMap emptyList()
             val b = range[1].trim().toIntOrNull() ?: return@flatMap emptyList()
@@ -301,8 +307,8 @@ object Citations {
         if (keep(raw)) m.value else m.value.substring(raw.length)
     }
 
-    private fun tidy(s: String): String = s.replace(Regex("[ \\t]+([,.;:!?…])"), "$1").replace(Regex("\\(\\s*\\)"), "").replace(Regex("[ \\t]{2,}"), " ")
-        .replace(Regex(" +\\n"), "\n").trim()
+    private fun tidy(s: String): String = s.replace(GAP_BEFORE_MARK, "$1").replace(EMPTY_PARENS, "").replace(DOUBLE_GAP, " ")
+        .replace(GAP_BEFORE_NEWLINE, "\n").trim()
 }
 
 /** One source line on the card: "[1] Panthers win back-to-back Stanley Cups · nhl.com"; a tap opens [url] in the browser. */

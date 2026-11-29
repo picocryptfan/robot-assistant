@@ -101,9 +101,10 @@ class CalendarTest {
     @Test fun aWeekShowsEachEventsDay() {
         val r = CalendarFormat.results(listOf(timed(at(10, 14, 15), at(10, 14, 16)), allDay(10, 16, title = "Trip"), allDay(10, 17, days = 2, title = "Away"),
             timed(at(10, 13, 23), at(10, 14, 1), "Late")), week)
-        assertEquals(listOf("Fri Oct 16 all day", "Sat Oct 17 – Sun Oct 18 all day", "Tue Oct 13 23:00 – Wed Oct 14 01:00", "Wed Oct 14 15:00–16:00"),
+        // polish-rem-5 R-5.2: the week reads day by day (it read every all-day item first).
+        assertEquals(listOf("Tue Oct 13 23:00 – Wed Oct 14 01:00", "Wed Oct 14 15:00–16:00", "Fri Oct 16 all day", "Sat Oct 17 – Sun Oct 18 all day"),
             r.map { it["when"] })
-        assertEquals("Fri Oct 16 all day · Trip\nSat Oct 17 – Sun Oct 18 all day · Away\nTue Oct 13 23:00 – Wed Oct 14 01:00 · Late\nWed Oct 14 15:00–16:00 · Dentist",
+        assertEquals("Tue Oct 13 23:00 – Wed Oct 14 01:00 · Late\nWed Oct 14 15:00–16:00 · Dentist\nFri Oct 16 all day · Trip\nSat Oct 17 – Sun Oct 18 all day · Away",
             CalendarFormat.lines(r))
         assertEquals("15:00–16:00 · Dentist (123 Main St)", CalendarFormat.lines(CalendarFormat.results(listOf(timed(at(10, 10, 15), at(10, 10, 16), "Dentist", "123 Main St")), today)))
         assertEquals("all day", CalendarFormat.results(listOf(allDay(10, 10)), today).single()["when"])

@@ -13,7 +13,7 @@ import java.io.File
  * THIRD_PARTY.md; the JNI functions in Slimt.kt, robotmt_jni.cpp and the script's export check. This keeps them in step.
  */
 class MtManifestTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val script by lazy { File(root, "tools/build_robotmt.sh").readText() }
     private val thirdParty by lazy { File(root, "THIRD_PARTY.md").readText() }
 

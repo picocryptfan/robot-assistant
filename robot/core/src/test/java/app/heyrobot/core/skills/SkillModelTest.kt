@@ -317,4 +317,12 @@ class SkillModelTest {
     private object SkillStrings0 {
         val line = app.heyrobot.core.i18n.SkillStrings.done("name" to "Heading home", "done" to "2", "total" to "2")
     }
+
+    // fix-cr-14-rem-3 (m27-1): the model's fill of a skill's alarm time takes the same reading: a bare 5:30 is 05:30; fails on
+    // the base (17:30).
+    @Test fun theModelsFillOfABareFiveIsTheMorning() {
+        assertEquals("05:30", SkillFills.read(ParamType.TIME, "5:30"))
+        assertEquals("04:45", SkillFills.read(ParamType.TIME, "4:45"))
+        assertEquals("17:30", SkillFills.read(ParamType.TIME, "5:30 pm"))
+    }
 }

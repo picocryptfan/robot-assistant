@@ -24,19 +24,7 @@
 # Needs: curl, git, tar, gzip, sha256sum, md5sum, and the Android SDK's NDK and CMake (with its ninja) at the versions
 # below (ANDROID_HOME, default /opt/android-sdk; ANDROID_NDK_HOME may point at the same NDK elsewhere).
 set -euo pipefail
-# A copy goes to a new file renamed into place, never written into the old one: a hard link to the old file elsewhere
-# (a worktree made by wt-local.sh) keeps its bytes, and a failed copy leaves the old file. cp_new SRC... DEST (a file, or
-# a folder that exists).
-cp_new() {
-  local d="${!#}" s t tmp
-  for s in "${@:1:$#-1}"; do
-    t=$d; [ -d "$d" ] && t="$d/${s##*/}"
-    # A hidden name (.NAME.new.PID): one left by a run cut short is never packaged (AGP skips dotfiles).
-    [[ $t == */* ]] && tmp="${t%/*}/.${t##*/}.new.$$" || tmp=".$t.new.$$"
-    cp -- "$s" "$tmp" || { rm -f -- "$tmp"; return 1; }
-    mv -f -- "$tmp" "$t" || return 1
-  done
-}
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 
 LLAMA_TAG=b11200
 LLAMA_COMMIT=81bc6b83f827df746eb129235488d325c49cae52
@@ -58,6 +46,8 @@ KLEIDIAI_GIT=https://github.com/ARM-software/kleidiai
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/opt/android-sdk}}"
 NDK_VERSION=27.1.12297006
+MIN_API=$(sed -nE 's/.*robotMinSdk *= *([0-9]+).*/\1/p' "$HERE/build.gradle" | head -1)
+[ -n "$MIN_API" ] || { echo "no robotMinSdk in build.gradle" >&2; exit 1; }
 CMAKE_VERSION=3.22.1
 NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK:-$SDK/ndk/27.1.12297006}}"
 CM="$SDK/cmake/$CMAKE_VERSION/bin"
@@ -157,7 +147,7 @@ fi
 # FETCHCONTENT_FULLY_DISCONNECTED: CMake uses the checked KleidiAI folder and never downloads anything itself.
 "$CM/cmake" -G Ninja -DCMAKE_MAKE_PROGRAM="$CM/ninja" -S "$HERE/brain/src/main/cpp" -B "$BUILD" \
   -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-34 -DANDROID_STL=c++_static \
+  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-$MIN_API -DANDROID_STL=c++_static \
   -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
   -DCMAKE_BUILD_TYPE=Release \
   -DLLAMA_SRC="$LLAMA_DIR" \

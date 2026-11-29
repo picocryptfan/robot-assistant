@@ -13,7 +13,7 @@ import java.util.concurrent.TimeUnit
  * and their own tests pass. verify_apk.sh checks the built APK; this fails sooner, on the sources.
  */
 class SpokenToolsTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val spoken = File(root, "tools/spoken")
     private val config by lazy { File(spoken, "spoken.json").readText() }
     private val modules = listOf("app", "brain", "core", "helpers", "mt", "voice")

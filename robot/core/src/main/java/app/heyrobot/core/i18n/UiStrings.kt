@@ -47,6 +47,7 @@ object UiStrings : Strings("ui", area = "language") {
     val actions = s("actions", "Actions", "Actions")
     val safety = s("safety", "Safety & privacy", "Sécurité et confidentialité")
     val routines = s("routines", "Routines", "Routines")
+    val morningBrief = s("morning_brief_page", "Morning brief", "Résumé du matin")
     val skills = s("skills", "Skills", "Compétences")
     val headset = s("headset", "Headset", "Écouteurs")
     val carMode = s("car_mode", "Car mode", "Mode auto")

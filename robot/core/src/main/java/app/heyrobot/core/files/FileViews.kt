@@ -7,6 +7,7 @@ import app.heyrobot.core.i18n.Langs
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeParseException
 
 // Pure. 1.4, Robot Files' screens (files-1.4-plan.md §6.2 to §6.5; job F7): what the Files tab shows and what your taps
@@ -102,7 +103,7 @@ object FileViews {
 
     /** The files in [drawer], newest first (a receipt's or bill's own date, else when it came in). */
     fun inDrawer(idx: FileIndex, drawer: String, hidden: Set<FileId> = emptySet(), zone: ZoneId = ZoneId.systemDefault()): List<FileEntry> =
-        idx.entries.filter { it.id !in hidden && it.state == FileState.FILED && it.drawer == drawer }.sortedByDescending { sortKey(it, zone) }
+        idx.entries.filter { it.id !in hidden && it.state == FileState.FILED && it.drawer == drawer }.map { it to sortKey(it, zone) }.sortedByDescending { it.second }.map { it.first }
 
     /** When a file is from: its date field, else its due date, else when it came in. */
     fun day(e: FileEntry, zone: ZoneId = ZoneId.systemDefault()): LocalDate =
@@ -110,7 +111,10 @@ object FileViews {
 
     private fun sortKey(e: FileEntry, zone: ZoneId): Long = day(e, zone).toEpochDay() * 86_400_000L + (e.from.at % 86_400_000L)
 
-    fun dateField(e: FileEntry, key: String): LocalDate? = e.fields[key]?.value?.let {
+    fun dateField(e: FileEntry, key: String): LocalDate? = date(e.fields[key]?.value)
+
+    /** [s] as an ISO date, or null when it is missing or isn't one. */
+    fun date(s: String?): LocalDate? = s?.let {
         try { LocalDate.parse(it) } catch (_: DateTimeParseException) { null }
     }
 
@@ -187,9 +191,10 @@ object FileViews {
     /**
      * You set [key] on [id] ("Set by you"); empty [value] removes it. A total or date you set answers "Check the total" or
      * "Check the date". A total you type taken off ("-45.00") is a refund, and one you don't type so isn't (F42). Null when
-     * the value isn't one of that field's (an amount, a date) or the key isn't settable.
+     * the value isn't one of that field's (an amount, a date) or the key isn't settable. A date's brief reminder follows
+     * it, from the next brief at [now] (FileRemind.follow).
      */
-    fun setField(idx: FileIndex, id: FileId, key: String, value: String): FileIndex? {
+    fun setField(idx: FileIndex, id: FileId, key: String, value: String, now: ZonedDateTime = ZonedDateTime.now()): FileIndex? {
         if (key !in EDITABLE) return null
         val clean = if (value.isBlank()) null else cleanField(key, value) ?: return null
         return change(idx, id) { e ->
@@ -198,7 +203,8 @@ object FileViews {
             if (key == "total") { if (clean != null && FileFields.takenOff(value)) fields[REFUND] = FileField("yes", FieldBy.YOU) else fields.remove(REFUND) } // l10n: not text (a field's code)
             val check = fields["check"]?.value
             if ((key == "total" && check == "total") || (key == "date" && check == "date")) fields.remove("check")
-            if (fields.size > FileIndexCodec.MAX_FIELD_COUNT) null else e.copy(fields = fields)
+            if (fields.size > FileIndexCodec.MAX_FIELD_COUNT) null
+            else e.copy(fields = fields).let { if (key in DATE_FIELDS) FileRemind.follow(it, key, FileDates.nextBrief(now)) else it }
         }
     }
 

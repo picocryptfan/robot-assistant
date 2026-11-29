@@ -247,6 +247,9 @@ enum class SaferField(val file: String, val field: String) {
 data class Guarded<T>(val value: T, val kept: List<SaferField>)
 
 object RestoreSafety {
+    // polish-rem-alerts: "own_alerts.json" (the app's OwnAlerts: Robot's own alert for each reminder it added) is in no
+    // BackupCategory, on purpose: it holds this phone's calendar event ids, which name other events (or none) on another
+    // phone. A restored phone has no entries, so the reminders added before ring only where an app shows calendar alerts.
     private fun rules(vararg pairs: Pair<FieldRule, List<String>>): Map<String, FieldRule> =
         pairs.flatMap { (r, names) -> names.map { it to r } }.toMap()
 
@@ -324,16 +327,17 @@ object RestoreSafety {
             G to listOf("announceLocked", "panelFollowUp"),
         ),
         HandsFreeSafety::class.java to rules(G to listOf("personalOnlyPrivate", "replyAfterSpokenYes", "callAfterSpokenYes")),
-        CarFile::class.java to rules(G to listOf("on"), N to listOf("settings")),
+        // car-directions-3-d: the maps app seen and read on this phone, never the backup's.
+        CarFile::class.java to rules(G to listOf("on"), N to listOf("settings"), P to listOf("directionsSeen", "directionsRead")),
         CarSettings::class.java to rules(
             A to listOf("endGraceSeconds", "speakAsCall", "wakeListenWith", "announce", "announceFrom",
-                "voiceReplies", "dndWhileDriving", "androidCarMode", "keepScreenOn", "driveBrief", "hearMe", "waitPause"),
+                "voiceReplies", "dndWhileDriving", "androidCarMode", "screenOn", "driveBrief", "hearMe", "waitPause", "resume", "look"),
             G to listOf("home", "work", "startOnConnect", "lockUse", "calls", "readAloud", "trustedHours"),
             T to listOf("layout"),
         ),
         RoutineSettings::class.java to rules(
             A to listOf("finishOnUnlock", "briefLang", "briefPrepare", "clockSilenceMinutes", "clockApp", "alarmWindow", "briefTriggerBefore"),
-            G to listOf("briefItems", "briefTrigger", "briefOutput", "briefOnline", "runLocked", "online", "briefEnabled", "briefLock"),
+            G to listOf("briefItems", "briefLeftOut", "briefTrigger", "briefOutput", "briefOnline", "runLocked", "online", "briefEnabled", "briefLock"),
         ),
         app.heyrobot.core.skills.SkillSettings::class.java to rules(G to listOf("modelPicks"), P to listOf("planWith", "planApprove", "planCap")),
         // 1.4, Settings › Files (files_settings.json, the FILES category): clean-up suggestions (a list for your tap, never a
@@ -706,7 +710,7 @@ object RestoreSafety {
             trustedHours = k.most(p.trustedHours, f.trustedHours, SaferField.CAR_TRUSTED_HOURS),
             // A pinned app and a panel that shows your messages: this phone's choice, as the music app is.
             layout = p.layout,
-        )))
+        ), directionsSeen = phone.directionsSeen, directionsRead = phone.directionsRead))
     }
 
     /** places.json: your Home and Work come from your own backup only; someone else's keeps what's here, even none. */
@@ -932,7 +936,7 @@ object RestoreSafety {
             perMinute = k.most(base.perMinute, file.perMinute, SaferField.CONN_PER_MINUTE),
             tested = k.pick(base.tested, file.tested, file.tested != null && base.tested == null, SaferField.CONN_TESTED),
             where = k.pick(base.where, file.where, file.where != null && file.where != base.where, SaferField.CONN_WHERE),
-            ops = k.pick(base.ops, file.ops, phone != null && (file.ops != phone.ops || file.name != phone.name), SaferField.CONN_OPS),
+            ops = k.pick(base.ops, file.ops, base.ops != file.ops || (phone != null && file.name != phone.name), SaferField.CONN_OPS),
             name = k.pick(base.name, file.name, phone != null && (file.ops != phone.ops || file.name != phone.name), SaferField.CONN_OPS),
             handOff = file.handOff?.let { h -> h.copy(signer = k.pick(baseSigner, h.signer, h.signer != null && h.signer != baseSigner, SaferField.HAND_OFF_SIGNER)) },
         ))
@@ -947,6 +951,8 @@ object RestoreSafety {
             briefLock = k.rank(phone.briefLock, file.briefLock, BRIEF_LOCK, SaferField.BRIEF_LOCK),
             briefOutput = k.rank(phone.briefOutput, file.briefOutput, BRIEF_SPEAKS, SaferField.BRIEF_OUTPUT),
             briefItems = k.pick(phone.briefItems, file.briefItems, !phone.briefItems.containsAll(file.briefItems), SaferField.BRIEF_ITEMS),
+            // Review MF1: a part left out from the home page's card, put back by a restore, asks as switching it off does.
+            briefLeftOut = k.pick(phone.briefLeftOut, file.briefLeftOut, !file.briefLeftOut.containsAll(phone.briefLeftOut), SaferField.BRIEF_ITEMS),
             briefTrigger = k.pick(phone.briefTrigger, file.briefTrigger, file.briefTrigger != phone.briefTrigger, SaferField.BRIEF_TRIGGER),
             briefOnline = k.flag(phone.briefOnline, file.briefOnline, SaferField.BRIEF_ONLINE),
         ))

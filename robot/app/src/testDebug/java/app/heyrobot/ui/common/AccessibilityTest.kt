@@ -28,7 +28,7 @@ import androidx.compose.ui.unit.dp
 import app.heyrobot.ui.SpeakerChip
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.theme.RobotColors
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -78,13 +78,13 @@ class AccessibilityTest {
             .performClick()
         assertTrue(ticked)
         rule.onNodeWithText("I'll tell everyone", substring = true).assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun aTappableChipReservesAFullTarget() {
         rule.show { Row(Modifier.testTag("line")) { SpeakerChip("S1", "Speaker 1", onClick = {}) } }
         rule.onNodeWithTag("line").assertHeightIsAtLeast(48.dp)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     /** WCAG 2.1 contrast ratio. */

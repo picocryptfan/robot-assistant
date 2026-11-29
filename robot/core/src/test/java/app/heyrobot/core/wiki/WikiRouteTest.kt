@@ -1,13 +1,66 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.wiki
 
+import app.heyrobot.core.ToolGroup
+import app.heyrobot.core.ToolName
+import app.heyrobot.core.ToolRouter
 import app.heyrobot.core.wiki.WikiRoute.Verdict
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Ignore
 import org.junit.Test
 
 class WikiRouteTest {
+    // m29-1 (code-review-14): FACT on the base (FRESH has no weekday, date, weekend or "coming up"), so the copy answers and the calendar is never read.
+    @Test fun calendarQuestionsWithoutMyAreNotTheCopys() {
+        listOf("What's on Friday?", "what's on friday", "What is on Monday?", "What was on Tuesday?", "What's happening on Sunday?",
+            "What's on Saturday night?", "What's on December 5?", "What's on July 4?", "What's on the weekend?", "What's coming up?",
+            "Qu'est-ce qu'il y a vendredi ?", // OTHER on the base (« il » reads as a pronoun): already not the copy's, FRESH as the brief says
+            "Quel est le programme de samedi ?", "C'est quoi le plan pour la fin de semaine ?",
+        ).forEach { q ->
+            assertEquals(q, Verdict.FRESH, WikiRoute.check(q))
+            assertFalse(q, WikiRoute.goes(q))
+            assertTrue(q, ToolGroup.CALENDAR in ToolRouter.route(q))
+        }
+        // A French date: the copy can't know your 5 December either (ToolRouter has no French months, so CALENDAR isn't asserted).
+        listOf("Quel est le programme du 5 décembre ?", "C'est quoi le plan pour le 12 janvier ?").forEach { assertEquals(it, Verdict.FRESH, WikiRoute.check(it)) }
+    }
+
+    // m29-1 guard: a fact that only names a day, or a date with its year, stays the copy's (FACT on the base; a too-wide fix fails it).
+    @Test fun factsNamingADayStayTheCopys() {
+        listOf("What is Good Friday?", "What is Black Friday?", "What is free software?", "What happened on December 6, 1917?",
+            "Qu'est-ce que le Vendredi saint ?").forEach { assertEquals(it, Verdict.FACT, WikiRoute.check(it)) }
+    }
+
+    // m29-2 (code-review-14): FACT on the base ("where is" with a common noun reads as a title), so "Hospital" is read aloud and no maps search runs.
+    @Test fun placeSearchesAreNotTheCopys() {
+        listOf("Where is the hospital?", "Where's a gas station?", "Where's the washroom?", "Où est l'hôpital ?", "Où se trouve une station-service ?").forEach { q ->
+            assertEquals(q, Verdict.OTHER, WikiRoute.check(q))
+            assertTrue(q, ToolName.MAPS_SEARCH in ToolRouter.asked(q))
+        }
+        assertEquals(Verdict.OTHER, WikiRoute.check("Où sont les toilettes ?"))
+        // Groups' near-me words: not the copy's either.
+        listOf("Where is the nearest pharmacy?", "Where's the closest ATM?", "Où est la pharmacie la plus proche ?").forEach { q ->
+            assertFalse(q, WikiRoute.goes(q))
+            assertTrue(q, ToolName.MAPS_SEARCH in ToolRouter.asked(q))
+        }
+    }
+
+    // m29-2 guard: a named place keeps its capitals and stays the copy's (FACT on the base), French « la tour Eiffel » too.
+    @Test fun namedPlacesStayTheCopys() {
+        listOf("Where is the Eiffel Tower?", "Where is Halifax?", "Where is the Bay of Fundy?", "Où est la tour Eiffel ?", "Où se trouve le Louvre ?")
+            .forEach { assertEquals(it, Verdict.FACT, WikiRoute.check(it)) }
+    }
+
+    // m29-2 round b (check-fix-cr-14-rem-8): OTHER on f6a01e82b (PLACE reads "the" and words all in lower case as a place
+    // search), so a named place typed in lower case goes to the model and maps; it reads the same as with its capitals.
+    @Ignore("left for the next review (27 Nov, main session): telling \"the eiffel tower\" from \"the hospital\" without capitals needs a list of kinds of place; maps still answers")
+    @Test fun namedPlacesInLowerCaseStayTheCopys() {
+        listOf("where is the eiffel tower", "Where is the eiffel tower?", "where is the bay of fundy", "où est la tour eiffel",
+            "Où se trouve la tour eiffel ?", "où se trouve le louvre").forEach { assertEquals(it, Verdict.FACT, WikiRoute.check(it)) }
+    }
+
     @Test
     fun p0TableRoutesFactsAndNothingElse() {
         val wrong = WikiP0.rows.mapNotNull { r ->

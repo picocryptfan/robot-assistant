@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.settings
 
+import app.heyrobot.core.feedback.ReportMark
 import app.heyrobot.core.feedback.ReportTurn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -47,5 +49,38 @@ class CardTurnHeldTest {
         h.forget()
         assertNull(h.show(null, at + 120_000))
         assertFalse(h.stale(null, gone))
+    }
+
+    /** fix-feedback-voice-log-d 4: a card opened during a drive forgets the mark's turn when the mark ends now, not 8 hours on. */
+    @Test fun aMarksTurnGoesWhenTheMarkEnds() {
+        val h = CardTurnHeld()
+        val m = ReportMark(at + 5, at + ReportMark.CAR_MAX_MS, emptyList(), car = true)
+        val marked = turn.copy(keep = ReportMark.CAR_MAX_MS, mark = m.at).toJson()
+        val later = at + 3 * 3_600_000L
+        assertNotNull(h.show(marked, at + 1))
+        assertFalse(h.stale(marked, later, m))
+        // Car mode ended: the mark now ends 10 minutes after, and the card's turn with it.
+        val ended = m.copy(until = later + ReportTurn.FRESH_MS, car = false)
+        assertFalse(h.stale(marked, later, ended))
+        assertTrue(h.stale(marked, later + ReportTurn.FRESH_MS + 1, ended))
+        // The mark gone: the turn goes too.
+        assertTrue(h.stale(marked, later, null))
+        // A turn kept without a mark lasts its own 10 minutes.
+        assertFalse(h.stale(json, at + 1, null))
+    }
+
+    /** fix-feedback-voice-log-e 3: the card's turn lasts with the mark it was kept with, never with a newer one. */
+    @Test fun aNewerMarkDoesntKeepAnEarlierMarksTurn() {
+        val h = CardTurnHeld()
+        val m1 = ReportMark(at + 5, at + ReportMark.CAR_MAX_MS, emptyList(), car = true)
+        val marked = turn.copy(keep = ReportMark.CAR_MAX_MS, mark = m1.at).toJson()
+        assertNotNull(h.show(marked, at + 1))
+        // Parked an hour on, then driving again within 10 minutes and a second mark, for 8 hours.
+        val parked = at + 3_600_000L
+        val m2 = ReportMark(parked + 60_000, parked + 60_000 + ReportMark.CAR_MAX_MS, emptyList(), car = true)
+        assertFalse(h.stale(marked, parked + 120_000, m1.copy(until = parked + ReportTurn.FRESH_MS, car = false)))
+        assertTrue(h.stale(marked, parked + 120_000, m2))
+        // The mark survives a round trip of the card's saved turn.
+        assertEquals(m1.at, ReportTurn.fromJson(marked)!!.mark)
     }
 }

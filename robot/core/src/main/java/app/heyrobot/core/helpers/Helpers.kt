@@ -7,6 +7,7 @@ import app.heyrobot.core.AnthropicModel
 import app.heyrobot.core.AskRoute
 import app.heyrobot.core.HelperVoices
 import app.heyrobot.core.LogCode
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.enumOr
 import app.heyrobot.core.i18n.HelperStrings
 import app.heyrobot.core.i18n.Phrase
@@ -416,8 +417,10 @@ sealed class NameCheck {
 
 /** Names and the words around them: what a helper may be called (pure, tested). */
 object HelperNames {
+    private val NOT_NAME = Regex("[^\\p{L}\\p{N} ]")
+
     /** Letters, digits and single spaces, at most three words; anything else is taken out. */
-    fun clean(s: String): String = s.replace(Regex("[^\\p{L}\\p{N} ]"), " ").replace(Regex("\\s+"), " ").trim().split(' ').filter { it.isNotEmpty() }.take(3)
+    fun clean(s: String): String = s.replace(NOT_NAME, " ").replace(Spaces.RUN, " ").trim().split(' ').filter { it.isNotEmpty() }.take(3)
         .joinToString(" ").take(40)
 
     /** Words that are commands of their own: a helper called one of them would turn every "thanks" or "stop" into a name. */

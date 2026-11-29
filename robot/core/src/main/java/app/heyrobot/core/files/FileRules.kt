@@ -47,11 +47,13 @@ data class KindVote(val kind: FileKind?, val settled: Boolean, val scores: Map<F
 }
 
 object FileRules {
+    private val NON_WORD = Regex("[^\\p{L}\\d]+") // l10n: not text (a parser's pattern)
+
     /** A kind settles when its words score at least this and beat every other kind's by [LEAD]. EST, set after F0a's set. */
     const val SETTLE = 3
     const val LEAD = 2
 
-    private fun words(vararg w: String) = Regex("(?<![\\p{L}\\d])(" + w.joinToString("|") + ")(?![\\p{L}\\d])") // l10n: not text (a parser's pattern)
+    private fun words(vararg w: String) = FileFields.words(*w)
 
     // Each list: a strong word scores 2, a weak one 1 (folded: lower case, no accents).
     private val SIGNALS: Map<FileKind, Pair<Regex, Regex>> = mapOf(
@@ -143,7 +145,7 @@ object FileRules {
     }
 
     /** [s]'s words, folded, letters and digits, one space between. */
-    private fun wordsOf(s: String): String = FileFields.fold(s).replace(Regex("[^\\p{L}\\d]+"), " ").trim()  // l10n: not text (a parser's pattern)
+    private fun wordsOf(s: String): String = FileFields.fold(s).replace(NON_WORD, " ").trim()  // l10n: not text (a parser's pattern)
 
-    private fun key(s: String): String = FileFields.fold(s).filter(Char::isLetterOrDigit)
+    private fun key(s: String): String = FileFields.key(s)
 }

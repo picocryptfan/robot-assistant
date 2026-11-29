@@ -7,6 +7,7 @@ import app.heyrobot.assistant.UiAction
 import app.heyrobot.assistant.Phase
 import app.heyrobot.core.TurnRole
 import app.heyrobot.ui.car.CarAskUi
+import app.heyrobot.ui.car.CarTurnState
 import app.heyrobot.ui.car.CarTurnUi
 import app.heyrobot.ui.common.ReplyCardState
 import app.heyrobot.ui.common.ReplyCardView
@@ -38,26 +39,31 @@ object CarTurnLines {
     fun of(s: PanelState): CarTurnNow? {
         val turn = s.turns.lastOrNull()
         val action = turn?.actions?.lastOrNull { it.status == ActionStatus.PENDING }
+        // polish-car-2 round c: a card read out is Robot speaking, a card hearing your yes is listening (as the panel's face):
+        // round d, also a message card's yes heard through a normal listen, and while those words are transcribed.
+        val hearing = s.cardHearing != null || s.phase == Phase.LISTENING || s.phase == Phase.TRANSCRIBING
+        val card = when { hearing -> CarTurnState.LISTENING; s.talking -> CarTurnState.SPEAKING; else -> null }
         if (action != null) {
             // fix-car-long-card: the whole card in the car screen's pane (it scrolls), never the panel over it.
             val text = CarCardVoice.text(action)
             val tap = CarCardVoice.tapOnly(action)
             return CarTurnNow(CarTurnUi(ask = CarAskUi(text, canYes = action.choices.isEmpty(), yes = word(action.confirm), no = word(action.cancel),
-                whole = fits(text), tapOnly = tap, picture = action.picture)), actionId = action.id, tapOnly = tap)
+                whole = fits(text), tapOnly = tap, picture = action.picture), state = card), actionId = action.id, tapOnly = tap)
         }
         val reply = turn?.reply
         if (reply != null && (reply.state == ReplyCardState.WAITING || reply.state == ReplyCardState.PICK)) {
             val text = replyAsk(reply)
-            return CarTurnNow(CarTurnUi(ask = CarAskUi(text, canYes = reply.state == ReplyCardState.WAITING, whole = fits(text))), replyId = turn.id)
+            return CarTurnNow(CarTurnUi(ask = CarAskUi(text, canYes = reply.state == ReplyCardState.WAITING, whole = fits(text)), state = card), replyId = turn.id)
         }
         val partial = s.partial.takeIf { it.isNotBlank() }
         val answer = s.turns.lastOrNull { it.role == TurnRole.ASSISTANT }?.takeIf { it === turn }?.text?.takeIf { it.isNotBlank() }
         val notice = s.notice?.text?.takeIf { it.isNotBlank() }
         return when (s.phase) {
             Phase.LISTENING -> CarTurnNow(CarTurnUi(listening = true, words = partial))
-            Phase.TRANSCRIBING, Phase.THINKING -> CarTurnNow(CarTurnUi(words = partial ?: turn?.takeIf { it.role == TurnRole.USER }?.text ?: answer ?: notice))
-            Phase.ANSWERING, Phase.SPEAKING, Phase.CONFIRMING -> (answer ?: notice ?: partial)?.let { CarTurnNow(CarTurnUi(words = it)) }
-            Phase.IDLE -> (notice ?: answer)?.let { CarTurnNow(CarTurnUi(words = it)) }
+            // polish-car-2 C-2.1: the phase reaches Talk as the turn's state; an idle notice is a problem, an idle reply nothing now.
+            Phase.TRANSCRIBING, Phase.THINKING -> CarTurnNow(CarTurnUi(words = partial ?: turn?.takeIf { it.role == TurnRole.USER }?.text ?: answer ?: notice, state = CarTurnState.WORKING))
+            Phase.ANSWERING, Phase.SPEAKING, Phase.CONFIRMING -> (answer ?: notice ?: partial)?.let { CarTurnNow(CarTurnUi(words = it, state = CarTurnState.SPEAKING)) }
+            Phase.IDLE -> notice?.let { CarTurnNow(CarTurnUi(words = it, state = CarTurnState.PROBLEM)) } ?: answer?.let { CarTurnNow(CarTurnUi(words = it)) }
         }
     }
 

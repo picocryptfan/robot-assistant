@@ -94,6 +94,7 @@ sealed class SearchAnswer {
 
 /** The parts every service's parser shares. */
 object SearchWire {
+    private val LANG_CODE = Regex("[a-z]{2}")
     const val TITLE_CHARS = 200
     const val SNIPPET_CHARS = 500
     /** Page text a service supplies, per result. */
@@ -166,7 +167,7 @@ object SearchWire {
     fun str(o: JSONObject?, key: String): String? = (o?.opt(key) as? String)?.takeIf { it.isNotEmpty() }
 
     /** The language a service is asked for: a lower-case ISO 639-1 code ("en", "fr"), or null to leave it out. */
-    fun lang(lang: String?): String? = lang?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.matches(Regex("[a-z]{2}")) }
+    fun lang(lang: String?): String? = lang?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.matches(LANG_CODE) }
 }
 
 /**
@@ -265,6 +266,7 @@ object SearxngWire {
  * &extra_snippets=true` with `X-Subscription-Token`; and, for "Read pages through the service", `/res/v1/llm/context`.
  */
 object BraveWire {
+    private val ISO_DATE = Regex("\\d{4}-\\d{2}-\\d{2}.*")
     const val SEARCH = "https://api.search.brave.com/res/v1/web/search"
     const val CONTEXT = "https://api.search.brave.com/res/v1/llm/context"
 
@@ -304,7 +306,7 @@ object BraveWire {
         val results = SearchWire.objects(o.optJSONObject("grounding")?.optJSONArray("generic")).mapNotNull { g ->
             val url = SearchWire.str(g, "url") ?: return@mapNotNull null
             val snippets = SearchWire.strings(g.optJSONArray("snippets")).map(PageText::markdownToText).filter { it.isNotBlank() }
-            val date = SearchWire.strings(sources?.optJSONObject(url)?.optJSONArray("age")).firstOrNull { it.matches(Regex("\\d{4}-\\d{2}-\\d{2}.*")) }
+            val date = SearchWire.strings(sources?.optJSONObject(url)?.optJSONArray("age")).firstOrNull { it.matches(ISO_DATE) }
             SearchWire.result(url, SearchWire.str(g, "title"), snippets.firstOrNull(), SearchProvider.BRAVE, date, extra = snippets)
         }
         return SearchAnswer.Results(SearchWire.distinct(results))

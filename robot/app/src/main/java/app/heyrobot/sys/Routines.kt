@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.sys
 
-import android.Manifest
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
@@ -30,6 +29,46 @@ object RoutineFiles {
     fun changed(ctx: Context) {
         Cmd.send(ctx, Cmd.ROUTINES)
         RoutineAlarms.arm(ctx)
+    }
+}
+
+/**
+ * Idea 33, both processes: the brief's skips (core BriefSkips, brief_skips.json under the routines' lock). :voice counts
+ * each brief as it ends, off the main thread; the home page's card answers it; Settings › Routines puts a part back.
+ */
+object BriefSkipFiles {
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    /** [VOICE] A run's speech ended: the brief parts it held and the ones you skipped (none: not a brief). */
+    fun heard(ctx: Context, items: Set<app.heyrobot.core.BriefItem>, skipped: Set<app.heyrobot.core.BriefItem>,
+              resumed: Boolean = false, brief: Boolean = false) {
+        if (items.isEmpty() && !brief) return
+        worker.execute { try { RoutineFiles.store(ctx).editSkips { it.heard(items, skipped, resumed, brief) } } catch (t: Throwable) { RLog.w("brief_skips", t) } }
+    }
+
+    /** The parts left out of the brief (none when the file can't be read). */
+    fun leftOut(ctx: Context): Set<app.heyrobot.core.BriefItem> = try { RoutineFiles.store(ctx).settings().briefLeftOut } catch (t: Throwable) { RLog.w("brief_skips", t); emptySet() }
+
+    /** The part the home page's card asks about now, or null. */
+    fun offer(ctx: Context): app.heyrobot.core.BriefOffer? = try { RoutineFiles.store(ctx).let { st -> st.skips().offered(System.currentTimeMillis(), st.settings().briefLeftOut) } } catch (t: Throwable) { RLog.w("brief_skips", t); null }
+
+    /** The card's answer: [leaveOut] yes or no, written on the worker, so the card going away can't cancel it (review L1). */
+    fun answer(ctx: Context, i: app.heyrobot.core.BriefItem, leaveOut: Boolean) {
+        val app = ctx.applicationContext
+        worker.execute {
+            try {
+                val st = RoutineFiles.store(app)
+                if (leaveOut) st.editSettings { it.copy(briefLeftOut = it.briefLeftOut + i) }
+                st.editSkips { it.answer(i, leaveOut, System.currentTimeMillis()) }
+            } catch (t: Throwable) { RLog.w("brief_skips", t) }
+        }
+    }
+
+    /** Tests: waits for the writes asked so far. */
+    internal fun settle() { worker.submit {}.get() }
+
+    fun putBack(ctx: Context, i: app.heyrobot.core.BriefItem) {
+        RoutineFiles.store(ctx).let { st -> st.editSettings { it.copy(briefLeftOut = it.briefLeftOut - i) }; st.editSkips { it.putBack(i) } }
     }
 }
 
@@ -192,7 +231,7 @@ data class RoutineFacts(
 
         fun read(ctx: Context): RoutineFacts = RoutineFacts(
             exactAlarms = RoutineAlarms.exact(ctx),
-            notifications = Assistant.granted(ctx, Manifest.permission.POST_NOTIFICATIONS),
+            notifications = Notices.allowed(ctx, Notices.ROUTINES_CHANNEL, "routine_notify") {} && Notices.allowed(ctx, Notices.REMINDERS_CHANNEL, "moment_notice") {}, // R-3.1: a muted channel too; a channel not made yet is on
             clock = clockInstalled(ctx),
             calendar = Calendars.readGranted(ctx),
             location = CoarseLocation.granted(ctx),

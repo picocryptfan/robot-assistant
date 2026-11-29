@@ -117,6 +117,7 @@ object ConnOps {
         effects = effects(c, op),
         ha = haCall(op),
         marks = op.marks,
+        spokenYes = op.spokenYes,
         required = op.params.filterValues { it.default == null }.keys,
         kind = c.kind.id,
         title = op.title,

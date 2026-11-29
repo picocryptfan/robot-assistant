@@ -42,7 +42,7 @@ import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.setShotContent
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.theme.RobotTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -99,14 +99,14 @@ class MessagesSettingsTest {
         rule.onRow("Cheogram").assertIsOff().assertIsNotEnabled().assert(hasText("Installed · Mark as read tells the sender"))
         rule.scrollToText("Signal")
         rule.onRow("Signal").assert(hasText("Not installed · a reply marks the chat read"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         // On: one screen first, your texting app ticked, then nothing changes until "Turn on".
         rule.onNode(androidx.compose.ui.test.hasText("Read my messages") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)).performClick()
         rule.onNode(isDialog()).assertExists()
         rule.inDialog("Robot will read the notifications of the apps you tick here", substring = true).assertExists()
         rule.inDialog("Cheogram").assertIsOn()
         assertTrue(saved.isEmpty())
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.inDialog("Turn on").performClick()
         // Cheogram pinned to the key it is signed with now.
         assertEquals(MessagesFile(MessageSettings(on = true, allowlist = MessageAllowlist(setOf(MessageApp.CHEOGRAM))),
@@ -152,7 +152,7 @@ class MessagesSettingsTest {
         fun pick(row: String, choice: String) {
             rule.scrollToText(row)
             rule.onRow(row).performClick()
-            assertEquals(row, emptyList<String>(), rule.touchTargetProblems())
+            rule.assertNoTouchProblems(row)
             rule.inDialog(choice).performClick()
         }
         pick("How replies go", "Open the chat with my reply; I press Send")
@@ -208,13 +208,13 @@ class MessagesSettingsTest {
         rule.onNodeWithText("Lire mes messages").assertIsOn()
         rule.onRow("Cheogram").assert(hasText("Installée · Marquer comme lu prévient l’expéditeur"))
         rule.onNodeWithText("Accès aux notifications autorisé").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("messages_fr")
         rule.scrollToText("Comment partent les réponses")
         rule.onRow("Comment partent les réponses").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Robot envoie après ta confirmation"))
         rule.scrollToText("Garder les messages")
         rule.onRow("Garder les messages").assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Jusqu’à ce que la notification disparaisse"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun setupDialog() {
@@ -226,7 +226,7 @@ class MessagesSettingsTest {
     @Test @Config(fontScale = 2f)
     fun atTwiceTheTextSize() {
         open(on, access = true)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("messages_font200")
     }
 }

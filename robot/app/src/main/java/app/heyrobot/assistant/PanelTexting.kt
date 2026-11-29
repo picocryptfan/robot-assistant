@@ -117,7 +117,7 @@ internal class PanelTexting(
     suspend fun direct(replyId: String, q: String, textingFor: String?, fromVoice: Boolean, untrusted: Boolean): Boolean {
         val typed = !fromVoice
         // The wake word is paused while Robot waits for the message, so a spoken "hey robot, …" comes back whole.
-        val wakes = port.settings.wakePhrases.filter { it.enabled }.map { it.text }
+        val wakes = port.settings.wakeTexts
         val answer = if (fromVoice && textingFor != null) TextCommand.stripWake(q, wakes) else q
         // Decided before any contact is read or anything asked: the lock first.
         val locked = port.locked() && ToolName.SEND_TEXT !in port.settings.lockedTools

@@ -106,13 +106,13 @@ class ListsRouterTest {
     }
 
     @Test fun ticksPutBacksMakesClearsAndEmpties() {
-        assertEquals(ListsCommand.Tick("eggs", shopping, Lang.EN), r("take eggs off the shopping list"))
+        assertEquals(ListsCommand.Tick("eggs", shopping, Lang.EN, delete = true), r("take eggs off the shopping list"))
         assertEquals(ListsCommand.Tick("bread", shopping, Lang.EN), r("cross bread off my grocery list"))
         assertEquals(ListsCommand.Tick("sunscreen", ListRef.Named("packing"), Lang.EN), r("check sunscreen off the packing list"))
         assertEquals(ListsCommand.Tick("bread", shopping, Lang.EN), r("cross off bread from the shopping list"))
         // Voice never deletes an item (D8): "remove" ticks.
-        assertEquals(ListsCommand.Tick("eggs", shopping, Lang.EN), r("remove eggs from the shopping list"))
-        assertEquals(ListsCommand.Tick("les œufs", shopping, Lang.FR), r("enlève les œufs de la liste d'épicerie"))
+        assertEquals(ListsCommand.Tick("eggs", shopping, Lang.EN, delete = true), r("remove eggs from the shopping list"))
+        assertEquals(ListsCommand.Tick("les œufs", shopping, Lang.FR, delete = true), r("enlève les œufs de la liste d'épicerie"))
         assertEquals(ListsCommand.PutBack("eggs", ListRef.Unnamed, Lang.EN), r("put eggs back on the list"))
         assertEquals(ListsCommand.PutBack("eggs", shopping, Lang.EN), r("put eggs back on the shopping list"))
         assertEquals(ListsCommand.PutBack("les œufs", ListRef.Unnamed, Lang.FR), r("remets les œufs sur la liste"))
@@ -188,8 +188,8 @@ class ListsRouterTest {
         assertEquals(ListsCommand.Check("du pain", shopping, Lang.FR), r("est-ce que tu as du pain sur ma liste d'épicerie"))
         assertEquals(ListsCommand.Check("du beurre", ListRef.Unnamed, Lang.FR), r("on a-tu du beurre sur ma liste"))
         assertEquals(ListsCommand.Check("le beurre", ListRef.Unnamed, Lang.FR), r("le beurre est tu dans ma liste"))
-        assertEquals(ListsCommand.Tick("les œufs", shopping, Lang.FR), r("ôte les œufs de ma liste d'épicerie"))
-        assertEquals(ListsCommand.Tick("le pain", shopping, Lang.FR), r("enlève le pain d'la liste d'épicerie"))
+        assertEquals(ListsCommand.Tick("les œufs", shopping, Lang.FR, delete = true), r("ôte les œufs de ma liste d'épicerie"))
+        assertEquals(ListsCommand.Tick("le pain", shopping, Lang.FR, delete = true), r("enlève le pain d'la liste d'épicerie"))
         assertEquals(ListsCommand.Tick("le café", ListRef.Unnamed, Lang.FR), r("raye le café d'ma liste"))
         assertEquals(ListsCommand.ClearDone(shopping, Lang.FR), r("efface ce qui est coché d'la liste d'épicerie"))
         assertEquals(ListsCommand.Empty(shopping, Lang.FR), r("vide ma liste de commissions"))
@@ -198,7 +198,7 @@ class ListsRouterTest {
         // « ôte les œufs » alone: only for an item on the list in focus, as « enlève les œufs ».
         val l = ListsList(id(1), role = ListRole.SHOPPING, made = 0, items = listOf(item(2, "œufs"), item(3, "pain")))
         val onShopping = ListsHeard(focus = true, seen = ListsSeen.of(ListsFile(listOf(l)), l.id))
-        assertEquals(ListsCommand.Tick("les œufs", ListRef.Unnamed, Lang.FR), r("ôte les œufs", onShopping))
+        assertEquals(ListsCommand.Tick("les œufs", ListRef.Unnamed, Lang.FR, delete = true), r("ôte les œufs", onShopping))
         assertNull(r("ôte les œufs"))
     }
 
@@ -233,7 +233,7 @@ class ListsRouterTest {
     @Test fun theListInFocus() {
         // With a list in focus but nothing seen (the phone locked): a bare tick is claimed (and answered with the unlock line).
         val focus = ListsHeard(focus = true)
-        assertEquals(ListsCommand.Tick("eggs", ListRef.Unnamed, Lang.EN), r("take eggs off", focus))
+        assertEquals(ListsCommand.Tick("eggs", ListRef.Unnamed, Lang.EN, delete = true), r("take eggs off", focus))
         assertEquals(ListsCommand.Add("bread", ListRef.Unnamed, "list", Lang.EN), r("add bread too", focus))
         assertEquals(ListsCommand.Add("du pain", ListRef.Unnamed, "liste", Lang.FR), r("ajoute aussi du pain", focus))
         assertEquals(ListsCommand.ClearDone(ListRef.Unnamed, Lang.EN), r("clear the done items", focus))
@@ -242,7 +242,7 @@ class ListsRouterTest {
         val c = ListsList(id(5), name = "Camping", made = 0, items = listOf(item(6, "sunscreen"), item(7, "eggs")))
         val file = ListsFile(listOf(l, c))
         val onShopping = ListsHeard(focus = true, seen = ListsSeen.of(file, l.id))
-        assertEquals(ListsCommand.Tick("eggs", ListRef.Unnamed, Lang.EN), r("take eggs off", onShopping))
+        assertEquals(ListsCommand.Tick("eggs", ListRef.Unnamed, Lang.EN, delete = true), r("take eggs off", onShopping))
         assertEquals(ListsCommand.Tick("the eggs", ListRef.Unnamed, Lang.EN), r("cross off the eggs", onShopping))
         assertEquals(ListsCommand.Tick("sunscreen", ListRef.Unnamed, Lang.EN), r("check off sunscreen", onShopping))
         assertNull(r("take my shoes off", onShopping))
@@ -253,10 +253,11 @@ class ListsRouterTest {
         // « Oublie ça » is memory's, even right after a list change.
         assertNull(r("oublie ça", ListsHeard(undo = true)))
         assertEquals(ListsCommand.Tick("le pain", ListRef.Unnamed, Lang.FR), r("raye le pain", ListsHeard(focus = true, seen = ListsSeen.of(ListsFile(listOf(l.copy(items = listOf(item(8, "pain"))))), l.id))))
-        // No list in focus: "eggs" are on two lists, so a bare tick isn't claimed; "sunscreen" is on one.
+        // No list in focus: "eggs" are on two lists, so the panel asks which (fix-lows-143-b, review-142 item 3; before, the model);
+        // "sunscreen" is on one.
         val none = ListsHeard(seen = ListsSeen.of(file, null))
-        assertNull(r("take eggs off", none))
-        assertEquals(ListsCommand.Tick("sunscreen", ListRef.Unnamed, Lang.EN), r("take sunscreen off", none))
+        assertEquals(ListsCommand.Tick("eggs", ListRef.Unnamed, Lang.EN, delete = true), r("take eggs off", none))
+        assertEquals(ListsCommand.Tick("sunscreen", ListRef.Unnamed, Lang.EN, delete = true), r("take sunscreen off", none))
         // "Undo that" only after a list change.
         assertEquals(ListsCommand.Undo(Lang.EN), r("undo that", ListsHeard(undo = true)))
         assertEquals(ListsCommand.Undo(Lang.FR), r("annule ça", ListsHeard(undo = true)))
@@ -357,17 +358,17 @@ class ListsRouterTest {
     @Test fun itIsTheListInFocus() {
         val it = ListRef.It
         val focus = ListsHeard(focus = true, lastTurn = true)
-        assertEquals(ListsCommand.Tick("the milk", it, Lang.EN), r("take the milk off it", focus))
+        assertEquals(ListsCommand.Tick("the milk", it, Lang.EN, delete = true), r("take the milk off it", focus))
         assertEquals(ListsCommand.Tick("milk", it, Lang.EN), r("cross milk off of it", focus))
-        assertEquals(ListsCommand.Tick("milk", it, Lang.EN), r("remove milk from it", focus))
+        assertEquals(ListsCommand.Tick("milk", it, Lang.EN, delete = true), r("remove milk from it", focus))
         assertEquals(ListsCommand.Tick("bread", it, Lang.EN), r("cross off bread from it", focus))
         assertEquals(ListsCommand.Tick("milk", it, Lang.EN), r("milk is done", focus))
         assertEquals(ListsCommand.Tick("milk", it, Lang.EN), r("milk's done", focus))
         assertEquals(ListsCommand.Tick("the eggs", it, Lang.EN), r("the eggs are done", focus))
         assertEquals(ListsCommand.Check("milk", it, Lang.EN), r("is milk on it", focus))
         assertEquals(ListsCommand.Check("eggs", it, Lang.EN), r("do I have eggs on it", focus))
-        assertEquals(ListsCommand.Tick("le lait", it, Lang.FR), r("enlève le lait de celle-là", focus))
-        assertEquals(ListsCommand.Tick("le pain", it, Lang.FR), r("retire le pain de là", focus))
+        assertEquals(ListsCommand.Tick("le lait", it, Lang.FR, delete = true), r("enlève le lait de celle-là", focus))
+        assertEquals(ListsCommand.Tick("le pain", it, Lang.FR, delete = true), r("retire le pain de là", focus))
         assertEquals(ListsCommand.Tick("le lait", it, Lang.FR), r("le lait, c'est fait", focus))
         assertEquals(ListsCommand.Tick("les œufs", it, Lang.FR), r("les œufs sont faits", focus))
         assertEquals(ListsCommand.Check("le lait", it, Lang.FR), r("le lait est-tu dessus", focus))
@@ -385,9 +386,9 @@ class ListsRouterTest {
         val l = ListsList(id(1), role = ListRole.SHOPPING, made = 0, items = listOf(item(2, "milk"), item(3, "bread"), item(4, "pain")))
         val c = ListsList(id(5), name = "Camping", made = 0, items = listOf(item(6, "milk")))
         val seen = ListsHeard(seen = ListsSeen.of(ListsFile(listOf(l, c)), null), lastTurn = true)
-        assertEquals(ListsCommand.Tick("the milk", it, Lang.EN), r("take the milk off it", seen))
+        assertEquals(ListsCommand.Tick("the milk", it, Lang.EN, delete = true), r("take the milk off it", seen))
         assertEquals(ListsCommand.Tick("milk", it, Lang.EN), r("milk is done", seen))
-        assertEquals(ListsCommand.Tick("le pain", it, Lang.FR), r("enlève le pain de celle-là", seen))
+        assertEquals(ListsCommand.Tick("le pain", it, Lang.FR, delete = true), r("enlève le pain de celle-là", seen))
         assertNull(r("take the lid off it", seen))
         assertNull(r("dinner is done", seen))
         assertNull(r("dinner is done", ListsHeard(focus = true, seen = ListsSeen.of(ListsFile(listOf(l, c)), l.id), lastTurn = true)))
@@ -405,7 +406,7 @@ class ListsRouterTest {
         val after = ListsHeard(focus = true, seen = seen, lastTurn = true)
         for (t in listOf("take a note of it", "take care of it", "check the price of it")) assertNull(t, r(t, after))
         assertEquals(ListsCommand.Tick("milk", ListRef.It, Lang.EN), r("cross milk off of it", after))
-        assertEquals(ListsCommand.Tick("the milk", ListRef.It, Lang.EN), r("take the milk off it", after))
+        assertEquals(ListsCommand.Tick("the milk", ListRef.It, Lang.EN, delete = true), r("take the milk off it", after))
     }
 
     /** list-it-fix, review-list-it 2: "X is done" is a tick only right after a list turn, even with X on a list. */
@@ -449,14 +450,14 @@ class ListsRouterTest {
         val sh = ListsList(id(1), role = ListRole.SHOPPING, made = 0, items = listOf(item(2, "Bread"), item(3, "Apples"), item(4, "Coffee"), item(5, "Lait")))
         val td = ListsList(id(6), role = ListRole.TODO, made = 0, items = emptyList())
         val fr = ListsHeard(seen = ListsSeen.of(ListsFile(listOf(sh, td)), null))
-        assertEquals(ListsCommand.Tick("le lait", shopping, Lang.FR), r("enlève le lait de la liste Épicerie", fr))
-        assertEquals(ListsCommand.Tick("le lait", shopping, Lang.FR), r("enlève le lait de la liste épicerie"))
-        assertEquals(ListsCommand.Tick("le lait", ListRef.Named("Chalet"), Lang.FR), r("retire le lait de la liste Chalet", ListsHeard(names = listOf("Chalet"))))
-        assertEquals(ListsCommand.Tick("le lait", ListRef.Unnamed, Lang.FR), r("retire le lait", fr))
+        assertEquals(ListsCommand.Tick("le lait", shopping, Lang.FR, delete = true), r("enlève le lait de la liste Épicerie", fr))
+        assertEquals(ListsCommand.Tick("le lait", shopping, Lang.FR, delete = true), r("enlève le lait de la liste épicerie"))
+        assertEquals(ListsCommand.Tick("le lait", ListRef.Named("Chalet"), Lang.FR, delete = true), r("retire le lait de la liste Chalet", ListsHeard(names = listOf("Chalet"))))
+        assertEquals(ListsCommand.Tick("le lait", ListRef.Unnamed, Lang.FR, delete = true), r("retire le lait", fr))
         val en = ListsHeard(seen = ListsSeen.of(ListsFile(listOf(sh.copy(items = sh.items.dropLast(1) + item(5, "Milk")), td)), null))
-        assertEquals(ListsCommand.Tick("milk", ListRef.Unnamed, Lang.EN), r("remove milk", en))
-        assertEquals(ListsCommand.Tick("milk", shopping, Lang.EN), r("take milk off my shopping list", en))
-        assertEquals(ListsCommand.Tick("milk", ListRef.Unnamed, Lang.EN), r("remove milk from the list", en))
+        assertEquals(ListsCommand.Tick("milk", ListRef.Unnamed, Lang.EN, delete = true), r("remove milk", en))
+        assertEquals(ListsCommand.Tick("milk", shopping, Lang.EN, delete = true), r("take milk off my shopping list", en))
+        assertEquals(ListsCommand.Tick("milk", ListRef.Unnamed, Lang.EN, delete = true), r("remove milk from the list", en))
         // Not a list's: nothing on a list by those words, or a list you don't have.
         assertNull(r("remove the reminder", en))
         assertNull(r("delete the alarm", en))
@@ -476,12 +477,84 @@ class ListsRouterTest {
             assertNull("unlocked: $t", r(t, unlocked))
         }
         val one = ListsHeard(seen = ListsSeen.of(ListsFile(listOf(sh, td)), null))
-        assertEquals(ListsCommand.Tick("milk", ListRef.Unnamed, Lang.EN), r("remove milk", one))
-        assertEquals(ListsCommand.Tick("milk", ListRef.Unnamed, Lang.EN), r("remove milk", unlocked))
+        assertEquals(ListsCommand.Tick("milk", ListRef.Unnamed, Lang.EN, delete = true), r("remove milk", one))
+        assertEquals(ListsCommand.Tick("milk", ListRef.Unnamed, Lang.EN, delete = true), r("remove milk", unlocked))
         // Your own list by a built-in name: « la liste Courses » is your Courses list, as in English.
-        assertEquals(ListsCommand.Tick("le lait", ListRef.Named("Courses"), Lang.FR), r("enlève le lait de la liste Courses", ListsHeard(names = listOf("Courses"))))
+        assertEquals(ListsCommand.Tick("le lait", ListRef.Named("Courses"), Lang.FR, delete = true), r("enlève le lait de la liste Courses", ListsHeard(names = listOf("Courses"))))
+    }
+
+    // fix-lows-143 (review-fix-list-remove-142-b, Low 4): locked, "take X off" and « enlève X » never name the list in focus
+    // for an alarm, timer, reminder or event; an item still is (theListInFocus: the unlock line).
+    @Test fun aLockedTakeOffOfAnotherToolsThingIsNoTick() {
+        val locked = ListsHeard(focus = true)
+        val after = ListsHeard(focus = true, lastTurn = true)
+        for (t in listOf("take my alarm off", "take off my alarm", "take the event off", "enlève l'alarme", "ôte le rappel", "enlève le rendez-vous"))
+            assertNull("locked: $t", r(t, locked))
+        for (t in listOf("take my alarm off", "take off the timer", "take the reminder off", "enlève l'alarme", "ôte le rappel", "enlève l'événement", "retire la minuterie"))
+            assertNull("after a list turn: $t", r(t, after))
+        assertEquals(ListsCommand.Tick("eggs", ListRef.Unnamed, Lang.EN, delete = true), r("take eggs off", after))
+        assertEquals(ListsCommand.Tick("le lait", ListRef.Unnamed, Lang.FR, delete = true), r("enlève le lait", after))
+        assertEquals(ListsCommand.Tick("le lait", ListRef.Unnamed, Lang.FR, delete = true), r("enlève le lait", locked))
+    }
+
+    // review-fix-list-remove-142 Low 2 / -b Low 5: unlocked, one shared word isn't a match ("the last event" vs "Event tickets").
+    @Test fun aPartWordOverlapIsNoTick() {
+        val sh = ListsList(id(1), role = ListRole.SHOPPING, made = 0, items = listOf(item(2, "Event tickets"), item(3, "Milk")))
+        val seen = ListsHeard(focus = true, lastTurn = true, seen = ListsSeen.of(ListsFile(listOf(sh)), sh.id))
+        for (t in listOf("remove the last event", "remove the event", "delete the event", "take the event off", "enlève l'événement", "retire le dernier événement"))
+            assertNull(t, r(t, seen))
+        assertEquals(ListsCommand.Tick("the tickets", ListRef.Unnamed, Lang.EN, delete = true), r("remove the tickets", seen))
+    }
+
+    // fix-lows-143-b (review-fix-lows-143, 6): locked, a note or an unaccented « reveil » is another tool's thing too.
+    @Test fun aLockedNoteOrReveilIsNoTick() {
+        val locked = ListsHeard(focus = true)
+        for (t in listOf("take the note off", "take my notes off", "enleve le reveil", "enlève les reveils", "ôte la note"))
+            assertNull("locked: $t", r(t, locked))
+        assertEquals(ListsCommand.Tick("eggs", ListRef.Unnamed, Lang.EN, delete = true), r("take eggs off", locked))
+    }
+
+    // fix-lows-143-b (review-142 item 3): an item on two lists, none in focus, goes to the panel, which asks which list (Found.Which).
+    @Test fun anItemOnTwoListsWithNoneInFocusIsUnnamed() {
+        val sh = ListsList(id(1), role = ListRole.SHOPPING, made = 0, items = listOf(item(2, "Milk"), item(3, "Lait")))
+        val td = ListsList(id(4), role = ListRole.TODO, made = 0, items = listOf(item(5, "Milk"), item(6, "Lait")))
+        val heard = ListsHeard(seen = ListsSeen.of(ListsFile(listOf(sh, td)), null))
+        assertEquals(ListsCommand.Tick("milk", ListRef.Unnamed, Lang.EN, delete = true), r("take milk off", heard))
+        assertEquals(ListsCommand.Tick("milk", ListRef.Unnamed, Lang.EN, delete = true), r("remove milk", heard))
+        assertEquals(ListsCommand.Tick("le lait", ListRef.Unnamed, Lang.FR, delete = true), r("enlève le lait", heard))
+        for (t in listOf("take eggs off", "remove eggs", "enlève les œufs")) assertNull(t, r(t, heard))
     }
 
     private fun id(n: Int): ListsId = ListsId.of("%032x".format(n))!!
     private fun item(n: Int, text: String, done: Boolean = false) = ListItem(id(100 + n), text, done = done, pos = n * 1000L, at = 0, upd = 0, by = ItemBy.YOU, how = ItemHow.VOICE)
+
+    /** fix-followups-143: docs/plans/test-depth/followups.tsv cv-lst1.3 and cv-lst2.3, a filler first ("actually", « en fait »). */
+    @Test fun `bank cv-lst1_3 and cv-lst2_3 a named remove after an add ticks it`() {
+        val en = ListsList(id(1), role = ListRole.SHOPPING, made = 0, items = listOf(item(2, "milk"), item(3, "eggs"), item(4, "bread")))
+        val enHeard = ListsHeard(focus = true, lastTurn = true, added = listOf("bread"), seen = ListsSeen.of(ListsFile(listOf(en)), en.id))
+        assertEquals(ListsCommand.Tick("the eggs", ListRef.Unnamed, Lang.EN, delete = true), r("Actually remove the eggs", enHeard))
+        val fr = ListsList(id(1), role = ListRole.SHOPPING, made = 0, items = listOf(item(2, "lait"), item(3, "œufs")))
+        val frHeard = ListsHeard(focus = true, lastTurn = true, added = listOf("œufs"), seen = ListsSeen.of(ListsFile(listOf(fr)), fr.id))
+        assertEquals(ListsCommand.Tick("le lait", ListRef.Unnamed, Lang.FR, delete = true), r("Enlève le lait", frHeard))
+        assertEquals(ListsCommand.Tick("le lait", ListRef.Unnamed, Lang.FR, delete = true), r("En fait, enlève le lait", frHeard))
+    }
+
+    /** fix-followups-143-b: "remove it" after an add of several items asks which, in Robot's words; never the model's. */
+    @Test fun `remove it after several items added asks which`() {
+        assertEquals(ListsCommand.Which(listOf("milk", "eggs"), Lang.EN, delete = true), r("remove it", ListsHeard(lastTurn = true, added = listOf("milk", "eggs"))))
+        assertEquals(ListsCommand.Which(listOf("milk", "eggs"), Lang.EN, delete = true), r("Actually remove it", ListsHeard(lastTurn = true, added = listOf("milk", "eggs"))))
+        assertEquals(ListsCommand.Which(listOf("lait", "œufs"), Lang.FR, delete = true), r("Enlève-le", ListsHeard(lastTurn = true, added = listOf("lait", "œufs"))))
+        assertNull(r("remove it", ListsHeard(lastTurn = false, added = listOf("milk", "eggs"))))
+        val two = app.heyrobot.core.i18n.Phrase.ListOf(listOf(app.heyrobot.core.i18n.Phrase.plain("milk"), app.heyrobot.core.i18n.Phrase.plain("eggs")), app.heyrobot.core.i18n.ListKind.OR)
+        assertEquals("Which one should I remove: milk or eggs?", app.heyrobot.core.i18n.ListsStrings.removeWhich("options" to two).en())
+    }
+
+    // fix-143-tim (phone-143-rc8, "Reads wrong" 2): « Ajoute du lait d'avoine Robot test à ma liste d'épicerie », with Shopping
+    // the only list, got « Rien n'a été fait. »; the English "my grocery list" goes to Shopping, and so does the French.
+    @Test fun frenchAddToMyGroceryListGoesToShoppingAsTheEnglishDoes() {
+        add("Add oat milk Robot test to my grocery list").let { assertEquals("oat milk Robot test", it.words); assertEquals(shopping, it.list) }
+        add("Ajoute du lait d'avoine Robot test à ma liste d'épicerie").let { assertEquals("du lait d'avoine Robot test", it.words); assertEquals(shopping, it.list) }
+        add("ajoute du lait d'avoine à ma liste d'épicerie").let { assertEquals("du lait d'avoine", it.words); assertEquals(shopping, it.list) }
+        add("Ajoute du lait d'avoine à ma liste d'épicerie, s'il te plaît").let { assertEquals(shopping, it.list) }
+    }
 }

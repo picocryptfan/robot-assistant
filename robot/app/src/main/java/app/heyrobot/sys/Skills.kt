@@ -28,6 +28,15 @@ object SkillIntents {
     /** The continuation's one-time token, in the notification's intent and the panel's show arguments. */
     const val EXTRA_TOKEN = "token"
     const val ARG_SKILL = "robot_skill"
+
+    /** Skills 1.2: a home-screen shortcut's window (:voice, not exported: a pinned shortcut starts it as Robot), its action
+     *  and extras (the skill's id, its name when added, its secret), and the panel's one-time token for what it opens. */
+    const val SHORTCUT_ACTIVITY = "app.heyrobot.assistant.skills.SkillShortcutActivity"
+    const val ACTION_SHORTCUT = "app.heyrobot.skills.SHORTCUT"
+    const val EXTRA_SKILL = "skill"
+    const val EXTRA_NAME = "name"
+    const val EXTRA_SECRET = "secret"
+    const val ARG_SHORTCUT = "robot_skill_shortcut"
 }
 
 /** What a skill's names are checked against on this phone now (core SkillNames, D15). Either process. */
@@ -40,7 +49,7 @@ object SkillContext {
             locks = try { LockStore.read(ctx).ok?.locks?.map { it.name }.orEmpty() } catch (_: Throwable) { emptyList() },
             helpers = HelperName.all(s),
             helperNames = s.helpers.map { it.name },
-            wake = s.wakePhrases.filter { it.enabled }.map { it.text },
+            wake = s.wakeTexts,
             scripts = try { TermuxStore.status(ctx).scripts.map { it.name } } catch (_: Throwable) { emptyList() },
         )
     }

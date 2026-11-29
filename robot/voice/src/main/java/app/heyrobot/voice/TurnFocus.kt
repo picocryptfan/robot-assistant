@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import app.heyrobot.core.Playback
 import app.heyrobot.core.RLog
+import app.heyrobot.core.car.CarDirectionsHold
 import app.heyrobot.core.output.VolumePolicy
 
 // VOICE PROCESS. 1.1: other apps' music and video pause while you ask Robot something, and start again after the
@@ -83,6 +84,8 @@ internal class FocusKeeper(private val port: Port) {
         fun log(event: String, gain: Int) {}
         /** Media is playing now (another app's music or video), read before Robot's question pauses it. */
         fun playing(): Boolean = false
+        /** C-5.1: Robot's voice waits ([on]: a turn instruction plays) or goes on. */
+        fun hold(on: Boolean) {}
     }
 
     private data class Want(val gain: Int, val playback: Playback)
@@ -101,6 +104,46 @@ internal class FocusKeeper(private val port: Port) {
     private var playingAtStart = false
     /** Read it to me: a reading is on (not paused). */
     private var reading = false
+    /**
+     * C-5.1: another app took the focus for a moment (your maps app's turn instruction): the voice waits and nothing is asked
+     * again until the focus comes back, or [SHORT_CAP_MS] pass.
+     */
+    private var short = false
+    /** C-5.1, car mode: a navigation-guidance player plays (CarDirectionsHold.Guidance); [guideDone]: this one waited its cap. */
+    private var guide = false
+    private var guideDone = false
+    private var waits = false
+
+    private val shortCap: Runnable = Runnable {
+        synchronized(this) {
+            if (!short) return@synchronized
+            // C-6.2: a ringing or active call is never where Robot starts talking again: the wait lasts as long as the call.
+            if (!port.mayTake()) {
+                port.log("focus_cap_call", held?.gain ?: FocusPlan.NONE)
+                port.later(shortCap, SHORT_CAP_MS)
+                return@synchronized
+            }
+            short = false
+            port.log("focus_back_cap", held?.gain ?: FocusPlan.NONE)
+            update()
+            apply()
+        }
+    }
+    private val guideCap: Runnable = Runnable {
+        synchronized(this) {
+            if (!guide) return@synchronized
+            // C-6.2: as the short loss's cap, never during a ringing or active call.
+            if (!port.mayTake()) {
+                port.log("guide_cap_call", held?.gain ?: FocusPlan.NONE)
+                port.later(guideCap, CarDirectionsHold.Guidance.CAP_MS)
+                return@synchronized
+            }
+            guide = false
+            guideDone = true
+            port.log("guide_cap", held?.gain ?: FocusPlan.NONE)
+            update()
+        }
+    }
 
     private val release = Runnable { synchronized(this) { if (turn && ending && speakers.isEmpty()) finish("focus_ended") } }
     private val safety = Runnable {
@@ -113,6 +156,57 @@ internal class FocusKeeper(private val port: Port) {
 
     /** True while a question holds the focus. */
     val holding: Boolean @Synchronized get() = turn
+
+    /** C-5.1: Robot's voice waits for a turn instruction (a short loss, or car mode's guidance). */
+    val waiting: Boolean @Synchronized get() = waits
+
+    /** Android: another app took the focus for a moment (LOSS_TRANSIENT, LOSS_TRANSIENT_CAN_DUCK). */
+    @Synchronized
+    fun shortLoss() {
+        // A late callback for a request let go, or a loss for good: nothing to wait for.
+        if (held == null || lost || short) return
+        short = true
+        port.log("focus_short", held?.gain ?: FocusPlan.NONE)
+        port.later(shortCap, SHORT_CAP_MS)
+        update()
+    }
+
+    /** Android: the focus came back (AUDIOFOCUS_GAIN): the voice goes on, and what changed meanwhile is asked for. */
+    @Synchronized
+    fun gained() {
+        if (!short) return
+        short = false
+        port.cancel(shortCap)
+        port.log("focus_back", held?.gain ?: FocusPlan.NONE)
+        update()
+        apply()
+    }
+
+    /** Car mode's guidance watch: a turn instruction plays ([on]) or ended. One wait of at most the cap per instruction. */
+    @Synchronized
+    fun guidance(on: Boolean) {
+        if (!on) {
+            guideDone = false
+            if (!guide) return
+            guide = false
+            port.cancel(guideCap)
+            port.log("guide_done", held?.gain ?: FocusPlan.NONE)
+            update()
+            return
+        }
+        if (guide || guideDone) return
+        guide = true
+        port.log("guide_wait", held?.gain ?: FocusPlan.NONE)
+        port.later(guideCap, CarDirectionsHold.Guidance.CAP_MS)
+        update()
+    }
+
+    private fun update() {
+        val w = short || guide
+        if (w == waits) return
+        waits = w
+        port.hold(w)
+    }
 
     /** The gain asked for now, [FocusPlan.NONE] for none. */
     val gain: Int @Synchronized get() = held?.gain ?: FocusPlan.NONE
@@ -234,12 +328,19 @@ internal class FocusKeeper(private val port: Port) {
         if (want == null) {
             // Nothing wanted: the turn and the voice are over, so a loss (or a yield to the player) is forgotten too.
             lost = false
+            if (short) {
+                short = false
+                port.cancel(shortCap)
+                update()
+            }
             if (held == null) return
             held = null
             port.abandon()
             return
         }
         if (want == held) return
+        // C-5.1: a turn instruction plays: a new request (the end of a turn, a longer sentence) would cut it off.
+        if (short) return
         // Lost for good: the other app keeps it until this is over.
         if (lost) return
         held = want
@@ -251,6 +352,8 @@ internal class FocusKeeper(private val port: Port) {
         const val GRACE_MS = 500L
         /** A turn with nothing heard, spoken or done in the panel for this long lets the music come back (a turn that hangs). */
         const val SAFETY_MS = 60_000L
+        /** C-5.1: a short loss with no GAIN after this long lets the voice go on (about 10 s, an instruction is a few); never during a call (C-6.2). */
+        const val SHORT_CAP_MS = 10_000L
     }
 }
 
@@ -261,8 +364,12 @@ object TurnFocus {
     private var request: AudioFocusRequest? = null
 
     private val changes: AudioManager.OnAudioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
-        // A transient loss (a call ringing, another assistant) gives the focus back by itself; only a lasting loss counts.
-        if (change == AudioManager.AUDIOFOCUS_LOSS) keeper.lostForGood()
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> keeper.lostForGood()
+            // C-5.1: a turn instruction (or a call ringing): the voice waits for it; Read it to me pauses itself below.
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> if (readingFocus == null) keeper.shortLoss()
+            AudioManager.AUDIOFOCUS_GAIN -> keeper.gained()
+        }
         // Read it to me: every change goes to the reading too (a short loss pauses it, a gain resumes it).
         readingFocus?.invoke(change)
     }
@@ -275,7 +382,9 @@ object TurnFocus {
 
         override fun request(gain: Int, p: Playback) {
             val am = audio ?: return
-            val r = AudioFocusRequest.Builder(gain).setAudioAttributes(CallAudio.attributes(p)).setOnAudioFocusChangeListener(changes, main).build()
+            // C-5.1: told of a turn instruction (and paused for it) rather than ducked under it, also with the phone's voice.
+            val r = AudioFocusRequest.Builder(gain).setAudioAttributes(CallAudio.attributes(p)).setWillPauseWhenDucked(true)
+                .setOnAudioFocusChangeListener(changes, main).build()
             request = r
             val res = try { am.requestAudioFocus(r) } catch (t: Throwable) { RLog.w("focus", t); AudioManager.AUDIOFOCUS_REQUEST_FAILED }
             log("focus_take", gain, res)
@@ -301,7 +410,27 @@ object TurnFocus {
         private fun log(event: String, gain: Int, result: Int) = RLog.i(event, "gain" to gain, "result" to result)
 
         override fun playing(): Boolean = mediaPlaying()
+
+        override fun hold(on: Boolean) {
+            main.post { for (w in synchronized(waiters) { waiters.toList() }) try { w.waitChanged(on) } catch (t: Throwable) { RLog.w("focus_wait", t) } }
+        }
     })
+
+    /** C-5.1: Robot's voices (SherpaTextToSpeech, AndroidTextToSpeech), told on the main thread when they wait or go on. */
+    fun interface Waiter { fun waitChanged(wait: Boolean) }
+
+    private val waiters: MutableSet<Waiter> = java.util.Collections.synchronizedSet(java.util.Collections.newSetFromMap(java.util.WeakHashMap<Waiter, Boolean>()))
+
+    init {
+        CarDirectionsHold.Guidance.watch { keeper.guidance(it) }
+        if (CarDirectionsHold.Guidance.playing) keeper.guidance(true)
+    }
+
+    fun addWaiter(w: Waiter) { waiters += w }
+    fun dropWaiter(w: Waiter) { waiters -= w }
+
+    /** C-5.1: Robot's voice waits now (a turn instruction plays): a voice holds its next sentence. */
+    val waiting: Boolean get() = keeper.waiting
 
     /** A cue Robot plays itself (Cues) sounds until this time (uptime), with what played as it started. */
     @Volatile private var cue: Pair<Long, Boolean>? = null

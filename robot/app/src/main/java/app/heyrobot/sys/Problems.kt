@@ -7,13 +7,9 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import android.os.PersistableBundle
 import app.heyrobot.BuildConfig
 import app.heyrobot.R
 import app.heyrobot.core.AppCrash
@@ -341,9 +337,7 @@ object Problems {
 
     /** [MAIN] Puts the report on the clipboard, marked sensitive (Android then hides its preview). */
     fun copy(ctx: Context, text: String) {
-        val clip = ClipData.newPlainText("Robot problem report", text) // l10n: not text (a clip label)
-        clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-        ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+        Clips.copy(ctx, "Robot problem report", text, sensitive = true) // l10n: not text (a clip label)
     }
 
     /** [MAIN] Android's share sheet with the report as plain text: you pick where it goes, or nowhere. */

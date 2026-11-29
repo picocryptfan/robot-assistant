@@ -192,7 +192,7 @@ object ConnStep {
     fun effects(c: Connection, op: ConnOp, values: Map<String, SkillValue>): Set<SkillEffect> {
         val ha = ConnOps.haCall(op)
         val entities = (values[ConnOp.ENTITY]?.value as? String)?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-        return ConnOps.effects(c, op) + op.marks + (ha?.let { SkillEffects.homeAssistant(it, entities) }.orEmpty())
+        return ConnOps.effects(c, op) + op.marks + (ha?.let { SkillEffects.homeAssistant(it, entities, op.spokenYes && op.marks.isEmpty()) }.orEmpty())
     }
 
     /**

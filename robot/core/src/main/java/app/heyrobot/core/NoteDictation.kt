@@ -32,7 +32,22 @@ object NoteDictation {
         }
         val ask = ASKS.firstOrNull { starts(t, it) } ?: return null
         val rest = t.substring(ask.length).trimStart(':', ',', ' ').trimEnd().trimEnd('.').trimEnd()
-        return rest.ifEmpty { null }
+        return rest.ifEmpty { null }?.let { r -> NAMED.matchEntire(r)?.groupValues?.get(2)?.trim() ?: r }
+    }
+
+    // fix-known-fail-143 (bank not-06): "take a note called Wi-Fi: the guest network is on the fridge" is a title and its text.
+    private val NAMED = Regex("""(?i)(?:called|named|titled|entitled|appel[ée]e|intitul[ée]e|nomm[ée]e|qui s'appelle)\s+([^:]{1,60}?)[\s\u00A0\u202F]*:\s*(.+)""") // l10n: not text (a pattern)
+
+    /** The title you gave the note you dictate in [words] ("a note called Wi-Fi: …": Wi-Fi), or null. */
+    fun titleSaid(words: String): String? {
+        var t = words.replace('’', '\'').trim()
+        var changed = true
+        while (changed) {
+            changed = false
+            for (l in LEAD) if (starts(t, l)) { t = t.substring(l.length).trimStart(',', ' '); changed = true }
+        }
+        val ask = ASKS.firstOrNull { starts(t, it) } ?: return null
+        return NAMED.matchEntire(t.substring(ask.length).trim())?.groupValues?.get(1)?.trim()?.ifEmpty { null }
     }
 
     // fix-123-d (Test Bench bug-everyday-b-5 on 1.2.3): "take a note that the plumber comes Thursday", as the second note in a
@@ -59,7 +74,7 @@ object NoteDictation {
         // reset the router: hold the button", « où est la clé : sous le tapis »).
         val told = ':' in mine && (WHAT.containsMatchIn(folded) || ASKING.containsMatchIn(folded))
         if (words(mine).size < 2 || (REFERS.containsMatchIn(folded) && !told) || (ASKING.containsMatchIn(folded) && !told) || (WHAT.containsMatchIn(folded) && !told) || SEEN.containsMatchIn(folded)) return null
-        return RawToolCall(ToolName.ADD_NOTE.id, mapOf("text" to mine))
+        return RawToolCall(ToolName.ADD_NOTE.id, titleSaid(heard)?.let { mapOf("text" to mine, "title" to it) } ?: mapOf("text" to mine))
     }
 
     /** The question you asked to have noted in [heard] ("write down how to say thank you in French": its question), or null. */
@@ -130,17 +145,44 @@ object NoteDictation {
 
     /** [a] in your words when they dictated it ([heard]: this turn's words) and the model's text is close to them; else [a]. */
     fun keep(a: Action.AddNote, heard: String): Action.AddNote {
-        val mine = said(heard) ?: return a
+        val mine = said(heard) ?: return typedTitle(a, heard)
         val said = words(mine)
         val yours = said.toSet()
         val its = words(a.text)
         // fix-123-b: "take a note that the gate code changed" came back padded, "The gate code has changed. Please update all
         // necessary access codes." (4 of its 11 words yours): every word you dictated in its text is your note reworded too.
         val covers = its.toSet().let { t -> yours.all { it in t } }
-        if (its.isEmpty() || (!covers && its.count { it in yours }.toDouble() / its.size < CLOSE)) return a
+        if (its.isEmpty() || (!covers && its.count { it in yours }.toDouble() / its.size < CLOSE)) return typedTitle(a, heard)
         // A title only as you said it, words in a row ("Plumber"); "Bank Call" for "call the bank" is made up.
-        val title = a.title?.takeIf { t -> words(t).let { w -> w.isNotEmpty() && java.util.Collections.indexOfSubList(said, w) >= 0 } }
-        return Action.AddNote(mine, title)
+        // fix-everyday-143: in your letters too ("Robot test", never the model's "Robot Test").
+        val title = a.title?.let { t -> words(t).takeIf { it.isNotEmpty() }?.let { asTyped(mine, it) } }
+        return Action.AddNote(mine, titleSaid(heard) ?: title)
+    }
+
+    /**
+     * fix-everyday-143: [a] with its title in your letters when your words have it in a row. fix-followups-143
+     * (phone-142-everyday-c 7, "Bank Test Note"): else, when the note's text is your words, no title, never the model's (the
+     * card shows the body's first words). fix-followups-143-b: a text the model wrote because you asked it to ("save the
+     * recipe on my screen as a note") keeps the model's title.
+     */
+    private fun typedTitle(a: Action.AddNote, heard: String): Action.AddNote {
+        val t = a.title ?: return a
+        val typed = words(t).takeIf { it.isNotEmpty() }?.let { asTyped(heard, it) }
+        return a.copy(title = typed ?: t.takeUnless { fromYou(a.text, heard) })
+    }
+
+    /** [text] is mostly your words in [heard] (the note is yours, reworded), not something the model wrote. */
+    private fun fromYou(text: String, heard: String): Boolean {
+        val yours = words(heard).toSet()
+        val its = words(text)
+        return its.isNotEmpty() && its.count { it in yours }.toDouble() / its.size >= CLOSE
+    }
+
+    /** The words [title] in a row in [mine], as you typed them; null when they aren't there. */
+    private fun asTyped(mine: String, title: List<String>): String? {
+        val parts = Regex("[\\p{L}\\p{N}]+").findAll(mine).flatMap { m -> words(m.value).map { it to m.range } }.toList() // l10n: not text (a pattern)
+        val at = java.util.Collections.indexOfSubList(parts.map { it.first }, title)
+        return if (at < 0) null else mine.substring(parts[at].second.first, parts[at + title.size - 1].second.last + 1).replaceFirstChar(Char::uppercaseChar)
     }
 
     private fun starts(t: String, p: String) = t.startsWith(p, ignoreCase = true) && (t.length == p.length || p.last() == '\'' || !t[p.length].isLetterOrDigit())

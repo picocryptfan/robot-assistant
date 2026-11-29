@@ -103,7 +103,8 @@ object HelperProbe {
         val f = found ?: return ProbeResult(failure = firstFailure ?: HelperFailure.UNREACHABLE)
         val http = f.http!!
         try {
-            if (f.needsKey && key.isNullOrEmpty()) return ProbeResult(f.base, f.server, f.models, failure = HelperFailure.KEY_REFUSED, needsKey = true)
+            // m30-1: the server refused the list, with no key or with the one sent (mistyped or revoked): never Connected.
+            if (f.needsKey) return ProbeResult(f.base, f.server, f.models, failure = HelperFailure.KEY_REFUSED, needsKey = true)
             if (!question) return ProbeResult(f.base, f.server, f.models)
             val model = config.model.ifEmpty { f.models.firstOrNull().orEmpty() }
             if (model.isEmpty()) return ProbeResult(f.base, f.server, f.models)

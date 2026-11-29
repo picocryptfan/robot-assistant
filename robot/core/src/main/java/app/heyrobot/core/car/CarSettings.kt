@@ -107,7 +107,8 @@ data class CarSettings(
     val dndWhileDriving: Boolean = false,
     /** "Use Android's car mode" (UiModeManager.enableCarMode): system-wide, so off. */
     val androidCarMode: Boolean = false,
-    val keepScreenOn: Boolean = false,
+    /** polish-car-1 (C-1.2, the user's yes, 21 Nov 2026): "Keep the screen on" while the car screen shows. */
+    val screenOn: CarScreenOn = CarScreenOn.WHILE_CHARGING,
     val home: SavedPlace? = null,
     val work: SavedPlace? = null,
     /** "Drive brief when the car connects": the preset routine "what's next" plus the weather (DriveBrief). */
@@ -118,6 +119,10 @@ data class CarSettings(
     val hearMe: CarHearMe = CarHearMe.MORE,
     /** "Wait before answering" in the car: Long or Very long (CarHearing.PAUSE_CHOICES). */
     val waitPause: ListenPause = ListenPause.LONG,
+    /** "Pick up where you left off" (feat-car-resume-143, CarResume): back in the same car, the same apps. */
+    val resume: Boolean = true,
+    /** polish-car-1 (C-1.3, the user's yes, 21 Nov 2026): the car screen's own look, dark whatever the phone's theme. */
+    val look: CarLook = CarLook.DARK,
 ) {
     val endGraceMs: Long get() = clampGrace(endGraceSeconds) * 1_000L
     val trustedMs: Long get() = clampHours(trustedHours) * 3_600_000L
@@ -136,13 +141,15 @@ data class CarSettings(
         put("readAloud", readAloud.name)
         put("dndWhileDriving", dndWhileDriving)
         put("androidCarMode", androidCarMode)
-        put("keepScreenOn", keepScreenOn)
+        put("screenOn", screenOn.name)
         home?.let { put("home", place(it)) }
         work?.let { put("work", place(it)) }
         put("driveBrief", driveBrief)
         if (layout != CarLayout()) put("layout", layout.toJson())
         if (hearMe != CarHearMe.MORE) put("hearMe", hearMe.name)
         if (waitPause != ListenPause.LONG) put("waitPause", waitPause.id)
+        if (!resume) put("resume", false)
+        if (look != CarLook.DARK) put("look", look.name)
     }
 
     companion object {
@@ -158,6 +165,10 @@ data class CarSettings(
         private fun place(p: SavedPlace) = JSONObject().put("label", p.label).put("lat", p.lat).put("lon", p.lon)
 
         private fun place(o: JSONObject?): SavedPlace? = o?.let { SavedPlace.of(it.optString("label"), it.optDouble("lat"), it.optDouble("lon")) }
+
+        /** C-1.2: "screenOn", else 1.4's switch (car.json version 1): a saved true reads as Always; false, its untouched default, as While charging. */
+        fun screenOnOf(o: JSONObject): CarScreenOn = if (o.has("screenOn")) o.enumOr("screenOn", CarScreenOn.WHILE_CHARGING)
+            else if (o.optBoolean("keepScreenOn", false)) CarScreenOn.ALWAYS else CarScreenOn.WHILE_CHARGING
 
         fun fromJson(o: JSONObject?): CarSettings {
             val d = CarSettings()
@@ -176,14 +187,26 @@ data class CarSettings(
                 readAloud = o.enumOr("readAloud", d.readAloud),
                 dndWhileDriving = o.optBoolean("dndWhileDriving", d.dndWhileDriving),
                 androidCarMode = o.optBoolean("androidCarMode", d.androidCarMode),
-                keepScreenOn = o.optBoolean("keepScreenOn", d.keepScreenOn),
+                screenOn = screenOnOf(o),
                 home = place(o.optJSONObject("home")),
                 work = place(o.optJSONObject("work")),
                 driveBrief = o.optBoolean("driveBrief", d.driveBrief),
                 hearMe = o.enumOr("hearMe", d.hearMe),
                 waitPause = ListenPause.of(o.optString("waitPause")).takeIf { it in CarHearing.PAUSE_CHOICES } ?: d.waitPause,
                 layout = CarLayout.fromJson(o.optJSONObject("layout")),
+                resume = o.optBoolean("resume", d.resume),
+                look = o.enumOr("look", d.look),
             )
         }
     }
 }
+
+/** polish-car-1 (C-1.2): "Keep the screen on" while the car screen shows: never, only while the phone charges, or always. */
+enum class CarScreenOn {
+    NEVER, WHILE_CHARGING, ALWAYS;
+
+    fun keepsOn(charging: Boolean): Boolean = this == ALWAYS || (this == WHILE_CHARGING && charging)
+}
+
+/** polish-car-1 (C-1.3): the car screen's look: dark (the default), or the phone's own light or dark. */
+enum class CarLook { DARK, FOLLOW_PHONE }

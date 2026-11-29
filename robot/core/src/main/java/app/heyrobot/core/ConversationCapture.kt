@@ -20,8 +20,20 @@ object ConversationRules {
     const val MIN_FREE_BYTES = 200L * 1024 * 1024
     /** "Still transcribing — 4 h" (no cap on the length). */
     const val LONG_NOTICE_MS = 4 * 3_600_000L
-    /** A session with no new line for this long was forgotten: it ends and is saved, so it can't hold the phone awake until the battery goes. */
-    const val FORGOTTEN_MS = 30 * 60_000L
+    /**
+     * conversation-idle-stop: a running session with no line of speech for this long was forgotten: it ends, is saved and
+     * closes the microphone, so nobody is listened to with nobody talking to Robot (noise and Robot's own voice make no line).
+     */
+    const val FORGOTTEN_MS = 10 * 60_000L
+    /** A paused session (its microphone closed or lent) ends after this long, so it can't hold the phone awake until the battery goes. */
+    const val PAUSED_FORGOTTEN_MS = 30 * 60_000L
+    /**
+     * fix-conversation-idle-stop-c, L8: any session, paused or not, ends after this long with no line saved, so a pause
+     * that comes and goes by itself (heat, another app taking the microphone) can't keep it open with nobody talking.
+     */
+    const val QUIET_FORGOTTEN_MS = PAUSED_FORGOTTEN_MS + FORGOTTEN_MS
+    /** Speech still open or waiting to be decoded holds the end back this long at most (a segment is 60 s at most). */
+    const val BUSY_GRACE_MS = 2 * 60_000L
     /** The session's wake lock runs out after this unless the running session renews it: a stuck session lets go by itself. */
     const val WAKE_HOLD_MS = 10 * 60_000L
     /** The live screen keeps the newest lines only; the file has them all. */
@@ -57,9 +69,119 @@ object ConversationRules {
 
     /** Stop for lack of space. */
     fun diskFull(freeBytes: Long): Boolean = freeBytes in 0 until MIN_FREE_BYTES
+}
 
-    /** Nothing new since [lastHeard] (elapsed ms), paused or not: [FORGOTTEN_MS] of it ends the session. */
-    fun forgotten(lastHeard: Long, now: Long): Boolean = now - lastHeard >= FORGOTTEN_MS
+/**
+ * conversation-idle-stop: when a forgotten session ends ([ConvStop.FORGOTTEN]), on the control thread's clock (elapsed
+ * ms). A saved line of speech starts the ten minutes again ([heard]); noise and Robot's own voice make none. Speech still
+ * open or waiting to be decoded ([ends]'s busy) holds the end back, so someone mid-answer isn't cut off, but for
+ * [ConversationRules.BUSY_GRACE_MS] at most, so steady noise the detector takes for speech can't keep the microphone open.
+ * Paused, [ConversationRules.PAUSED_FORGOTTEN_MS] applies from when the pause began; going on after a pause starts the ten
+ * minutes again.
+ */
+class IdleStop(start: Long) {
+    private var last = start
+    private var lastLine = start
+    private var wasPaused = false
+    private var looked = false
+    private var lines = -1
+
+    /** Which limit ended it: true for a paused session's [ConversationRules.PAUSED_FORGOTTEN_MS] (fix-conversation-idle-stop, M2). */
+    var endedPaused = false
+        private set
+
+    /** True when [ConversationRules.QUIET_FORGOTTEN_MS] with no line saved ended it, paused or not (fix-conversation-idle-stop-c, L8). */
+    var endedQuiet = false
+        private set
+
+    /** The minutes the limit that ended it stands for. */
+    val minutes: Int get() = ((when {
+        endedQuiet -> ConversationRules.QUIET_FORGOTTEN_MS
+        endedPaused -> ConversationRules.PAUSED_FORGOTTEN_MS
+        else -> ConversationRules.FORGOTTEN_MS
+    }) / 60_000).toInt()
+
+    /** A line of speech was saved at [now]. */
+    fun heard(now: Long) { last = now; lastLine = now }
+
+    /**
+     * The control thread's tick (fix-conversation-idle-stop, L2): [savedLines] the transcript's line count (a new count
+     * is speech heard), [paused] the session is paused, [busy] speech is open or waiting to be decoded. True: it ends.
+     */
+    fun tick(now: Long, savedLines: Int, paused: Boolean, busy: Boolean): Boolean {
+        if (savedLines != lines) {
+            lines = savedLines
+            heard(now)
+        }
+        return ends(now, paused, busy)
+    }
+
+    /** True when the session ends at [now]: [paused] it is paused; [busy] speech is open or waiting to be decoded. */
+    fun ends(now: Long, paused: Boolean, busy: Boolean): Boolean {
+        // Going on starts the ten minutes again; pausing starts the thirty, so "Paused for 30 minutes" is true
+        // (fix-conversation-idle-stop-b, L4). Paused at the first look, the pause counts from the start.
+        if (looked && wasPaused != paused) last = now
+        looked = true
+        wasPaused = paused
+        val quiet = now - last
+        val ends = if (paused) (quiet >= ConversationRules.PAUSED_FORGOTTEN_MS).also { if (it) endedPaused = true }
+        else quiet >= ConversationRules.FORGOTTEN_MS && (!busy || quiet >= ConversationRules.FORGOTTEN_MS + ConversationRules.BUSY_GRACE_MS)
+        if (ends) return true
+        // fix-conversation-idle-stop-c, L8: pauses that come and go restart the clocks above, but not this one: only a
+        // saved line does. Open speech holds it back as it holds the ten minutes.
+        val silent = now - lastLine
+        if (silent < ConversationRules.QUIET_FORGOTTEN_MS) return false
+        if (!paused && busy && silent < ConversationRules.QUIET_FORGOTTEN_MS + ConversationRules.BUSY_GRACE_MS) return false
+        endedQuiet = true
+        return true
+    }
+
+    /** How the notice says to start again: say [phrase], or tap Start ([phrase] null); unlocking first when [unlock]. */
+    data class Again(val phrase: String?, val unlock: Boolean = false)
+
+    /** What the idle stop's words say stopped (fix-conversation-idle-stop-b, M4). */
+    enum class Stopped { PAUSED, MICROPHONE, TRANSCRIBING }
+
+    companion object {
+        /**
+         * fix-conversation-idle-stop-b, M4: the words say the microphone is off only when it is. [wakeListens] the wake
+         * word listens after the stop, so the microphone stays open: then they say transcribing stopped.
+         */
+        fun stopped(paused: Boolean, wakeListens: Boolean): Stopped = when {
+            paused -> Stopped.PAUSED
+            wakeListens -> Stopped.TRANSCRIBING
+            else -> Stopped.MICROPHONE
+        }
+
+        /**
+         * The notice asks you to unlock first when a start on the lock screen would be refused: conversation mode may not
+         * start there, and the phone is [locked] now or has a [secure] lock, so it will be locked later (the notice stays;
+         * fix-conversation-idle-stop-c, L9).
+         */
+        fun unlockFirst(locked: Boolean, s: RobotSettings, secure: Boolean = false): Boolean = !ConversationLock.mayStart(locked || secure, s)
+
+        /**
+         * fix-conversation-idle-stop, M1: a way to start again that works with your settings. [wakeListens] the wake word
+         * listens now (on, charging when it must be, Robot the assistant, no battery saver). Its phrase is "hey robot"
+         * when that one is on, else your first one on; with none, the notice says to tap Start.
+         */
+        fun again(s: RobotSettings, wakeListens: Boolean, locked: Boolean, secure: Boolean = false): Again {
+            val on = s.wakePhrases.filter { it.enabled && it.text.isNotBlank() }
+            val wake = on.firstOrNull { WakePhrases.clean(it.text).trim().equals("hey robot", ignoreCase = true) } ?: on.firstOrNull()
+            // fix-conversation-idle-stop-b, L5: a start on the lock screen is refused unless it's allowed, so the tap
+            // path says to unlock first too.
+            val unlock = unlockFirst(locked, s, secure)
+            if (!s.wakeWord || !wakeListens || wake == null) return Again(null, unlock = unlock)
+            return Again(spoken(wake.text), unlock = unlock)
+        }
+
+        /** A wake phrase as the notice writes it: "Hey Robot" for the default one, else yours with a capital. */
+        fun spoken(text: String): String {
+            val t = text.trim()
+            if (WakePhrases.clean(t).equals("hey robot", ignoreCase = true)) return "Hey Robot" // l10n: not text (the wake phrase itself, said the same in English and French)
+            return t.replaceFirstChar { it.titlecase() }
+        }
+    }
 }
 
 /**
@@ -131,6 +253,9 @@ class SegmentCutter(val rules: SegmentRules = SegmentRules(), ringMs: Int = Conv
 
     /** The run ends (a pause, the stop): the open segment, if it holds enough speech. */
     fun flush(): Cut? = segmenter.flush()?.let(::cut)
+
+    /** A segment of speech is open now (Robot's own voice counts as silence). */
+    val open: Boolean get() = segmenter.openStart != null
 
     /** The open segment's audio so far, from its padding on (the live words), or null when none is open. */
     fun openAudio(): FloatArray? {
@@ -293,7 +418,7 @@ object TranscriptTitles {
     }
 
     /** A title as you typed it: one line, at most 80 characters. */
-    fun clean(s: String): String = s.replace(Regex("\\s+"), " ").trim().take(80)
+    fun clean(s: String): String = Spaces.oneLine(s).take(80)
 
     /** "12 min", "1 h 05", "under a minute" (« moins d'une minute »). */
     fun durationText(ms: Long): Phrase {

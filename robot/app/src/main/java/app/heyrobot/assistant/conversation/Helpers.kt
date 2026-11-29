@@ -1,12 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant.conversation
 
-import android.content.ClipData
-import android.content.ClipDescription
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.os.PersistableBundle
 import app.heyrobot.R
 import app.heyrobot.assistant.HelperLink
 import app.heyrobot.core.AppHandOff
@@ -34,6 +30,7 @@ import app.heyrobot.core.helpers.Protocol
 import app.heyrobot.helpers.HelperOutcome
 import app.heyrobot.helpers.HelperTurnListener
 import app.heyrobot.sys.Assistant
+import app.heyrobot.sys.Clips
 import app.heyrobot.sys.HandOffIntents
 import app.heyrobot.sys.HelperSpendStore
 import java.time.Instant
@@ -153,9 +150,7 @@ class AppShareHelper(private val ctx: Context, val h: HelperConfig) : Helper {
         // Fallback: the clipboard (marked sensitive: other people's words), then the app; you paste it there.
         val launch = ctx.packageManager.getLaunchIntentForPackage(pkg)?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) ?: return null
         try {
-            val clip = ClipData.newPlainText(ctx.getString(R.string.conv_clip_for, appName), job.appText)
-            clip.description.extras = PersistableBundle().apply { putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true) }
-            ctx.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+            Clips.copy(ctx, ctx.getString(R.string.conv_clip_for, appName), job.appText, sensitive = true)
         } catch (t: Throwable) {
             RLog.w("summary_clip", t)
             return null

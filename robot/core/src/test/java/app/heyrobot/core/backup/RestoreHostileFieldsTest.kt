@@ -154,6 +154,9 @@ class RestoreHostileFieldsTest {
         guarded(SaferField.BRIEF_OUTPUT, r.copy(briefOutput = RoutineOutput.SILENT), r.copy(briefOutput = RoutineOutput.HEADSET_ONLY), routines) { it.briefOutput }
         guarded(SaferField.BRIEF_ITEMS, r.copy(briefItems = listOf(BriefItem.GREETING)), r.copy(briefItems = listOf(BriefItem.GREETING, BriefItem.CALENDAR)), routines) { it.briefItems }
         guarded(SaferField.BRIEF_TRIGGER, r, r.copy(briefTrigger = RoutineTrigger.Charging()), routines) { it.briefTrigger }
+        // Review MF1: a part left out from the home page's card isn't put back by a restore without asking.
+        guarded(SaferField.BRIEF_ITEMS, r.copy(briefLeftOut = setOf(BriefItem.NEWS)), r, routines) { it.briefLeftOut }
+        assertEquals(setOf(BriefItem.NEWS, BriefItem.WEATHER), RestoreSafety.routineSettings(r.copy(briefLeftOut = setOf(BriefItem.NEWS)), r.copy(briefLeftOut = setOf(BriefItem.NEWS, BriefItem.WEATHER)), false).value.briefLeftOut)
         guarded(SaferField.BRIEF_ONLINE, r, r.copy(briefOnline = true), routines) { it.briefOnline }
         // Fewer items, or a quieter brief, are taken.
         assertEquals(listOf(BriefItem.GREETING), RestoreSafety.routineSettings(r, r.copy(briefItems = listOf(BriefItem.GREETING)), false).value.briefItems)

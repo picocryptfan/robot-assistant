@@ -21,6 +21,13 @@ object TimerStrings : Strings("timer", area = "routines") {
     val tooLong = s("too_long", "A timer can last up to 24 hours.", "Une minuterie peut durer jusqu'à 24 heures.")
     val cantRing = s("cant_ring", "Robot can't ring because its notifications are off, so the timer goes to your clock app.",
         "Robot ne peut pas sonner, car ses notifications sont désactivées. La minuterie va donc dans ton appli d'horloge.")
+    // timers-default-143: the first timer's ask (app routines OwnTimerPanel.firstTimer), while Robot's notifications are off.
+    val askTitle = s("ask_title", "Robot's own timers", "Les minuteries de Robot")
+    val ask = s("ask", "I can keep your timers myself, so you can ask how long is left or cancel one by voice. They ring through Robot's notifications, which are off. Allow them, or use your clock app?",
+        "Je peux garder tes minuteries moi-même : tu pourras demander combien de temps il reste ou en annuler une à voix haute. Elles sonnent avec les notifications de Robot, qui sont désactivées. Tu les autorises, ou tu utilises ton appli d'horloge ?")
+    val askClock = s("ask_clock", "Use the clock app", "Utiliser l'appli d'horloge")
+    val allowFirst = s("allow_first", "This one goes to your clock app. Allow Robot's notifications, and I'll keep the next ones myself.",
+        "Celle-ci va dans ton appli d'horloge. Autorise les notifications de Robot, et je garderai les prochaines moi-même.")
     val noteTitleNamed = s("note_title_named", "{name} timer", "Minuterie {name}")
     val noteTitle = s("note_title", "Timer", "Minuterie")
     val noteText = s("note_text", "Time's up: {duration}.", "Temps écoulé : {duration}.")

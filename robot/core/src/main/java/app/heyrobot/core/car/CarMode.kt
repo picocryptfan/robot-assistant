@@ -66,6 +66,8 @@ data class CarState(
     val present: Set<Int> = emptySet(),
     val declined: Int? = null,
     val startedBy: CarWhy? = null,
+    /** polish-car-6 (C-6.2): car mode came on during a call: the car screen waits for the call's end. */
+    val screenHeld: Boolean = false,
 ) {
     val on: Boolean get() = phase == CarPhase.ACTIVE || phase == CarPhase.ENDING
 
@@ -87,7 +89,11 @@ sealed class CarInput {
     data class CarGone(val car: RememberedDevice, override val at: Long) : CarInput()
 
     /** The speaking service started (car mode's notification shows). */
-    data class Started(override val at: Long) : CarInput()
+    data class Started(override val at: Long, val callActive: Boolean = false) : CarInput()
+    // polish-car-6 (C-6.2): [callActive], a ring or a call as the service came up (HandsFreeHub.callActive, unknown is a call).
+
+    /** polish-car-6 (C-6.2): a ring or a call ended; [screenWasUp]: it began with the car screen in front, or Robot placed it. */
+    data class CallEnded(override val at: Long, val screenWasUp: Boolean = false) : CarInput()
 
     /** Android refused to start the service from the background: a notification asks you to tap Start. */
     data class StartRefused(override val at: Long) : CarInput()
@@ -191,11 +197,12 @@ object CarModeMachine {
         is CarInput.Started -> {
             val trust = if (settings.lockUse == CarLockUse.ALWAYS && s.car != null) TrustedSession(s.car, input.at, input.at + settings.trustedMs) else null
             val why = s.startedBy ?: CarWhy.ASKED
-            s.copy(phase = CarPhase.ACTIVE, trusted = trust, since = input.at) to buildList {
+            // polish-car-6 (C-6.2): during a call, no "Car mode on." (stale once it ends) and no car screen over the call's mute
+            // and hang-up: it comes up when the call ends (CallEnded).
+            s.copy(phase = CarPhase.ACTIVE, trusted = trust, since = input.at, screenHeld = input.callActive) to buildList {
                 add(CarEffect.Logged(true, why))
                 add(CarEffect.CarModeFlag(true))
-                add(CarEffect.Say(CAR_ON))
-                add(CarEffect.ShowCarScreen)
+                if (!input.callActive) { add(CarEffect.Say(CAR_ON)); add(CarEffect.ShowCarScreen) }
                 if (settings.dndWhileDriving) add(CarEffect.SetDnd(true))
                 if (settings.androidCarMode) add(CarEffect.AndroidCarMode(true))
                 if (trust != null) { add(CarEffect.Trusted(true, TrustEnd.ALWAYS)); add(CarEffect.WakeAt(trust.until)) }
@@ -210,30 +217,44 @@ object CarModeMachine {
     }
 
     private fun active(s: CarState, input: CarInput, settings: CarSettings): Pair<CarState, List<CarEffect>> = when (input) {
+        is CarInput.CallEnded -> s.copy(screenHeld = false) to if (s.screenHeld || input.screenWasUp) listOf(CarEffect.ShowCarScreen) else emptyList()
         is CarInput.CarGone -> if (input.car.number == s.car) {
             val at = input.at + settings.endGraceMs
             s.copy(phase = CarPhase.ENDING, endsAt = at) to listOf(CarEffect.WakeAt(at))
         } else s to emptyList()
         // Car mode for no car picks up the car that connects.
-        is CarInput.CarSeen -> if (s.car == null && s.startedBy != CarWhy.BUTTON && input.car.number in s.present) s.copy(car = input.car.number) to emptyList() else s to emptyList()
+        is CarInput.CarSeen -> if (s.car == null && s.startedBy != CarWhy.BUTTON && input.car.number in s.present) always(s.copy(car = input.car.number), input.at, settings) else s to emptyList()
         is CarInput.Unlocked -> {
             val car = s.car
-            if (settings.lockUse == CarLockUse.AFTER_ONE_UNLOCK && car != null && car in s.present && s.trusted == null) {
+            if (settings.lockUse == CarLockUse.ALWAYS) always(s, input.at, settings)
+            else if (settings.lockUse == CarLockUse.AFTER_ONE_UNLOCK && car != null && car in s.present && s.trusted == null) {
                 val t = TrustedSession(car, input.at, input.at + settings.trustedMs)
                 s.copy(trusted = t) to listOf(CarEffect.Trusted(true, TrustEnd.UNLOCKED_IN_CAR), CarEffect.WakeAt(t.until))
             } else s to emptyList()
         }
         is CarInput.Tick -> when {
             s.car == null && input.at - s.since >= MANUAL_MAX_MS -> end(s, CarWhy.TIMEOUT, settings)
-            s.trusted != null && input.at >= s.trusted.until -> s.copy(trusted = null) to listOf(CarEffect.Trusted(false, TrustEnd.EXPIRED))
+            s.trusted != null && input.at >= s.trusted.until -> always(s, input.at, settings).takeIf { it.second.isNotEmpty() }
+                ?: (s.copy(trusted = null) to listOf(CarEffect.Trusted(false, TrustEnd.EXPIRED)))
             else -> s to emptyList()
         }
         is CarInput.End -> end(s, CarWhy.ENDED_BY_YOU, settings)
         else -> s to emptyList()
     }
 
+    /**
+     * fix-cr-14-car-1 (m19-1): "Always" trusts the whole drive while the car is there: a session starts when the car is
+     * taken up, renews when the hours run out, and comes back on an unlock or the car's return. Nothing to do otherwise.
+     */
+    private fun always(s: CarState, at: Long, settings: CarSettings): Pair<CarState, List<CarEffect>> {
+        val car = s.car
+        if (settings.lockUse != CarLockUse.ALWAYS || car == null || car !in s.present || (s.trusted != null && at < s.trusted.until)) return s to emptyList()
+        val t = TrustedSession(car, at, at + settings.trustedMs)
+        return s.copy(trusted = t) to listOf(CarEffect.Trusted(true, TrustEnd.ALWAYS), CarEffect.WakeAt(t.until))
+    }
+
     private fun ending(s: CarState, input: CarInput, settings: CarSettings): Pair<CarState, List<CarEffect>> = when (input) {
-        is CarInput.CarSeen -> if (input.car.number == s.car) s.copy(phase = CarPhase.ACTIVE, endsAt = null) to emptyList() else s to emptyList()
+        is CarInput.CarSeen -> if (input.car.number == s.car) always(s.copy(phase = CarPhase.ACTIVE, endsAt = null), input.at, settings) else s to emptyList()
         is CarInput.Tick -> if (s.endsAt != null && input.at >= s.endsAt) {
             val (off, fx) = end(s, CarWhy.CAR_GONE, settings)
             // Another of your cars is connected: car mode for that one (without the trust: unlock in it).

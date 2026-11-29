@@ -17,7 +17,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -45,7 +45,7 @@ class CheogramGuideTest {
         rule.onNodeWithText("Notification access").assert(hasClickAction())
         rule.onNodeWithText("App info").assert(hasClickAction())
         rule.onNodeWithText("Notification access again").assert(hasClickAction())
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         // Each opens Android's page (Robolectric has none to show; nothing breaks).
         rule.onNodeWithText("App info").performClick()
         rule.onNodeWithText("Notification access").performClick()
@@ -61,7 +61,7 @@ class CheogramGuideTest {
         }
         rule.onNodeWithText("Notification access").performClick()
         assertEquals(1, opened)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     /**

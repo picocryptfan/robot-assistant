@@ -158,4 +158,90 @@ class OwnFeedTest {
         assertEquals(listOf("c"), NewsSecret.cleaned(ParsedFeed("F", items), q).items.map { it.title })
         assertEquals(3, NewsSecret.cleaned(ParsedFeed("F", items), "https://news.example.org/feed").items.size)
     }
+
+    // m25u-3 (fix-cr-14-g): with a token in the feed's address, cleaned() dropped every headline whose link looks random to
+    // carries() (OwnFeed.kt:171): a dated slug with a digit, a hex id, a "-1.7390123" id, a French slug. On the base all are gone.
+    @Test fun aFeedWithATokenKeepsHeadlinesWithLongSlugsAndIds() {
+        val kept = listOf(
+            FeedItem("Council passes the 2026 budget", "https://news.example.org/2026/11/21/council-passes-the-2026-budget-after-long-debate", 1),
+            FeedItem("Storm closes schools", "https://www.example.com/articles/5f3a9c2e7b1d4e8f9a0b", 1),
+            FeedItem("Flooding in Toronto", "https://www.example.ca/news/canada/toronto-flooding-sunday-evening-cleanup-1.7390123", 1),
+            FeedItem("Tempête de neige", "https://ici.example.ca/nouvelle/2118093/tempete-neige-fermeture-ecoles-quebec-2026", 1),
+            FeedItem("On the reader's own server", "http://192.168.1.5:8080/i/article/5f3a9c2e7b1d4e8f9a0b", 1))
+        for (address in listOf("http://192.168.1.5:8080/i/?a=rss&token=abcdef123456XYZ9", "https://reader.example.org/share/AbC123dEf456GhI7")) {
+            assertTrue(NewsSecret.carries(address))
+            assertEquals(address, kept.map { it.title }, NewsSecret.cleaned(ParsedFeed("F", kept), address).items.map { it.title })
+        }
+    }
+
+    // m25u-3, question 3's pick: another site's link with a key of its own in the query isn't the feed's secret, and the
+    // headline stays. On the base it's dropped (carries() sees "key=").
+    @Test fun aFeedWithATokenKeepsAnotherSitesLinkWithAKeyInItsQuery() {
+        val items = listOf(FeedItem("Weekend weather", "https://weather.example.com/forecast?key=public2026map&city=halifax", 1))
+        assertEquals(listOf("Weekend weather"), NewsSecret.cleaned(ParsedFeed("F", items), "http://192.168.1.5:8080/i/?a=rss&token=abcdef123456XYZ9").items.map { it.title })
+    }
+
+    // m25u-3, the guard for the fix: a link holding the address's own token (anywhere), or one on the feed's own server
+    // with a secret query value, is still dropped. Passes on the base, as it must after the fix.
+    @Test fun aFeedWithATokenStillDropsLinksThatHoldASecret() {
+        val q = "http://192.168.1.5:8080/i/?a=rss&token=abcdef123456XYZ9"
+        val items = listOf(
+            FeedItem("own token", "http://192.168.1.5:8080/i/?a=item&token=abcdef123456XYZ9", 1),
+            FeedItem("own token on another site", "https://news.example.org/story?ref=abcdef123456XYZ9", 1),
+            FeedItem("another secret on its server", "http://192.168.1.5:8080/i/?a=item&key=zz9yx8wv7u12", 1),
+            FeedItem("plain", "https://news.example.org/story", 1))
+        assertEquals(listOf("plain"), NewsSecret.cleaned(ParsedFeed("F", items), q).items.map { it.title })
+        val share = "https://reader.example.org/share/AbC123dEf456GhI7"
+        val shared = listOf(FeedItem("share item", "https://reader.example.org/share/AbC123dEf456GhI7/item/4", 1), FeedItem("plain", "https://news.example.org/story", 1))
+        assertEquals(listOf("plain"), NewsSecret.cleaned(ParsedFeed("F", shared), share).items.map { it.title })
+    }
+
+    private fun keptLinks(address: String, vararg links: String): List<String> =
+        links.filter { NewsSecret.cleaned(ParsedFeed("F", listOf(FeedItem("t", it, 1))), address).items.isNotEmpty() }
+
+    private val readerFeed = "https://reader.example.org/i/?a=rss&token=abcdef123456XYZ9"
+    private val readerShare = "https://reader.example.org/share/AbC123dEf456GhI7/rss"
+
+    // check-fix-cr-14-g C (fix-cr-14-g-b): cleaned() (OwnFeed.kt:182) drops a link with a secret query value only when its
+    // origin is the address's, so the reader's own key stays in a headline link on the reader's host over http:// or on
+    // another port. On 48c063aa7 every one of these is kept.
+    @Test fun aLinkOnTheReadersHostOverHttpOrAnotherPortStillLosesItsKey() {
+        assertEquals(emptyList<String>(), keptLinks(readerFeed,
+            "http://reader.example.org/i/?a=item&key=zz9yx8wv7u12",
+            "http://reader.example.org/i/?a=item&Token=zz9yx8wv7u12",
+            "http://reader.example.org/i/?a=item&rssToken=zz9yx8wv7u12",
+            "https://reader.example.org:8443/i/?a=item&key=zz9yx8wv7u12"))
+        assertEquals(emptyList<String>(), keptLinks(readerShare, "http://reader.example.org/i/?a=item&key=zz9yx8wv7u12"))
+        assertEquals(emptyList<String>(), keptLinks("http://192.168.1.5:8080/i/?a=rss&token=abcdef123456XYZ9",
+            "http://192.168.1.5/i/?a=item&key=zz9yx8wv7u12", "https://192.168.1.5:8080/i/?a=item&key=zz9yx8wv7u12"))
+    }
+
+    // check-fix-cr-14-g C (fix-cr-14-g-b): the same with a leading www. on either side; www.reader.example.org is the
+    // reader's host. On 48c063aa7 every one of these is kept: origin() keeps the www.
+    @Test fun aLinkOnTheReadersHostWithWwwStillLosesItsKey() {
+        assertEquals(emptyList<String>(), keptLinks(readerFeed,
+            "https://www.reader.example.org/i/?a=item&key=zz9yx8wv7u12",
+            "https://www.reader.example.org/i/?a=item&Token=zz9yx8wv7u12",
+            "https://www.reader.example.org/i/?a=item&rssToken=zz9yx8wv7u12",
+            "http://WWW.reader.example.org/i/?a=item&key=zz9yx8wv7u12"))
+        assertEquals(emptyList<String>(), keptLinks("https://www.reader.example.org/i/?a=rss&token=abcdef123456XYZ9",
+            "https://reader.example.org/i/?a=item&key=zz9yx8wv7u12"))
+    }
+
+    // check-fix-cr-14-g C, the guard for the fix: what the probe saw dropped stays dropped (capitals, :443, Token=, rssToken=,
+    // the share link, the address's own token on a news site), and what isn't the reader's key stays kept: a link on the
+    // reader's host with no key, a news site's links with a key or ref of their own, hosts that only look like the reader's.
+    // Passes on 48c063aa7, as it must after the fix.
+    @Test fun theReadersKeyStaysDroppedAndOtherSitesLinksStayKept() {
+        assertEquals(emptyList<String>(), keptLinks(readerFeed,
+            "https://READER.example.org/i/?a=item&key=zz9yx8wv7u12", "https://reader.example.org:443/i/?a=item&key=zz9yx8wv7u12",
+            "https://reader.example.org/i/?a=item&Token=zz9yx8wv7u12", "https://reader.example.org/i/?a=item&rssToken=zz9yx8wv7u12"))
+        assertEquals(emptyList<String>(), keptLinks(readerShare, "https://reader.example.org/share/AbC123dEf456GhI7/item/4",
+            "https://reader.example.org/i/?a=item&key=zz9yx8wv7u12", "https://news.example.org/story?ref=AbC123dEf456GhI7"))
+        val kept = listOf("https://reader.example.org/i/5f3a9c2e7b1d4e8f9a0b", "http://www.reader.example.org/i/5f3a9c2e7b1d4e8f9a0b",
+            "https://news.example.org/2026/11/27/storm-closes-schools-1.7390123", "https://news.example.org/story?ref=public2026map",
+            "http://news.example.org/story?key=public2026map", "https://myreader.example.org/i/?a=item&key=zz9yx8wv7u12",
+            "https://reader.example.org.example.net/i/?a=item&key=zz9yx8wv7u12")
+        for (address in listOf(readerFeed, readerShare)) assertEquals(address, kept, keptLinks(address, *kept.toTypedArray()))
+    }
 }

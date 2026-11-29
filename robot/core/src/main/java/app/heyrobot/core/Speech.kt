@@ -205,16 +205,16 @@ object SpeechText {
 
     /** Markdown and symbols removed so a voice reads it naturally; blank when nothing is left to say. */
     fun clean(s: String): String = s
-        .replace(Regex("""\[([^\]]+)]\([^)]*\)"""), "$1")
-        .replace(Regex("""https?://\S+"""), "a link")
-        .replace(Regex("""(?m)^\s{0,3}#{1,6}\s*"""), "")
-        .replace(Regex("""(?m)^\s*([-*+•]|\d+[.)])\s+"""), "")
-        .replace(Regex("""(?m)^\s*>\s?"""), "")
+        .replace(MD_LINK, "$1")
+        .replace(URL, "a link")
+        .replace(HEADING, "")
+        .replace(BULLET, "")
+        .replace(QUOTE, "")
         .replace("```", " ")
-        .replace(Regex("""(\*\*|__|\*|`|~~)"""), "")
+        .replace(EMPHASIS, "")
         // Emoji, pictographs, skin tones, joiners (the voices would spell out or garble them); the degree sign stays.
-        .replace(Regex("""[\p{So}\p{Cs}\x{FE0F}\x{200D}\x{20E3}\x{1F3FB}-\x{1F3FF}&&[^\x{B0}]]"""), "")
-        .replace(Regex("""\s+"""), " ")
+        .replace(SYMBOLS, "")
+        .replace(Spaces.RUN, " ")
         .trim()
         .let(::sayable)
 
@@ -231,6 +231,16 @@ object SpeechText {
     private val ENGINE_SPACE = Regex("[\\p{Cc}\\u2028\\u2029]")
     /** Format characters (zero-width ones, soft hyphens, direction marks, tags) and lone surrogates: dropped. */
     private val ENGINE_DROP = Regex("[\\p{Cf}\\p{Cs}]")
+
+    private val MD_LINK = Regex("""\[([^\]]+)]\([^)]*\)""")
+    private val URL = Regex("""https?://\S+""")
+    private val HEADING = Regex("""(?m)^\s{0,3}#{1,6}\s*""")
+    private val BULLET = Regex("""(?m)^\s*([-*+•]|\d+[.)])\s+""")
+    private val QUOTE = Regex("""(?m)^\s*>\s?""")
+    private val EMPHASIS = Regex("""(\*\*|__|\*|`|~~)""")
+    private val SYMBOLS = Regex("""[\p{So}\p{Cs}\x{FE0F}\x{200D}\x{20E3}\x{1F3FB}-\x{1F3FF}&&[^\x{B0}]]""")
+    private val EMPTY_BRACKETS = Regex("""\(\s*\)|\[\s*]""")
+    private val SPACE_BEFORE_MARK = Regex(""" ([,.;:!?])""")
 
     /**
      * [s] with no control character left and no word over [MAX_WORD], for a speech engine. espeak-ng (under Kokoro and
@@ -283,7 +293,7 @@ object SpeechText {
      */
     fun sayable(s: String): String {
         val ascii = buildString(s.length) { for (c in forEngine(s)) append(if (c in '\uFF01'..'\uFF5E') c - 0xFEE0 else c) }
-        val out = ascii.replace(CJK, " ").replace(Regex("""\(\s*\)|\[\s*]"""), " ").replace(Regex("""\s+"""), " ").replace(Regex(""" ([,.;:!?])"""), "$1")
+        val out = ascii.replace(CJK, " ").replace(EMPTY_BRACKETS, " ").replace(Spaces.RUN, " ").replace(SPACE_BEFORE_MARK, "$1")
             .trim().trimStart(',', ';', ':', '.', ' ')
             // Joining " ." to the word before can make it longer again ("word . . ."): cut once more.
             .let(::cutWords)

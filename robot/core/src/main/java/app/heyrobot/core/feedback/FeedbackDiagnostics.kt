@@ -50,12 +50,23 @@ object FeedbackDiagnostics {
         clock.format(Instant.ofEpochMilli(e.time).atZone(zone)) + "  " + e.event.name + " " + e.a + " " + e.b + " " + e.c + "  " + VoiceLogText.describe(e)
 
     /** The last [LOG_EVENTS] events of [newestFirst], wake phrases by number only (VoiceLogText without names). */
-    fun voiceLog(newestFirst: List<VoiceLogEntry>, zone: ZoneId = ZoneId.systemDefault(), since: Long? = null): DiagnosticBlock {
+    fun voiceLog(newestFirst: List<VoiceLogEntry>, zone: ZoneId = ZoneId.systemDefault(), since: Long? = null, mark: ReportMark? = null): DiagnosticBlock {
+        if (mark != null) {
+            var cut = 0
+            // fix-feedback-voice-log M4, -b N2: the 10 minutes before "that didn't work" as copied when it was said (at most
+            // [ReportMark.PIN_MAX]), first, so a report's cut takes them last; then the newest events since, up to [LOG_EVENTS]
+            // lines in all. N5: the header counts each part and what was left out of both.
+            val later = newestFirst.filter { it.time >= mark.at }.let { a -> a.take(maxOf(0, LOG_EVENTS - mark.events.size)).also { cut = a.size - it.size + mark.cut } }
+            return DiagnosticBlock(Diagnostic.VOICE_LOG, "Voice log, ${mark.events.size} events from the 10 minutes before \u201cthat didn't work\u201d, then ${later.size} since, each newest first (codes and numbers only)" + // l10n: not text (the report, a diagnostic: English)
+                left(cut) + ":", (mark.events + later).map { logLine(it, zone) }.ifEmpty { listOf("(no events)") }, pinned = mark.events.size)
+        }
         // 1.4: the card's window (ReportCard.LOG_MS), when [since] is given.
         val events = newestFirst.filter { since == null || it.time >= since }.take(LOG_EVENTS)
         return DiagnosticBlock(Diagnostic.VOICE_LOG, "Voice log, last ${events.size} events, newest first (codes and numbers only):",
             events.map { logLine(it, zone) }.ifEmpty { listOf("(no events)") })
     }
+
+    private fun left(n: Int) = if (n > 0) ", $n left out" else "" // l10n: not text (the report, a diagnostic: English)
 
     /** 0.4.7's problem report as it is (it holds codes, this phone and the model only: core ProblemReport). */
     /**

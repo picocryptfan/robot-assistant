@@ -91,7 +91,15 @@ enum class LinkPurpose(val code: Int, val format: Int, val maxBytes: Long) {
     /** One pairing's `ls.op` count this hour (core PeerRate): at most 60 times and weights of 16 bytes. */
     LIST_RATE(44, Envelope.FORMAT_SECRET, 2L * 1024),
     /** F73: how many inbox items each person has waiting, so a restart while locked keeps the count (the inbox says who only once it's open). One record. */
-    INBOX_SHARE(45, Envelope.FORMAT_SECRET, 4L * 1024);
+    INBOX_SHARE(45, Envelope.FORMAT_SECRET, 4L * 1024),
+    /** rem-5-c: the caps bitmap you last sent one pairing (PairingRecord.sentCaps), apart so the pairing's layout stays as 1.4.3 reads it. */
+    SENT_CAPS(46, Envelope.FORMAT_SECRET, 1024),
+    /** r2r-pair-walkthrough F4: what became of a code you made (used with its pairing, a mismatch, cancelled, expired), kept for the code's 24 hours. */
+    CODE_END(47, Envelope.FORMAT_SECRET, 1024),
+    /** r2r-pair-walkthrough F4: one pairing's walkthrough on this phone (its role, steps and compare answers; 7 days at most). */
+    WALK(48, Envelope.FORMAT_SECRET, 1024),
+    /** r2r-pair-walkthrough F7: when the other phone's Robot switched one pairing to Anonymous (S21), kept while the pairing is. */
+    SWITCHED(49, Envelope.FORMAT_SECRET, 1024);
 
     companion object {
         fun of(code: Int): LinkPurpose? = entries.firstOrNull { it.code == code }

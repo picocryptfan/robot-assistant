@@ -46,7 +46,7 @@ object LockClock {
         if (want) {
             try {
                 see(ctx)
-                nextChanged = receiver { see(ctx) }.also {
+                nextChanged = receiver { see(ctx); waiting(ctx) { AlarmSignal.NextChanged(it, nextAlarm(ctx)) } }.also {
                     ctx.registerReceiver(it, IntentFilter(AlarmManager.ACTION_NEXT_ALARM_CLOCK_CHANGED), null, handler, Context.RECEIVER_NOT_EXPORTED)
                 }
                 // Clock is another app: the one receiver :lock registers exported, as the routines' hub does.
@@ -104,6 +104,18 @@ object LockClock {
                 }, AlarmWatch.READ_DELAY_MS)
             }
         }
+    }
+
+    /**
+     * fix-cr-14-rem-11 round b: [LockAccessibilityService] hears USER_PRESENT. A lock "After the alarm" starts however the
+     * alarm ends: a snooze turned off from its notice ends at Clock's next alarm changing or the first unlock after its time.
+     */
+    fun unlocked(ctx: Context) = waiting(ctx) { AlarmSignal.Unlock(it, nextAlarm(ctx)) }
+
+    /** Steps [signal] only while a snooze waits (AlarmWatch.awaitsUnlock). */
+    private fun waiting(ctx: Context, signal: (Long) -> AlarmSignal) {
+        val now = System.currentTimeMillis()
+        if (AlarmWatch.awaitsUnlock(LockStore.readState(ctx).alarm, now, silence(ctx))) step(ctx, signal(now))
     }
 
     private fun step(ctx: Context, signal: AlarmSignal) {

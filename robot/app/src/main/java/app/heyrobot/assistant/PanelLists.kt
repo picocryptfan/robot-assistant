@@ -176,6 +176,11 @@ internal object PanelLists {
     @Volatile private var focus: Focus? = null
     /** list-it-fix: the turn just before was Lists' (set by [handle], cleared by [otherTurn] and [forget]): only then is "it" a list. */
     @Volatile private var lastTurn = false
+    /** fix-followups-143: the items the last list turn added, for "remove it" (core ListsRouter). */
+    @Volatile private var lastAdded: List<String> = emptyList()
+    /** fix-wiki-review-143 (8): the "which one should I remove?" just asked, for your answer. */
+    @Volatile private var asked: ListsCommand.Which? = null
+    private val ADDS = setOf(ItemOutcome.ADDED, ItemOutcome.ALREADY, ItemOutcome.PUT_BACK, ItemOutcome.QTY)
     @Volatile private var seen: ListsSeen? = null
     @Volatile private var names: List<String> = emptyList()
 
@@ -216,8 +221,11 @@ internal object PanelLists {
         recipe?.let { c -> app.heyrobot.core.lists.RecipeList.drops(q)?.let { d ->
             if (app.heyrobot.core.lists.RecipeList.match(c.items.map { it.text }, d).isNotEmpty()) return ListsCommand.Drop(d, c.lang)
         } }
-        return ListsRouter.route(q, ListsHeard(names = names, focus = focus != null, undo = lastUndo != null, seen = seen, lastTurn = lastTurn))
+        return ListsRouter.route(q, heard())
     }
+
+    /** What the router knows besides your words (the tests read it too). */
+    internal fun heard(): ListsHeard = ListsHeard(names = names, focus = focus != null, undo = lastUndo != null, seen = seen, lastTurn = lastTurn, added = lastAdded, which = asked)
 
     /**
      * At a show and after each list turn (a background thread): your lists' names, and their items as folded words while they
@@ -273,7 +281,12 @@ internal object PanelLists {
     fun otherTurn() {
         lastUndo = null
         lastTurn = false
+        lastAdded = emptyList()
+        asked = null
     }
+
+    /** fix-followups-143: [q] is "remove it" for the one item the list turn just before added (it wins over a timer's "it"). */
+    fun claimsIt(q: String): Boolean = lastTurn && lastAdded.isNotEmpty() && app.heyrobot.core.lists.ListsRouter.removesIt(q) != null
 
     /**
      * A new or another conversation: nothing of this one's lists carries over. LS12 (LT5 on the Pixel 8): your lists' names
@@ -293,6 +306,8 @@ internal object PanelLists {
         seen = null
         lastUndo = null
         lastTurn = false
+        lastAdded = emptyList()
+        asked = null
     }
 
     /**
@@ -324,6 +339,8 @@ internal object PanelLists {
     /** Does [cmd] (a background thread): the reply, its card, and what History keeps. [spoken]: said rather than typed. */
     fun handle(ctx: Context, replyId: String, cmd: ListsCommand, langs: Langs, spoken: Boolean): Reply {
         lastTurn = true
+        lastAdded = emptyList()
+        asked = null
         val e = env(ctx)
         val r = try {
             run(e, cmd, langs, if (spoken) ItemHow.VOICE else ItemHow.TYPED)
@@ -390,6 +407,12 @@ internal object PanelLists {
             is ListsCommand.Undo -> undoLast(e, how)
             is ListsCommand.Recipe -> recipe(e, file, cmd, langs)
             is ListsCommand.Drop -> dropRows(cmd, langs)
+            is ListsCommand.Which -> {
+                val n = cmd.items.size
+                VoiceLog.add(VoiceEvent.LIST_TICK, ListTickCode.WHICH.id, n)
+                asked = cmd
+                answer(ListsStrings.removeWhich("options" to Phrase.ListOf(cmd.items.map { Phrase.plain(ItemText.shown(it)) }, ListKind.OR)))
+            }
         }
     }
 
@@ -627,6 +650,7 @@ internal object PanelLists {
         val already = of(ItemOutcome.ALREADY)
         val back = of(ItemOutcome.PUT_BACK)
         val qty = of(ItemOutcome.QTY)
+        lastAdded = (addedItems + already + back + qty).map { it.text }
         val name = label(list)
         val parts = ArrayList<Phrase>()
         when {
@@ -824,9 +848,13 @@ internal object PanelLists {
 
     private fun tick(e: Env, file: ListsFile, cmd: ListsCommand.Tick, locked: Boolean, langs: Langs, how: ItemHow): Reply {
         if (cmd.list !is ListRef.Unnamed && cmd.list !is ListRef.It && find(file, cmd.list) == null) return noList(cmd.list, file)
+        // lists-delete-143: a delete only unlocked (the lock screen ticks and puts back, nothing more); fail closed.
+        if (cmd.delete && locked) return lockedLine(ListLockedCode.UNLOCK_TO_CHANGE, ListsStrings.unlockToChange())
         return when (val f = found(file, cmd.list, cmd.words, done = false, cmd.lang)) {
             is Found.Which -> which(f)
             is Found.Not -> {
+                // "remove eggs" with eggs ticked: deleted all the same.
+                if (cmd.delete && f.other != null) (f.list ?: file.holding(f.other.id))?.takeIf { it.yours }?.let { return delete(e, Found.Items(listOf(it to f.other)), cmd, langs, how) }
                 if (f.other != null) {
                     VoiceLog.add(VoiceEvent.LIST_TICK, ListTickCode.ALREADY.id, 1)
                     return answer(ListsStrings.alreadyTicked("things" to item(f.other)))
@@ -834,6 +862,7 @@ internal object PanelLists {
                 notFound(f)
             }
             is Found.Items -> {
+                if (cmd.delete) return delete(e, f, cmd, langs, how)
                 val w = change(e, locked, how, f.on.map { (l, x) -> LockedEdit.Tick(l.id, x.id) }) { file0, who ->
                     f.on.fold<Pair<ListsList, ListItem>, ListsEdit>(ListsEdit.Done(file0, f.on[0].first.id, changed = false)) { acc, (l, x) ->
                         chain(acc, l.id) { ListsEdits.tick(it, l.id, x.id, who) }
@@ -842,6 +871,17 @@ internal object PanelLists {
                 changed(w, f, ListsStrings.ticked("things" to items(f.on.map { it.second })), ListTickCode.TICKED, locked, langs, yourWords(f, cmd.words))
             }
         }
+    }
+
+    /** lists-delete-143: [f]'s items deleted (tombstones, kept in place), with a card whose Undo puts them back where they were. */
+    private fun delete(e: Env, f: Found.Items, cmd: ListsCommand.Tick, langs: Langs, how: ItemHow): Reply {
+        val w = change(e, locked = false, how, emptyList()) { file0, who ->
+            f.on.groupBy({ it.first.id }, { it.second.id }).entries.fold<Map.Entry<ListsId, List<ListsId>>, ListsEdit>(ListsEdit.Done(file0, f.on[0].first.id, changed = false)) { acc, (l, xs) ->
+                chain(acc, l) { ListsEdits.remove(it, l, xs.distinct(), who) }
+            }
+        }
+        val text = ListsStrings.deleted("things" to items(f.on.map { it.second }), "list" to label(f.on[0].first))
+        return changed(w, f, text, ListTickCode.DELETED, locked = false, langs, yourWords(f, cmd.words))
     }
 
     private fun putBack(e: Env, file: ListsFile, cmd: ListsCommand.PutBack, locked: Boolean, langs: Langs, how: ItemHow): Reply {
@@ -1067,7 +1107,7 @@ internal object PanelLists {
         Executed(ActionStatus.FAILED, ListsStrings.notNow())
     }
 
-    private fun modelAdd(e: Env, a: Action.AddToList, by: ItemBy): Executed {
+    internal fun modelAdd(e: Env, a: Action.AddToList, by: ItemBy): Executed {
         val news = a.news.ifEmpty { (ItemText.read(a.items) as? ItemsRead.Ok)?.items.orEmpty() }
         if (news.isEmpty()) return Executed(ActionStatus.INVALID, ListsStrings.tooLong("max" to ListsLimits.MAX_TEXT, "name" to ListsLimits.MAX_NAME))
         val ref = ListsRouter.named(a.list)
@@ -1093,6 +1133,9 @@ internal object PanelLists {
         } ?: Executed(ActionStatus.FAILED, problemText(w.load))
         val list = d.file.list(d.list) ?: return Executed(ActionStatus.FAILED, ListsStrings.notNow())
         focusOn(list)
+        // fix-followups-143-b: the model's add sets "it" for the next turn as Robot's own add does ([added]).
+        lastTurn = true
+        lastAdded = d.items.filter { it.outcome in ADDS }.mapNotNull { list.item(it.item)?.text }
         val n = ItemOutcome.entries.associateWith { o -> d.items.count { it.outcome == o } }
         val addedN = n.getValue(ItemOutcome.ADDED)
         val code = when {

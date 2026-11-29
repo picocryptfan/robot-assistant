@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.feedback
 
+import app.heyrobot.core.Fold
 import app.heyrobot.core.ToolGroup
 import app.heyrobot.core.ToolName
-import java.text.Normalizer
 import java.util.Locale
 
 // Pure (1.4, report-a-problem-plan.md "What's new" 3). Report a problem sorts what you report with no model: the feature
@@ -157,7 +157,7 @@ object ReportSort {
 
     /** Lower case, accents off, curly apostrophes straight, so "Planté" matches "plante" and "didn’t" matches "didn't". */
     internal fun fold(s: String): String =
-        Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").replace('’', '\'').replace('ʼ', '\'').lowercase(Locale.ROOT) // l10n: not text (matched words or a pattern, not shown)
+        Fold.marks(s).replace('’', '\'').replace('ʼ', '\'').lowercase(Locale.ROOT) // l10n: not text (matched words or a pattern, not shown)
 
     private fun has(folded: String, phrases: List<String>): Boolean = phrases.any { p ->
         var i = folded.indexOf(p)

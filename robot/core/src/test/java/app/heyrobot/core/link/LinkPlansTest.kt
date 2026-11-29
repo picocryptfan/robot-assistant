@@ -8,6 +8,8 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
 /**
  * robot-to-robot-plan.md §3.4, D18 (job L7): a plan's record as :link keeps it (strict, capped, round trip), keyed by pairing
@@ -46,6 +48,58 @@ class LinkPlansTest {
         // A word inside a title's word isn't its name ("art" in Party).
         assertNull(PlanRules.named(ahead, "art", "Sam"))
         assertNull(PlanRules.named(emptyList(), "", "Sam"))
+    }
+
+    /** m23-2: the plan "cancel ... with Sam" said at [at] picks: the router's details, then named with your clock and language. */
+    private fun cancels(said: String, ahead: List<LinkPlan>, at: ZonedDateTime): LinkPlan? {
+        val cmd = LinkRouter.route(said, at) { it.equals("Sam", ignoreCase = true) }
+        val ask = cmd as? LinkCommand.Ask ?: throw AssertionError("not a cancel for Sam: $cmd")
+        assertEquals(said, LinkAskKind.CANCEL_PLAN, ask.kind)
+        return PlanRules.named(ahead, ask.details, ask.who, at, ask.lang)
+    }
+
+    /**
+     * m23-2: "cancel Friday's dinner with Sam" reaches Friday's dinner, and naming the day reaches the later of two dinners. A
+     * plan's title is kept without its day ("dinner", LinkAsk.kt:139-142), and on the base the day's words stay in the words
+     * to match (LinkPlans.kt:213, NOT_A_NAME has no days): named finds none, and Robot says there's no such plan.
+     */
+    @Test fun aPlanNamedByItsDayIsTheOneOnThatDay() {
+        val halifax = ZoneId.of("America/Halifax")
+        val wed = ZonedDateTime.parse("2026-10-21T10:00:00-03:00[America/Halifax]")
+        fun at(title: String, day: Int, h: Int, state: PlanState = PlanState.PROPOSED) = LinkPlan(LinkIds.newId(), sam, true, state, 1,
+            LinkIds.newId(), EventFields(title, listOf(ZonedDateTime.of(2026, 10, day, h, 0, 0, 0, halifax).toEpochSecond()), 90), t, t, sent = LinkIds.newId())
+        val lunch = at("Lunch", 22, 12); val dinner = at("Dinner", 23, 19); val dinner30 = at("Dinner", 30, 19)
+        val diner = at("Dîner", 22, 12); val souper = at("Souper", 23, 19); val souper30 = at("Souper", 30, 19)
+        val en = PlanRules.ahead(listOf(dinner30, dinner, lunch), sam, wed.toEpochSecond())
+        val fr = PlanRules.ahead(listOf(souper30, souper, diner), sam, wed.toEpochSecond())
+        fun name(p: LinkPlan?) = p?.let { "${it.event.title} on ${java.time.Instant.ofEpochSecond(it.event.times.first()).atZone(halifax).toLocalDate()}" } ?: "no plan"
+        val wrong = mutableListOf<String>()
+        fun expect(want: LinkPlan?, said: String, ahead: List<LinkPlan> = en) {
+            runCatching { cancels(said, ahead, wed) }.fold({ if (it !== want) wrong += "$said: ${name(it)}, not ${name(want)}" }, { wrong += "$said: ${it.message}" })
+        }
+        // Wednesday 21 Oct: Friday is the 23rd, tomorrow the 22nd.
+        expect(dinner, "cancel Friday's dinner with Sam")
+        expect(dinner, "cancel dinner on Friday with Sam")
+        expect(dinner, "cancel FRIDAY'S Dinner with Sam")
+        expect(dinner, "cancel Friday's plan with Sam")
+        expect(lunch, "cancel tomorrow's lunch with Sam")
+        expect(lunch, "cancel tomorrow's plan with Sam")
+        expect(dinner30, "cancel the dinner on the 30th with Sam")
+        expect(dinner30, "cancel dinner on October 30 with Sam")
+        expect(souper, "annule le souper de vendredi avec Sam", fr)
+        expect(souper, "annule le souper vendredi avec Sam", fr)
+        expect(souper30, "annule le souper du 30 octobre avec Sam", fr)
+        expect(diner, "annule le dîner de demain avec Sam", fr)
+        // Guards (pass on the base): a day with no such plan is nothing, never another plan instead; no day is the soonest.
+        expect(null, "cancel Thursday's dinner with Sam")
+        expect(null, "cancel Saturday's plan with Sam")
+        expect(null, "annule le souper de jeudi avec Sam", fr)
+        expect(dinner, "cancel dinner with Sam")
+        // A follow-up: Friday's dinner is cancelled; saying it again is nothing, never the 30th's.
+        val after = PlanRules.ahead(listOf(dinner30, at("Dinner", 23, 19, PlanState.CANCELLED), lunch), sam, wed.toEpochSecond())
+        expect(null, "cancel Friday's dinner with Sam", after)
+        expect(dinner30, "cancel dinner with Sam", after)
+        assertTrue(wrong.joinToString("\n"), wrong.isEmpty())
     }
 
     @Test fun recordsRoundTripStrictly() {

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core
 
-import java.text.Normalizer
 import java.util.Locale
+
+private val NON_ALNUM = Regex("[^a-z0-9]+")
 
 // Pure. What your words mean for a helper, decided by code and never by the local model (docs/ask-claude.md "How it is
 // triggered"). The router runs on the transcript or the typed text before anything reaches Gemma. Matching is anchored
@@ -75,7 +76,7 @@ data class HelperName(val id: String, val forms: List<List<String>>, val mishear
             listOf("l", "assistant"), listOf("assistant")))
 
         /** A word sequence in the router's plain form ("ChatGPT" → [chatgpt], "Deep Seek" → [deep, seek]). */
-        fun words(s: String): List<String> = HelperRouter.plain(s).split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
+        fun words(s: String): List<String> = HelperRouter.plain(s).split(NON_ALNUM).filter { it.isNotEmpty() }
 
         /** How [h] is heard: its name, the preset's spellings and mishearings when it keeps the preset's name, and your aliases. */
         fun of(h: app.heyrobot.core.helpers.HelperConfig): HelperName {
@@ -120,7 +121,7 @@ object HelperRouter {
         return out
     }
 
-    fun plain(s: String): String = Normalizer.normalize(s, Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+    fun plain(s: String): String = Fold.marks(s)
         .lowercase(Locale.ROOT).replace("'", "").replace("’", "")
 
     /** Filler allowed in front of a command, English and French. */
@@ -833,7 +834,7 @@ object Hedge {
         """\b(informations?|nouvelles|donnees|evenements) (actuelles|actuels|recentes|recents|a jour|du jour)\b""", """\bl?actualites?\b""",
     ).joinToString("|"))
 
-    private fun words(reply: String): String = HelperRouter.plain(reply).replace(Regex("[^a-z0-9]+"), " ").trim()
+    private fun words(reply: String): String = HelperRouter.plain(reply).replace(NON_ALNUM, " ").trim()
 
     fun detect(reply: String): Boolean {
         val t = words(reply)
@@ -856,17 +857,32 @@ object Hedge {
         if (own.isEmpty()) return detect(reply)
         val echo = own.fold(words(reply)) { s, p -> s.replace(Regex("\\b" + Regex.escape(p) + "\\b"), " ") }.replace(GAPS, " ").trim()
         if (echo.isEmpty()) return true
-        val rest = TWINS.filter { it.containsMatchIn(q) }.fold(echo) { s, r -> r.replace(s, " ") }.replace(GAPS, " ").trim()
+        // fix-143-lows-c: only the half in the other language from the question's is its translation.
+        val rest = TWINS.fold(echo) { s, (en, fr) ->
+            (if (en.containsMatchIn(q)) fr.replace(s, " ") else s).let { if (fr.containsMatchIn(q)) en.replace(it, " ") else it }
+        }.replace(GAPS, " ").trim()
         return rest.isNotEmpty() && detect(rest)
     }
 
     private val GAPS = Regex(" +")
-    /** The same hedge in English and in French (as [words] leaves them). */
+    /** The same hedge in English and in French (as [words] leaves them), as (English, French). */
     private val TWINS = listOf(
-        """\bi (do not|dont) know\b|\bje (ne )?sais pas\b|\b(chais|jsais|chsais) pas\b""",
-        """\b(i am|im) not (sure|certain)\b|\bje (ne )?suis pas (sur|sure|certain|certaine)\b""",
-        """\bi (cant|cannot|can not)\b|\bje (ne )?(peux|peut|pourrai|pourrais|pourrait) pas\b""",
-    ).map(::Regex) // l10n: not text (patterns)
+        """\bi (do not|dont) know\b""" to """\bje (ne )?sais pas\b|\b(chais|jsais|chsais) pas\b""",
+        """\b(i am|im) not (sure|certain)\b""" to """\bje (ne )?suis pas (sur|sure|certain|certaine)\b""",
+        // fix-143-lows-b: "can't" and "unable" are each other's usual translation, so one twin.
+        """\bi (cant|cannot|can not)\b|\bi (wont|will not) be able to\b|\b(i am|im) (unable|not able) to\b""" to
+            """\bje (ne )?(peux|peut|pourrai|pourrais|pourrait) pas\b|\bje (ne )?suis pas (capable|en mesure)\b|\bchu pas capable\b|\bje suis incapable\b""",
+        // fix-143-lows: the rest of PHRASES that has a French twin there ("I'm not allowed to" and "beyond my capabilities"
+        // have none); fix-143-lows-b: each side as wide as PHRASES' own lines.
+        """\bas an? (ai|artificial intelligence|language model|large language model|ai model|ai assistant|ai language model)\b""" to """\ben tant (quia|quintelligence|que (ia|modele|assistant|intelligence))\b""",
+        """\bi (dont|do not) have (any |enough |specific |reliable |current |up to date |recent |real time |live )?(access|internet|web|online)\b|\b(no|without) (internet|web|online|real time) access\b""" to
+            """\b(je nai|jai) pas (acces|access|internet)\b|\b(pas|aucun|sans) (dacces|acces) (a|aux|au)\b""",
+        """\bi (dont|do not) have (the )?(ability|capability|means|capacity|tools|any way|a way) to\b""" to """\b(je nai|jai) pas (la capacite|la possibilite|les moyens)\b""",
+        """\bi (dont|do not) have (any |enough |specific |reliable |current |up to date |recent |real time |live )?(information|data|details|knowledge|info)\b""" +
+            """|\bi (dont|do not)( currently| really| actually)? have( [a-z]+){0,6} (documents?|records?|figures|numbers|statistics|stats|regulations|rules|laws|sources|details|specifics|information|info|data|knowledge|updates|schedules?|timetables?)\b""" to
+            """\b(je nai|jai) pas (dinformations?|de donnees|linformation)\b""" +
+            """|\b(je nai|jai|je ne dispose|je dispose)( [a-z]+){0,2} pas( [a-z]+){0,6} d?(documents?|donnees|informations?|renseignements?|details|chiffres|statistiques|reglements?|reglementations?|sources?|horaires?)\b""",
+    ).map { (en, fr) -> Regex(en) to Regex(fr) } // l10n: not text (patterns)
 
     /** A pointer starting within this many characters of the reply leads it (about its first seven words). */
     private const val POINTER_LEAD = 40

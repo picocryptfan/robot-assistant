@@ -10,7 +10,7 @@ import java.io.File
  * conversation, no router in the panel's chain gets those words; a new router has to say how it treats them.
  */
 class TextingAnswerGateTest {
-    private val panel = File("src/main/java/app/heyrobot/assistant/PanelController.kt").readText()
+    private val panel = File(Repo.root, "app/src/main/java/app/heyrobot/assistant/PanelController.kt").readText()
 
     /** The words between the turn's start and the reply language: where the routers are asked. */
     private val chain = panel.substringAfter("val textingFor = askingTextFor").substringBefore("turnLangs = decideLangs(q")

@@ -12,6 +12,12 @@ plugins {
 ext {
     robotCompileSdk = 36
     robotBuildTools = '35.0.0'
+    // Library and test versions every module shares, written once.
+    robotCoroutines = '1.11.0'
+    robotJunit = '4.13.2'
+    robotOrgJson = '20180813'
+    robotRobolectric = '4.17'
+    robotAndroidAll = '15-robolectric-13954326-i7'
     robotMinSdk = 34
     robotTargetSdk = 36
 }
@@ -21,7 +27,7 @@ ext {
 // THIRD_PARTY.md, support-addresses.txt, the build files, tools/ and third_party/. Gradle only tracks a test task's
 // classes, so those are declared as its inputs too: a change to one reruns the tests instead of leaving them up to date
 // (or handing back a cached result). Compared by path within the checkout, wherever it is.
-def robotModules = ['core', 'brain', 'voice', 'helpers', 'mt', 'link', 'app']
+def robotModules = ['core', 'brain', 'voice', 'helpers', 'mt', 'link', 'wiki', 'app']
 subprojects {
     tasks.withType(Test).configureEach { t ->
         // Review M3: a hung test stops its module's tests here (TimeLimitedStatement only interrupts, which a busy loop

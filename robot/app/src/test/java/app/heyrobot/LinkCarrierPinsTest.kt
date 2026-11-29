@@ -17,7 +17,7 @@ import java.util.zip.ZipFile
  * L-bridges: and lyrebird 0.9.0 (Tor's bridges), built from source, not a module: its executable pinned the same way.
  */
 class LinkCarrierPinsTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val pinsFile = File(root, "third_party/link-carriers.sha256")
     private val repo = File(root, "third_party/maven-link")
 

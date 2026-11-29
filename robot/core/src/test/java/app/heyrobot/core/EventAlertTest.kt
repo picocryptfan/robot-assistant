@@ -40,4 +40,36 @@ class EventAlertTest {
         assertNull(EventAlert.at(WhenSpan(at(10, 21), at(10, 22), true), now))
         assertNull(EventAlert.at(WhenSpan(at(10, 21, 17, 45), null, false), now))
     }
+
+    // polish-rem-6 (R-6.2): the alert keeps its moment when All day flips.
+    private fun rows(vararg m: Int) = m.map { EventAlert.Row(it) }
+
+    @Test fun timedToAllDayRingsAtNineNotMidnight() {
+        assertEquals(rows(-540), EventAlert.switched(rows(0, 30), toAllDay = true))
+        assertEquals(rows(900, 2340), EventAlert.switched(rows(1440, 2880), toAllDay = true))
+    }
+
+    @Test fun allDayToTimedKeepsTheAlertAtTheStart() {
+        assertEquals(rows(0), EventAlert.switched(rows(-540), toAllDay = false))
+        assertEquals(rows(1440, 2880), EventAlert.switched(rows(900, 2340), toAllDay = false))
+    }
+
+    // polish-rem-6 (R-6.1): a reminder is free whether its alert is set or its moment has gone; an event you asked for isn't.
+    @Test fun aReminderIsFreeAnEventIsNot() {
+        val span = WhenSpan(at(11, 20, 15, 0), at(11, 20, 16, 0), false)
+        val event = EventPlan(span.start, span.end!!, false, 7L, "Personal", now.year, null)
+        assertEquals(false, EventAlert.free(event))
+        // check-polish-rem-6 finding 3 (the main session's ruling): an alert alone (the model's) stays busy; Robot's reminder mark is free.
+        assertEquals(false, EventAlert.free(event.copy(alertAt = span.start)))
+        assertEquals(true, EventAlert.free(event.copy(alertAt = span.start, reminder = true)))
+        assertEquals(true, EventAlert.free(event.copy(alertPassed = true, reminder = true)))
+    }
+
+    // check-polish-rem-6 finding 3: the model's add_event with an alert carries no reminder mark; Robot's own reminder call does.
+    @Test fun onlyRobotsReminderCallIsMarked() {
+        fun parsed(vararg extra: Pair<String, Any>) = ((ToolCalls.parse(RawToolCall(ToolName.ADD_EVENT.id,
+            mapOf<String, Any>("title" to "Dentist", "when" to "2026-11-19T15:00", "alert" to true) + extra)) as ParsedCall.Ok).action as Action.AddEvent)
+        assertEquals(listOf(true, false), parsed().let { listOf(it.alert, it.reminder) })
+        assertEquals(listOf(true, true), parsed(Action.AddEvent.REMINDER to true).let { listOf(it.alert, it.reminder) })
+    }
 }

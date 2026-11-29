@@ -1,244 +1,327 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.calls
 
-import java.util.Locale
+import app.heyrobot.core.CalendarEvent
+import app.heyrobot.core.Person
+import app.heyrobot.core.files.FileEntry
+import app.heyrobot.core.files.FilesSettings
+import app.heyrobot.core.files.TravelMode
+import app.heyrobot.core.messages.MessageThread
+import kotlin.math.abs
 
-// Pure. Caller name (docs/plans/caller-name-plan.md, idea 13): a call from a number that isn't in your contacts nor
-// Robot's People, matched offline against your texts, your calendar and Robot Files, gives only the likely name
-// ("Probably Coastal Plumbing"), never where it was found. Nothing here is logged: no number, name or match.
-
-/** Where a clue came from: only to choose what may be searched (the lock rule), never shown. */
-enum class CallerSource { TEXTS, CALENDAR, FILES }
+// Pure. Caller name for 1.5, design A (docs/plans/caller-name-1.5.md): a call from a number that isn't in your contacts
+// shows where and when Robot has seen the number (a text from it, your calendar, Robot Files, another text) with a short
+// quote. No name is ever picked out of free text; only a confirmed People entry holding the number shows as a name.
+// Nothing here is logged: no number, quote or match.
 
 /**
- * One thing that may name a caller. [about]: the number it is from (a text's sender), with [name] the name its app gave;
- * [title]: a calendar event's title or a file's name, the fallback when [text] holds the number but no name on its line.
+ * The call's STIR/SHAKEN result (`Call.Details.getCallerNumberVerificationStatus`). [FAILED] shows nothing (a spoofed
+ * number would borrow your dentist's history); [NOT_VERIFIED] shows, since many carriers pass on no result at all.
  */
-data class CallerClue(val source: CallerSource, val text: String, val title: String? = null, val about: String? = null, val name: String? = null) {
-    override fun toString(): String = "CallerClue($source)" // l10n: not text (never a name or text in a log)
+enum class CallerVerification { PASSED, NOT_VERIFIED, FAILED }
+
+/** What may be searched (the lock rule). */
+enum class CallerSource { TEXTS, CALENDAR, FILES }
+
+/** Where the number was seen, in the order the notice picks from (design A's place order). */
+enum class CallerPlace { TEXT_FROM, CALENDAR, FILE, TEXT }
+
+/**
+ * One thing that may hold the number. [text]: what is searched (a text's words; an event's title and location; a file's
+ * field values and its text). [at]: a text's time, an event's start, a file's filing (ms). [from]: a text's sender's
+ * key (its number), never the name its app gave; [fromMe]: a text you sent, never shown. [title]: an event's title or a
+ * file's name; [location]: an event's; [merchant]: a file's merchant field.
+ */
+data class CallerClue(
+    val source: CallerSource,
+    val text: String,
+    val at: Long = 0L,
+    val title: String? = null,
+    val location: String? = null,
+    val merchant: String? = null,
+    val from: String? = null,
+    val fromMe: Boolean = false,
+) {
+    override fun toString(): String = "CallerClue($source)" // l10n: not text (never a number or a quote in a log)
 }
 
-/** What the lock allows: which sources are searched and whether the name may show on the lock screen. */
-data class CallerScope(val sources: Set<CallerSource>, val onLockScreen: Boolean)
+/** What the lock allows: the sources searched, whether People may name the caller, and never the lock screen. */
+data class CallerScope(val sources: Set<CallerSource>, val onLockScreen: Boolean, val people: Boolean = true)
+
+/** What the notice shows. */
+sealed interface CallerFound {
+    /** A confirmed People entry holding the number on 10 digits: its name. */
+    data class Person(val name: String) : CallerFound {
+        override fun toString(): String = "CallerFound.Person" // l10n: not text (toString for logs: never a name or a quote)
+    }
+
+    /** The best [place], its [at], a [quote] without the number, and [more] other places that hold it. */
+    data class Seen(val place: CallerPlace, val at: Long, val quote: String, val more: Int) : CallerFound {
+        override fun toString(): String = "CallerFound.Seen($place, more=$more)" // l10n: not text (toString for logs: never a name or a quote)
+    }
+}
 
 object CallerName {
     /** Robot's own limit for the whole search; Android's Telecom waits about 5 s for a screening app's answer. */
     const val BUDGET_MS = 1_500L
-    const val MIN_DIGITS = 7
-    const val MAX_NAME = 60
-    private const val MAX_WORDS = 6
-    private val NUMBER = Regex("""\+?\(?\d[\d\s().\- ]{5,18}\d""")
-    private val CUT = Regex("""[.!?;|•]\s""")
-    private val TRAIL = Regex("""(?i)[\s:,\-–—=/(]+$|\s+(?:at|on|tel\.?|tél\.?|phone|ph\.?|number|no\.?|au|à|le|#)$""")
-    // Inside a name only: "Johnson & Sons", "Bank of Nova Scotia", "Café de la Gare". Never its first or last word.
-    private val JOINS = setOf("&", "and", "of", "the", "de", "du", "des", "la", "le", "les", "et", "d'", "l'") // l10n: not text (words matched, never shown)
-    // Capitalised words that start a sentence but never a name (pronouns, verbs, greetings, phone words), English and French.
-    private val NOT_NAME = setOf(
-        "a", "an", "the", "i", "i'm", "it", "it's", "its", "me", "my", "mine", "you", "your", "he", "she", "his", "her", "we", // l10n: not text (words matched, never shown)
-        "our", "they", "their", "this", "that", "here", "here's", "there", "please", "pls", "call", "text", "contact", "reach", // l10n: not text (words matched, never shown)
-        "ring", "try", "dial", "phone", "tel", "cell", "mobile", "home", "work", "office", "fax", "number", "new", "is", "hi", // l10n: not text (words matched, never shown)
-        "hey", "hello", "thanks", "thank", "ok", "okay", "yes", "no", "and", "or", "but", "at", "on", "re", "fyi", "urgent", // l10n: not text (words matched, never shown)
-        "appointment", "meeting", "lunch", "dinner", "reminder", "rendez-vous", "rdv", "réunion", "rappel", "dîner", // l10n: not text (words matched, never shown)
-        "je", "j'", "tu", "il", "elle", "on", "nous", "vous", "ils", "elles", "moi", "toi", "mon", "ma", "mes", "ton", "ta", // l10n: not text (words matched, never shown)
-        "tes", "son", "sa", "ses", "notre", "votre", "leur", "un", "une", "le", "la", "les", "au", "aux", "c'est", "voici", // l10n: not text (words matched, never shown)
-        "voilà", "svp", "appelle", "appelle-moi", "appeler", "rappelle", "texte", "texte-moi", "contacte", "écris", "téléphone", // l10n: not text (words matched, never shown)
-        "cellulaire", "cell.", "bureau", "maison", "numéro", "nouveau", "nouvelle", "est", "bonjour", "salut", "allo", "allô", // l10n: not text (words matched, never shown)
-        "merci", "oui", "non", "et", "ou", "mais", "réserve", // l10n: not text (words matched, never shown)
-        // review-caller-name-b, Medium 1: object pronouns, vous imperatives and labels.
-        "us", "him", "them", "lui", "eux", "ph", "telephone", "toll-free", "tollfree", "tél", "sans", "frais", "appelez", // l10n: not text (words matched, never shown)
-        "rappelez", "contactez", "écrivez", "textez", "joignez", "composez", "rejoins", "compose", // l10n: not text (words matched, never shown)
-    )
-    // Greetings that may come before a comma and a name: "Hi Sam, Bay Heating …".
-    private val OPENERS = setOf("hi", "hey", "hello", "salut", "bonjour", "allo", "allô", "bonsoir", "coucou") // l10n: not text (words matched, never shown)
-    // Capitalised nouns in NOT_NAME that may start a business name ("Home Hardware", "New Horizons", "Bureau Gagnon").
-    private val NOUN_BEFORE = setOf("home", "work", "office", "new", "fax", "cell", "mobile", "maison", "bureau", "nouveau", "nouvelle", "cellulaire") // l10n: not text (words matched, never shown)
-    // A span ending in one of these is a label or an event's title, not a name; precision first (a wrong name costs more than none).
-    private val LABEL_LAST = setOf(
-        "service", "services", "support", "sync", "meeting", "meetings", "call", "calls", "desk", "line", "lines", "free", "results", // l10n: not text (words matched, never shown)
-        "result", "session", "sessions", "sales", "help", "helpline", "hotline", "info", "information", "inquiries", "enquiries", // l10n: not text (words matched, never shown)
-        "care", "billing", "dispatch", "reception", "team", "review", "interview", "checkup", "check-up", "consult", "consultation", // l10n: not text (words matched, never shown)
-        "follow-up", "followup", "standup", "stand-up", "webinar", "lesson", "lessons", "training", "appointment", "appointments", // l10n: not text (words matched, never shown)
-        "booking", "bookings", "reservations", "reminder", "update", "notice", "alert", "hours", "voicemail", "number", // l10n: not text (words matched, never shown)
-        "ventes", "ligne", "soutien", "client", "clients", "clientèle", "rencontre", "séance", "appel", "réunion", "suivi", "cours", // l10n: not text (words matched, never shown)
-        "atelier", "formation", "résultats", "technique", "infos", "assistance", "aide", "réception", "facturation", "rendez-vous", // l10n: not text (words matched, never shown)
-    )
-    // French puts the label or the event first: "Service Client", "Ligne Info", "Séance Photo", "Appel Équipe".
-    private val LABEL_FIRST = setOf("service", "ligne", "soutien", "séance", "appel", "rencontre", "réunion", "suivi", "cours", "atelier", "formation", "résultats", "info", "infos") // l10n: not text (words matched, never shown)
-    private val LABEL = Regex("""(\S+)\s*:\s*$""")
-    private val HYPHEN = Regex("[-\u2010\u2011]")
+    const val QUOTE_MAX = 70
+    const val WORDS_BEFORE = 8
+    const val WORDS_AFTER = 4
+    private const val LOOSE = 7
+    /** Between a number's digits: spaces, dots, hyphens, dashes and brackets, at most two in a row. */
+    private const val SEPS = " \u00a0\u202f.-\u2010\u2011\u2013()" // l10n: not text (characters matched, never shown)
+    private val STOPS = charArrayOf('?', '!', '\n', '\r') // l10n: not text (characters matched, never shown)
+    /** Digits before a gap between a number's groups: 902 | 555 | 0148, after any leading 1. */
+    private val GROUP_ENDS = setOf(0, 3, 6)
+    private val SPACES = Regex("""\s+""")
+    /** Left at a quote's ends once the number is out: "Kevin here, 902…" gives "Kevin here". */
+    private const val EDGE = ",;:/-\u2013\u2014" // l10n: not text (characters trimmed, never shown)
+    private val EMPTY_BRACKETS = Regex("""\(\s*\)""")
+    /** A label just before a run that makes it an account, order, invoice, reference, policy, member or card number. */
+    private val LABELS = setOf("account", "acct", "order", "invoice", "inv", "reference", "ref", "policy", "member", "card",
+        "compte", "commande", "facture", "référence", "réf", "police", "membre", "carte") // l10n: not text (words matched, never shown)
+    /** Allowed between such a label and its run: "Account no. 5065550112", "numéro de compte : 4185550111". */
+    private val LABEL_FILL = setOf("no", "n°", "nº", "no°", "num", "number", "numéro", "nr", "de", "du", "is", "est", "#") // l10n: not text (words matched, never shown)
+    private const val LABEL_LOOK = 4
 
-    /** The number's digits, or null when it has fewer than [MIN_DIGITS] (hidden, short codes). */
-    fun digits(number: String?): String? = number?.filter(Char::isDigit)?.takeIf { it.length >= MIN_DIGITS }
+    /** [number] on 10 digits (a leading 1 dropped from 11), else null: hidden, short, or outside the 10-digit plan. */
+    fun ten(number: String?): String? {
+        val d = number?.filter(Char::isDigit) ?: return null
+        return when {
+            d.length == 10 -> d
+            d.length == 11 && d[0] == '1' -> d.substring(1)
+            else -> null
+        }
+    }
 
-    /** The same number: the last 10 digits when both have 10 or more (country code aside), else one ends with the other. */
+    /** Loose: the last 7 digits agree. Only to stay silent when unsure (a confirmed People entry without its area code). */
     fun same(a: String?, b: String?): Boolean {
-        val x = digits(a) ?: return false
-        val y = digits(b) ?: return false
-        if (x.length >= 10 && y.length >= 10) return x.takeLast(10) == y.takeLast(10)
-        return if (x.length >= y.length) x.endsWith(y) else y.endsWith(x)
+        val x = a?.filter(Char::isDigit) ?: return false
+        val y = b?.filter(Char::isDigit) ?: return false
+        return x.length >= LOOSE && y.length >= LOOSE && x.takeLast(LOOSE) == y.takeLast(LOOSE)
     }
+
+    private fun touching(c: Char): Boolean = c.isLetterOrDigit() || c == '#' || c == '_'
 
     /**
-     * The same number in a clue: both with 10 digits or more and the last 10 equal. Stricter than [same], which the
-     * contacts check keeps loose so that unsure means known (old Low 5: "555-0148" in a text names no one in 902).
+     * Phone-shaped runs in [text] with whether each stands free: digits with at most two separators between them, a "+"
+     * or "(" allowed first. A run touching a letter, a digit or "#" isn't free, so an account or order number never
+     * matches, nor any part of it.
      */
-    fun sameInClue(a: String?, b: String?): Boolean {
-        val x = digits(a)?.takeIf { it.length >= 10 } ?: return false
-        val y = digits(b)?.takeIf { it.length >= 10 } ?: return false
-        return x.takeLast(10) == y.takeLast(10)
-    }
-
-    /** A name as shown: trimmed, one line, not a number, at most [MAX_NAME] characters; else null. */
-    fun clean(s: String?): String? {
-        val t = s?.replace(Regex("[\\p{Cc}\\p{Cf}\\u00A0\\u202F\\u2028\\u2029]"), " ")?.replace(Regex("\\s+"), " ")?.trim()?.trim('"', '\'', '“', '”', '«', '»', ' ', ':', '-', ',', '.')
-            ?: return null
-        if (t.length < 2 || t.length > MAX_NAME || t.count(Char::isLetter) < 2) return null
-        if (t.count(Char::isDigit) * 2 >= t.length) return null
-        return t
-    }
-
-    /**
-     * The name just before [number] on the line of [text] that holds it, or null; "" when the number is there with no
-     * name before it. Only a span shaped like a name counts (capitalised words, joined by "&", "of", "de" and the like),
-     * never the words as they come: "Please call …", "call me at …" and "my new number is …" give "".
-     */
-    fun onLine(text: String, number: String): String? = wordsBefore(text, number)?.let(::nameSpan)
-
-    /** The words before a number: [label] when the last of them stood just before a ":" ("Dispatch:", "Tél :"). */
-    private class Before(val words: List<String>, val label: Boolean)
-
-    /** The words before [number] on its line, from the last sentence break, connectors ("at", "Tel:", "au") trimmed. */
-    private fun wordsBefore(text: String, number: String): Before? {
-        for (raw in text.lines()) {
-            // fr-CA puts a no-break space before ":"; the same length, so the number's place holds.
-            val line = raw.replace('\u00A0', ' ').replace('\u202F', ' ')
-            for (m in NUMBER.findAll(line)) {
-                if (!sameInClue(m.value, number)) continue
-                var before = line.substring(0, m.range.first)
-                val labelWord = LABEL.find(before)?.groupValues?.get(1)
-                repeat(3) { before = before.replace(TRAIL, "") }
-                CUT.findAll(before).lastOrNull()?.let { before = before.substring(it.range.last + 1) }
-                val words = before.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-                return Before(words, labelWord != null && words.lastOrNull() == labelWord)
+    fun runs(text: String): List<Pair<IntRange, Boolean>> {
+        val out = mutableListOf<Pair<IntRange, Boolean>>()
+        var i = 0
+        while (i < text.length) {
+            if (!text[i].isDigit()) { i++; continue }
+            var start = i
+            if (start > 0 && text[start - 1] == '(') start--
+            if (start > 0 && text[start - 1] == '+') start--
+            var end = i
+            var j = i + 1
+            // fix-caller-name-seen-c: a run ends at a separator after its 10th digit (11th after a leading 1), so "0148. 3" never
+            // joins; three separators are allowed only between a number's groups ("902 - 555 - 0148"), never after a lone digit.
+            val lead = if (text[i] == '1') 1 else 0
+            var digits = 1
+            while (j < text.length) {
+                if (text[j].isDigit()) { end = j; digits++; j++; continue }
+                if (digits >= 10 + lead) {
+                    // fix-caller-name-seen-d: past it, a lone "-" or "." then a digit continues a longer run ("902-555-0148-22"
+                    // never matches); a space, or ". ", ends it.
+                    if ((text[j] == '-' || text[j] == '.') && j + 1 < text.length && text[j + 1].isDigit()) { j++; continue }
+                    break
+                }
+                val gap = if (digits - lead in GROUP_ENDS) 3 else 2
+                var k = j
+                while (k < text.length && k - j < gap && text[k] in SEPS) k++
+                if (k > j && k < text.length && text[k].isDigit()) j = k else break
             }
+            val free = (start == 0 || !touching(text[start - 1])) && (end + 1 >= text.length || !touching(text[end + 1]))
+            out += (start..end) to free
+            i = end + 1
         }
-        return null
+        return out
     }
 
-    /** A word as matched: lower case, typographic apostrophes folded (as phones send "It’s"), end punctuation off. */
-    private fun key(w: String): String = w.lowercase(Locale.ROOT).replace('\u2019', '\'').replace('\u2018', '\'').trimEnd(',', '.', ':')
-
-    private fun isNameWord(w: String): Boolean {
-        val c = w.firstOrNull { it.isLetter() } ?: return false
-        if (w.first() != c || !(c.isUpperCase() || c.isTitleCase())) return false
-        // "Hi!", "Questions?", "Allô?": an exclamation or a question, never a name (review-caller-name-c, Medium 1).
-        if (w.trimEnd('"', '\'', '\u201D', '\u2019', ')').lastOrNull().let { it == '!' || it == '?' }) return false
-        val k = key(w)
-        // Each part of a hyphenated word: "Rappelle-moi", "Appelez-nous" are verbs; "Jean-Marc" is a name.
-        return k !in NOT_NAME && k.split(HYPHEN).none { it in NOT_NAME }
-    }
-
-    /** The name-shaped words at the end of [before] (at most [MAX_WORDS]), or "". A lone word before ":" is a label. */
-    private fun nameSpan(before: Before): String {
-        val span = nameSpan(before.words)
-        return if (before.label && !span.contains(' ')) "" else span
-    }
-
-    private fun nameSpan(words: List<String>): String {
-        val span = ArrayDeque<String>()
-        var stop = -1
-        for (i in words.indices.reversed()) {
-            val w = words[i]
-            // A comma ends the name: "Hi Sam, Bay Heating" gives "Bay Heating" (review-caller-name-b, Low 2), but only after
-            // an opener: "Jane Doe, Realtor" or "Halifax, NS" is a title or a place, so nothing (review-caller-name-c, Low 1).
-            // The span then goes through the same trim and label check (review-last-fixes-14: "Hi, Customer Service").
-            if (span.isNotEmpty() && w.endsWith(',')) { if (!openerBefore(words, i)) return ""; break }
-            if (span.size >= MAX_WORDS) { stop = i; break }
-            if (!isNameWord(w) && !(span.isNotEmpty() && key(w) in JOINS)) {
-                // "Home Hardware", "Office Depot": a capitalised noun just before is part of the name, so the rest of it
-                // alone would be wrong; show nothing (review-caller-name-c, Low 2).
-                if (span.isNotEmpty() && w.first().isUpperCase() && key(w) in NOUN_BEFORE) return ""
-                stop = i; break
-            }
-            span.addFirst(w)
+    /** Whether the run starting at [start] follows an account, order, invoice, reference, policy, member or card label. */
+    fun labelled(text: String, start: Int): Boolean {
+        // fix-caller-name-seen-c: a label before a "?", "!" or line break belongs to the sentence or line before, not this number.
+        val from = if (start == 0) 0 else text.lastIndexOfAny(STOPS, start - 1) + 1
+        val before = text.substring(from, start).split(SPACES).map { w -> w.lowercase().trim { !it.isLetterOrDigit() && it != '°' && it != 'º' && it != '#' } }
+            .filter { it.isNotEmpty() }.takeLast(LABEL_LOOK).asReversed()
+        for (w in before) {
+            if (w.trimEnd('#') in LABELS) return true
+            if (w !in LABEL_FILL) return false
         }
-        while (span.isNotEmpty() && !isNameWord(span.first())) span.removeFirst()
-        // "Customer Service", "Team Sync", "Ligne Info", "Séance Photo": a label or an event, not a name (review-caller-name-c, Low 3).
-        if (span.isNotEmpty() && (key(span.last()) in LABEL_LAST || key(span.first()) in LABEL_FIRST)) return ""
-        // A street number just before, or in the part before its comma, makes it an address ("12 Water St, Halifax").
-        if (stop >= 0) {
-            var j = stop
-            while (j >= 0 && (j == stop || (words[stop].endsWith(',') && !words[j].endsWith(',')))) {
-                if (words[j].any(Char::isDigit)) return ""
-                j--
-            }
-        }
-        return span.joinToString(" ")
-    }
-
-    /** The part of [words] ending at [comma] (back to the comma before it) is an opener and at most a name: "Hi Sam,", "Salut,". */
-    private fun openerBefore(words: List<String>, comma: Int): Boolean {
-        var j = comma
-        while (j > 0 && !words[j - 1].endsWith(',')) j--
-        return key(words[j]) in OPENERS && (j + 1..comma).all { isNameWord(words[it]) }
-    }
-
-    /** [s] as a whole when every word of it is shaped like a name (an event's title), else null. */
-    fun nameShaped(s: String?): String? {
-        val t = clean(s) ?: return null
-        val words = t.split(' ')
-        return t.takeIf { words.size <= MAX_WORDS && nameSpan(words) == t }
+        return false
     }
 
     /**
-     * The name [clue] gives for [number], or null: the sender's name its app gave, else a name just before the number,
-     * else an event's title shaped like a name when the number stands with nothing before it. Never a file's name.
+     * Where [text] holds the number [ten] on 10 digits, with digit boundaries (never inside a longer run) and no account,
+     * order or other number's label just before it ([labelled]).
      */
-    fun nameFrom(clue: CallerClue, number: String): String? {
-        if (clue.about != null && sameInClue(clue.about, number)) clean(clue.name)?.let { return it }
-        val before = wordsBefore(clue.text, number) ?: return null
-        // Words that aren't a name ("Please call") give nothing, not the title.
-        if (before.words.isNotEmpty()) return clean(nameSpan(before))
-        return if (clue.source == CallerSource.CALENDAR) nameShaped(clue.title) else null
+    fun matches(text: String, ten: String): List<IntRange> =
+        runs(text).filter { (r, free) -> free && ten(text.substring(r)) == ten && !labelled(text, r.first) }.map { it.first }
+
+    /** Every run in [text] ending in [ten]'s last 7 digits, in any form: left out of a quote. */
+    private fun own(text: String, ten: String): List<IntRange> = runs(text).map { it.first }.filter { r ->
+        val d = text.substring(r).filter(Char::isDigit)
+        d.length >= LOOSE && d.takeLast(LOOSE) == ten.takeLast(LOOSE)
     }
 
-    /** The name found in the most clues (case and spaces aside); a tie, or none, gives null. */
-    fun choose(names: List<String>): String? {
-        if (names.isEmpty()) return null
-        val groups = names.groupBy { it.lowercase(Locale.ROOT) }.values.sortedByDescending { it.size }
-        if (groups.size > 1 && groups[0].size == groups[1].size) return null
-        return groups[0].groupingBy { it }.eachCount().maxByOrNull { it.value }!!.key
+    private fun without(text: String, ten: String): String {
+        val sb = StringBuilder()
+        var last = 0
+        for (r in own(text, ten)) {
+            sb.append(text, last, r.first).append(' ')
+            last = r.last + 1
+        }
+        sb.append(text, last, text.length)
+        return sb.toString().replace(EMPTY_BRACKETS, " ").replace(SPACES, " ").replace(" ,", ",").trim { it.isWhitespace() || it in EDGE }
+    }
+
+    /** [s] on one line, cut at a word to [QUOTE_MAX] characters, "…" included, when longer. */
+    fun cut(s: String): String {
+        val t = s.replace(SPACES, " ").trim()
+        if (t.length <= QUOTE_MAX) return t
+        val head = t.substring(0, QUOTE_MAX - 1)
+        val space = head.lastIndexOf(' ')
+        val kept = (if (space > 0) head.substring(0, space) else head).trimEnd(' ', ',', ';', ':', '-', '–', '(')
+        return "$kept…"
+    }
+
+    private fun words(s: String): List<String> = s.split(SPACES).filter { w -> w.any(Char::isLetterOrDigit) }
+
+    /** Up to [before] words before the number and [after] after it, the number left out; "" when there are none. */
+    private fun around(text: String, ten: String, before: Int, after: Int): String {
+        val m = matches(text, ten).firstOrNull() ?: return ""
+        val pre = words(without(text.substring(0, m.first), ten))
+        val post = words(without(text.substring(m.last + 1), ten))
+        val b = pre.takeLast(before)
+        val a = post.take(after)
+        if (b.isEmpty() && a.isEmpty()) return ""
+        val s = buildString {
+            if (pre.size > b.size) append('…')
+            append(b.joinToString(" "))
+            if (a.isNotEmpty()) append(if (b.isEmpty()) "… " else " … ").append(a.joinToString(" "))
+            if (post.size > a.size && a.isNotEmpty()) append('…')
+        }
+        return cut(s)
+    }
+
+    private fun first(ten: String, vararg s: String?): String? =
+        s.filterNotNull().map { cut(without(it, ten)) }.firstOrNull { q -> q.any(Char::isLetterOrDigit) }
+
+    /** The quote for [clue] seen at [place], or "" when there is nothing but the number. */
+    fun quote(place: CallerPlace, clue: CallerClue, ten: String): String = when (place) {
+        // People say who they are first: the text's start.
+        CallerPlace.TEXT_FROM -> first(ten, clue.text).orEmpty()
+        CallerPlace.CALENDAR -> first(ten, clue.title, clue.location).orEmpty()
+        CallerPlace.FILE -> first(ten, clue.title, clue.merchant) ?: around(clue.text, ten, WORDS_BEFORE, 0)
+        CallerPlace.TEXT -> around(clue.text, ten, WORDS_BEFORE, WORDS_AFTER)
+    }
+
+    /** Where [clue] holds [ten], or null. A text you sent: never. */
+    fun place(clue: CallerClue, ten: String): CallerPlace? {
+        if (clue.fromMe) return null
+        return when (clue.source) {
+            CallerSource.TEXTS -> when {
+                clue.from != null && matches(clue.from, ten).isNotEmpty() -> CallerPlace.TEXT_FROM
+                matches(clue.text, ten).isNotEmpty() -> CallerPlace.TEXT
+                else -> null
+            }
+            CallerSource.CALENDAR -> CallerPlace.CALENDAR.takeIf { matches(clue.text, ten).isNotEmpty() }
+            CallerSource.FILES -> CallerPlace.FILE.takeIf { matches(clue.text, ten).isNotEmpty() }
+        }
     }
 
     /**
-     * The likely name for [number], reading each of [sources] in turn, or null: when none names it, it's a tie, or the
-     * number is [known] (contacts, People), or the search ran past [budgetMs] by [now] (a late name is never shown: the call is already ringing).
-     * [start]: when the call came in, by [now]'s clock, so the contacts check counts too (review-caller-name-b, Low 3).
+     * Picks one: the first place in [CallerPlace]'s order; within it, the newest text from the number, the event nearest
+     * [wall], the newest file, the newest text mentioning it. [CallerFound.Seen.more]: the other places holding it (twenty
+     * texts from the number are one place).
      */
-    fun guess(number: String?, sources: List<Pair<CallerSource, () -> List<CallerClue>>>, scope: CallerScope, now: () -> Long,
-              budgetMs: Long = BUDGET_MS, known: () -> Boolean = { false }, start: Long = now()): String? {
-        // Hidden or short, or in your contacts or Robot's People: untouched, nothing read.
-        if (digits(number) == null || known()) return null
-        val names = mutableListOf<String>()
+    fun best(seen: List<CallerFound.Seen>, wall: Long): CallerFound.Seen? {
+        val place = seen.minOfOrNull { it.place } ?: return null
+        val of = seen.filter { it.place == place }
+        val pick = when (place) {
+            CallerPlace.CALENDAR -> of.minBy { abs(it.at - wall) }
+            CallerPlace.TEXT_FROM, CallerPlace.FILE, CallerPlace.TEXT -> of.maxBy { it.at }
+        }
+        return pick.copy(more = seen.map { it.place }.distinct().size - 1)
+    }
+
+    /**
+     * What to show for [number], or null. Nothing when: the number is hidden or not on 10 digits; its verification
+     * failed ([CallerVerification.FAILED]: a spoofed number would borrow someone's history); it is [known] (in your
+     * contacts, or unsure); a confirmed People entry matches it only loosely; nothing in [scope] holds it; or the search
+     * ran past [budgetMs] by [now] from [start], the call's arrival. A confirmed People entry holding it gives its name.
+     * [wall]: now on the wall clock, for the event nearest it.
+     */
+    fun find(
+        number: String?, verification: CallerVerification, sources: List<Pair<CallerSource, () -> List<CallerClue>>>, scope: CallerScope,
+        now: () -> Long, wall: Long, budgetMs: Long = BUDGET_MS, known: () -> Boolean = { false },
+        people: () -> List<Person> = { emptyList() }, start: Long = now(),
+    ): CallerFound? {
+        val key = ten(number) ?: return null
+        if (verification == CallerVerification.FAILED || known()) return null
+        if (scope.people) {
+            val confirmed = try { people().filter { it.confirmed } } catch (_: Exception) { return null }
+            val named = confirmed.firstOrNull { p -> p.phones.any { ten(it.number) == key } }?.name?.trim()?.takeIf { it.isNotEmpty() }
+            if (named != null) return CallerFound.Person(named).takeIf { now() - start <= budgetMs }
+            // An entry written without its area code may be this number: unsure, so nothing.
+            if (confirmed.any { p -> p.phones.any { ten(it.number) == null && same(it.number, key) } }) return null
+        }
+        val seen = mutableListOf<CallerFound.Seen>()
         for ((source, read) in sources) {
             if (source !in scope.sources) continue
             if (now() - start > budgetMs) return null
             val clues = try { read() } catch (_: Exception) { emptyList() }
-            clues.mapNotNullTo(names) { nameFrom(it, number!!) }
+            for (c in clues) {
+                if (c.source != source) continue
+                val place = place(c, key) ?: continue
+                val q = quote(place, c, key)
+                if (q.isNotEmpty()) seen += CallerFound.Seen(place, c.at, q, 0)
+            }
         }
         if (now() - start > budgetMs) return null
-        return choose(names)
+        return best(seen, wall)
     }
 
     /**
-     * The lock rule: unlocked, every source; locked, no Files (its key needs an unlocked phone) and texts only when Read my
-     * messages may read them on the lock screen ([textsLocked]); someone else's Phone lock, nothing. The name never
-     * shows on the lock screen (question 1 of the plan: default no).
+     * Whether the number is in your contacts, as [find]'s `known`: true whenever Robot can't tell (no contacts permission
+     * [granted], a failed or empty [lookup]), so nothing shows. Telecom doesn't screen contacts' calls, but without the
+     * permission a contact can't be told apart.
      */
-    fun scope(locked: Boolean, someoneElse: Boolean, textsOn: Boolean, textsLocked: Boolean): CallerScope = when {
-        someoneElse -> CallerScope(emptySet(), false)
+    fun inContacts(granted: Boolean, lookup: () -> Boolean?): Boolean =
+        !granted || try { lookup() != false } catch (_: Exception) { true }
+
+    /**
+     * The lock rule: a lock screen showing ([keyguard], secure or swipe), nothing at all; unlocked, every source; locked, no Files (its key needs an unlocked phone) and texts only when Read my
+     * messages may read them on the lock screen ([textsLocked]); someone else's Phone lock, nothing at all. Nothing ever
+     * shows on the lock screen (the plan's question 1: no).
+     */
+    fun scope(locked: Boolean, someoneElse: Boolean, textsOn: Boolean, textsLocked: Boolean, keyguard: Boolean): CallerScope = when {
+        someoneElse || keyguard -> CallerScope(emptySet(), false, people = false)
         !locked -> CallerScope(setOfNotNull(CallerSource.TEXTS.takeIf { textsOn }, CallerSource.CALENDAR, CallerSource.FILES), false)
         else -> CallerScope(setOfNotNull(CallerSource.TEXTS.takeIf { textsOn && textsLocked }, CallerSource.CALENDAR), false)
+    }
+}
+
+/** The clues each source gives, as the service reads them. */
+object CallerClues {
+    /** Every text in Read my messages' buffer; the sender's name its app gave is never read. */
+    fun texts(threads: List<MessageThread>): List<CallerClue> = threads.flatMap { t ->
+        t.messages.map { m -> CallerClue(CallerSource.TEXTS, m.text, at = m.time, from = m.senderKey, fromMe = m.fromMe) }
+    }
+
+    /** An event's title and location (never its description or attendees); one marked private gives nothing (fix-caller-name-seen-c). */
+    fun calendar(events: List<CalendarEvent>): List<CallerClue> = events.filter { !it.private }.map { e ->
+        CallerClue(CallerSource.CALENDAR, listOfNotNull(e.title, e.location).joinToString("\n"), at = e.begin, title = e.title, location = e.location)
+    }
+
+    /** Robot Files' entries outside the drawers travel mode hides; a file's name only when it was named. */
+    fun files(entries: List<FileEntry>, fs: FilesSettings): List<CallerClue> = entries.filter { !TravelMode.hidden(it.drawer, fs) }.map { e ->
+        CallerClue(CallerSource.FILES, (e.fields.values.map { it.value } + e.text).joinToString("\n"), at = e.from.at,
+            title = e.name.takeIf { e.named }, merchant = e.fields["merchant"]?.value)
     }
 }
 
@@ -250,13 +333,11 @@ data class CallerNameSettings(val on: Boolean = false) {
         const val FILE = "caller_name.json"
 
         /**
-         * Caller name's one switch (hide-caller-name-1.4). False in 1.4: review-caller-name-e found the cue-only name still
-         * wrong, so the feature waits for 1.5. While false there is no Settings row (so no role request), a saved
-         * caller_name.json with on = true reads as off ([read]), and the manifest disables CallerNameService
-         * (android:enabled, which CallerNameHiddenTest keeps in step with this). 1.5 sets it true and the manifest's
-         * android:enabled with it.
+         * Caller name's one switch. 1.4 hid it (hide-caller-name-1.4); 1.5 shows it with design A, after its review. While
+         * false there is no Settings row, a saved file reads as off ([read]) and the manifest disables CallerNameService
+         * (android:enabled, which CallerNameHiddenTest keeps in step with this).
          */
-        const val AVAILABLE = false
+        const val AVAILABLE = true
 
         /** The saved file as the app sees it: [fromJson], but always off while [AVAILABLE] is false. */
         fun read(s: String?): CallerNameSettings = if (AVAILABLE) fromJson(s) else CallerNameSettings()

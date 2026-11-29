@@ -6,7 +6,6 @@ import app.heyrobot.core.i18n.Fmt
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.i18n.Langs
 import app.heyrobot.core.i18n.Phrase
-import java.text.Normalizer
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZonedDateTime
@@ -225,7 +224,7 @@ object TranscriptIndex {
         'æ', 'Æ' -> "ae"
         'ß' -> "ss"
         '’', 'ʼ' -> "'"
-        else -> Normalizer.normalize(c.toString(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+        else -> if (c.code < 0x80) c.lowercaseChar().toString() else Fold.plain(c.toString())
     }
 
     /** [s] folded, and for each folded character the index of the character it came from. */
@@ -244,7 +243,7 @@ object TranscriptIndex {
      * first, at most [limit]. 0.5.0 scans the transcripts as they are; 0.7 can put an index behind the same call.
      */
     fun search(query: String, transcripts: List<Pair<TranscriptMeta, Transcript>>, limit: Int = LIMIT): List<TranscriptHit> {
-        val q = fold(query.trim().replace(Regex("\\s+"), " ")).first
+        val q = fold(query.trim().replace(Spaces.RUN, " ")).first
         if (q.isEmpty()) return emptyList()
         val out = ArrayList<TranscriptHit>()
         for ((meta, t) in transcripts.sortedByDescending { it.first.createdAt }) for (l in t.lines) {

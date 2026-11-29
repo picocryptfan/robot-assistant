@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import app.heyrobot.core.RLog
 import app.heyrobot.core.VoiceEvent
 import app.heyrobot.core.VoiceLog
+import app.heyrobot.core.fileStamp
 import app.heyrobot.core.memory.KeyProblem
 import app.heyrobot.core.memory.MemoryCipher
 import app.heyrobot.core.memory.MemoryEdits
@@ -147,7 +148,7 @@ class FileMemoryVault(
     val file: File get() = File(dir, MemoryEnvelope.FILE)
 
     /** Changes whenever the file does (a cheap check before a cache in RAM is trusted again). */
-    fun stamp(): Long = file.let { if (it.isFile) it.lastModified() * 31 + it.length() else 0L }
+    fun stamp(): Long = fileStamp(file)
 
     /** The key the file is sealed with now ([MemoryKeyAliases]), or null without a file. */
     fun alias(): String? = try { MemoryEnvelope.alias(readBytes()) } catch (_: Exception) { null }
@@ -309,7 +310,7 @@ object MemorySettingsStore {
     /** The settings, read again when the file changed since the last read (a missing or damaged file gives the defaults). */
     fun current(ctx: Context): MemorySettings {
         val f = file(ctx)
-        val s = if (f.isFile) f.lastModified() * 31 + f.length() else 0L
+        val s = fileStamp(f)
         if (s != stamp) {
             state.value = MemorySettings.fromJson(readOrNull(f))
             stamp = s
@@ -324,7 +325,7 @@ object MemorySettingsStore {
         val f = file(app)
         writer.execute {
             try { writeAtomic(f, s.toJson()) } catch (t: Throwable) { RLog.w("memory_settings_save", t) }
-            stamp = if (f.isFile) f.lastModified() * 31 + f.length() else 0L
+            stamp = fileStamp(f)
             Cmd.send(app, Cmd.MEMORY_CHANGED)
         }
     }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.settings
 
+import app.heyrobot.Repo
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,7 +12,7 @@ import java.io.File
 class ShotsIntroTest {
     private fun intro(values: String): String =
         Regex("""<string name="shots_intro">([^<]*)</string>""") // l10n: not text (a pattern)
-            .find(File("src/main/res/$values/strings_shots.xml").readText())?.groupValues?.get(1).orEmpty()
+            .find(File(Repo.root, "app/src/main/res/$values/strings_shots.xml").readText())?.groupValues?.get(1).orEmpty()
 
     @Test fun introSaysASecretsScreenshotKeepsOnlyItsDate() {
         val en = intro("values")

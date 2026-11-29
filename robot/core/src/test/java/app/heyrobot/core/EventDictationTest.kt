@@ -105,9 +105,10 @@ class EventDictationTest {
         (RepeatWords.plan(EventDictation.direct(heard, at, Lang.EN)!!.args["when"] as String, null, at, 60, Lang.EN) as Read.Ok).value.span
 
     @Test fun theDatesPlanForA20thThatHasPassedOrIsntAFriday() {
-        // review-fix-calendar-row7 -c item 5. Saturday 21 Nov: this month's 20th has passed.
+        // review-fix-calendar-row7 -c item 5. Saturday 21 Nov: this month's 20th has passed. fix-calendar-start-143 (the user,
+        // 14 Nov: "starting the thirteenth" on the 14th): a series starts on this month's, the Friday just gone, not Fri Dec 25.
         val later = now.plusDays(7)
-        assertEquals("2026-12-25", start("every second Friday starting the 20th timesheet", later).start.toLocalDate().toString())
+        assertEquals("2026-11-20", start("every second Friday starting the 20th timesheet", later).start.toLocalDate().toString())
         // Friday 20 Nov isn't a Monday: the first Monday from it.
         assertEquals("2026-11-23", start("every second Monday starting the 20th timesheet", now).start.toLocalDate().toString())
         // A time, with and without am or pm.
@@ -127,6 +128,22 @@ class EventDictationTest {
         // (FastPath.of with no command); texting's own claim runs first in the panel's when, so TEXT reads the event too.
         assertNull(EventDictation.forTurn(q, FastPath.Way.HELPER, null, Attachment.NONE, false, false, now, Lang.EN))
         assertEquals(ToolName.ADD_EVENT.id, EventDictation.forTurn(q, FastPath.Way.TEXT, null, Attachment.NONE, false, false, now, Lang.EN)?.name)
+    }
+
+    // fix-lows-143-b (review-fix-lows-143, 1 and 3): after a colon the guard stays but for call, text, message and email,
+    // the verbs that make a title as said; "nothing" is a calendar question.
+    @Test fun aColonKeepsTheGuardButForCallsAndTexts() {
+        listOf("every Friday at 9: remind me to call Mom", "every Friday at 9: add milk", "every Friday at 9: note buy stamps",
+            "every Friday at 7: wake me up", "every Friday at 9: set an alarm", "Friday: add milk to my list", "tomorrow at 9: remind me to call Mom")
+            .filter { typed(it, Lang.EN) != null }.let { assertEquals(emptyList<String>(), it) }
+        listOf("chaque vendredi à partir du 20 janvier : rappelle-moi d'appeler maman", "chaque vendredi à partir du 20 janvier : ajoute du lait",
+            "chaque vendredi à partir du 20 janvier : réveille-moi", "chaque vendredi à partir du 20 janvier : mets une alarme",
+            "chaque vendredi à partir du 20 janvier : fais-moi penser d'appeler maman", "demain à 9 h : rappelle-moi d'appeler maman")
+            .filter { typed(it, Lang.FR) != null }.let { assertEquals(emptyList<String>(), it) }
+        listOf("every Friday at 9: message the team" to Lang.EN, "every Friday at 9: email Sam" to Lang.EN,
+            "chaque vendredi à partir du 20 janvier : appelle maman" to Lang.FR, "chaque vendredi à partir du 20 janvier : texte l'équipe" to Lang.FR)
+            .filter { (q, lang) -> typed(q, lang) == null }.map { it.first }.let { assertEquals(emptyList<String>(), it) }
+        assertEquals(listOf(true, true, false, false), listOf("nothing on Friday", "rien de prévu", "night shift", "souper de famille").map(EventDictation::questionTitle))
     }
 
     // fix-calendar-row7-g (rc6 item 2): the panel's own way for a typed turn (PanelController.send: FastPath.of(HelperRouter.route(q), …)).
@@ -170,6 +187,27 @@ class EventDictationTest {
         listOf("chaque matin à 6 h réveille-moi", "chaque vendredi à 9 h rappelle-moi d'appeler maman", "chaque matin à 7 h texte Sam",
             "chaque lundi à 8 h appelle maman", "chaque vendredi à 9 h note le compteur", "chaque soir à 22 h allume ne pas déranger",
             "chaque matin à 7 h joue de la musique", "chaque lundi à 9 h lance un minuteur").filter { typed(it, Lang.FR) != null }.let { assertEquals(emptyList<String>(), it) }
+    }
+
+    // fix-lows-143 (review-fix-calendar-row7-h): a colon keeps the title as said; French infinitives and sports are titles;
+    // the FR verbs, vous forms and « fais-moi penser » are asks.
+    @Test fun aColonInfinitiveOrSportIsATitle() {
+        assertEvent("every Friday at 9: call with Mom", "call with Mom", "every Friday at 9")
+        assertEvent("every Friday at 5: text the team", "text the team", "every Friday at 5")
+        listOf("every Saturday at 9 play hockey" to Lang.EN, "every Sunday at 10 play tennis" to Lang.EN,
+            "chaque vendredi à partir du 20 janvier : appeler maman" to Lang.FR)
+            .filter { (q, lang) -> typed(q, lang) == null }.map { it.first }.let { assertEquals(emptyList<String>(), it) }
+        listOf("chaque vendredi à partir du 20 janvier règle une alarme", "chaque vendredi à partir du 20 janvier envoie un texto à Sam",
+            "chaque vendredi à partir du 20 janvier arrête la minuterie", "chaque vendredi à partir du 20 janvier ouvre la caméra",
+            "chaque vendredi à partir du 20 janvier ajoute du lait", "chaque vendredi à partir du 20 janvier rappelez-moi",
+            "chaque vendredi à partir du 20 janvier fais-moi penser d'appeler maman", "chaque vendredi à partir du 20 janvier joue de la musique")
+            .filter { typed(it, Lang.FR) != null }.let { assertEquals(emptyList<String>(), it) }
+        listOf("every Friday at 9 play some music", "every Friday at 9 turn off the lights", "every Friday at 9 nothing")
+            .filter { typed(it, Lang.EN) != null }.let { assertEquals(emptyList<String>(), it) }
+        // The FR clock form: these read as events (they did before the guard), so the FR no-card rows above prove the guard.
+        listOf("chaque vendredi à partir du 20 janvier appeler grand-maman", "chaque vendredi à partir du 20 janvier jouer au hockey",
+            "chaque vendredi à partir du 20 janvier réunion d'équipe")
+            .filter { typed(it, Lang.FR) == null }.let { assertEquals(emptyList<String>(), it) }
     }
 
     // review-fix-calendar-row7-g, nit: a question said aloud with no '?' is talk.

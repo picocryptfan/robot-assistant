@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.car
 
+import app.heyrobot.Repo
 import java.io.File
 import javax.xml.parsers.DocumentBuilderFactory
 import org.junit.Assert.assertEquals
@@ -10,12 +11,12 @@ import org.w3c.dom.Element
 
 /** 1.2.4: car mode by hand, from the home screen's button and the launcher shortcut, through the same start in :voice. */
 class CarButtonTest {
-    private fun code(path: String) = File("src/main/java/app/heyrobot/$path").readText().replace(Regex("\\s+"), " ")
+    private fun code(path: String) = Repo.collapsed(path)
     private fun has(text: String, vararg parts: String) { for (p in parts) assertTrue(p, text.contains(p)) }
     private val ns = "http://schemas.android.com/apk/res/android"
 
     @Test fun theShortcutIsDeclaredAndOpensCarMode() {
-        val doc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(File("src/main/res/xml/shortcuts.xml"))
+        val doc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(File(Repo.root, "app/src/main/res/xml/shortcuts.xml"))
         val all = doc.getElementsByTagName("shortcut")
         val car = (0 until all.length).map { all.item(it) as Element }.single { it.getAttributeNS(ns, "shortcutId") == "car_mode" }
         assertEquals("@string/car_shortcut", car.getAttributeNS(ns, "shortcutShortLabel"))
@@ -51,8 +52,8 @@ class CarButtonTest {
 
     @Test fun bothSayCarModeInBothLanguages() {
         for (dir in listOf("values" to "Car mode", "values-fr-rCA" to "Mode auto")) {
-            has(File("src/main/res/${dir.first}/strings_home.xml").readText(), "<string name=\"home_car_mode\">${dir.second}</string>")
-            has(File("src/main/res/${dir.first}/strings_handsfree.xml").readText(), "<string name=\"car_shortcut\">${dir.second}</string>")
+            has(File(Repo.root, "app/src/main/res/${dir.first}/strings_home.xml").readText(), "<string name=\"home_car_mode\">${dir.second}</string>")
+            has(File(Repo.root, "app/src/main/res/${dir.first}/strings_handsfree.xml").readText(), "<string name=\"car_shortcut\">${dir.second}</string>")
         }
     }
 }

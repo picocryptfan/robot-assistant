@@ -67,7 +67,7 @@ role play a job interview	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 play along	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 play dead	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 add this song to my playlist	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
-remind me to play music at 7	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, NOTES, CALENDAR]	-
+remind me to play music at 7	-	-	-	-	-	RemindOn(title=Play music, whenText=today at 19:00)	-	-	-	-	-	-	-	-	-	-	-	[CORE, NOTES, CALENDAR]	-
 every morning, play music	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE, CALENDAR]	-
 play the video	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-
 play YouTube	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	-	[CORE]	-

@@ -11,7 +11,7 @@ import java.io.File
  * 512×512 icon, and names no AI product.
  */
 class FastlaneMetadataTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val dir = File(root.parentFile, "fastlane/metadata/android/en-US")
     private fun text(name: String) = File(dir, name).readText().trimEnd('\n')
 

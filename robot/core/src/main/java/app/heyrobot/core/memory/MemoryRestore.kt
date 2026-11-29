@@ -29,9 +29,16 @@ object MemoryRestore {
                 source.putIfAbsent(id, item)
             }
         }
-        // Import never keeps People links; a restore keeps those that landed.
-        val added = plan.add.map { a -> source[a.id]?.let { a.copy(about = about(it, people)) } ?: a }
-        var file = have.copy(items = have.items + added)
+        // Import never keeps People links; a restore keeps those that landed. m25-2: from your own backup an item keeps its own
+        // imported, as replace() does, so a choice of who answers still routes; one marked content stays content.
+        val added = plan.add.map { a ->
+            source[a.id]?.let { a.copy(about = about(it, people), imported = if (a.imported == MemoryImported.YOURS) it.imported else a.imported) } ?: a
+        }
+        // Break 1 (check-fix-cr-14-b): one choice per kind, as put() keeps: the newest by its own time, the one find() follows.
+        val (merged, dropped) = newestChoices(have.items + added, now)
+        val kept = added.filterNot { it.id in dropped }
+        landed.values.removeAll(dropped)
+        var file = have.copy(items = merged)
         var codesAdded = 0
         if (mine) {
             val keys = file.items.mapTo(HashSet()) { MemoryEdits.textKey(it.text) }
@@ -49,7 +56,15 @@ object MemoryRestore {
             file = file.copy(items = file.items + more)
         }
         val total = items.size + if (mine) codes.size else 0
-        return MemoryRestored(file, landed, added.size + codesAdded, total - added.size - codesAdded)
+        return MemoryRestored(file, landed, kept.size + codesAdded, total - kept.size - codesAdded)
+    }
+
+    /** [items] with one routing choice per kind, the one [MemoryChoices.find] follows; and the ids of those dropped. */
+    private fun newestChoices(items: List<MemoryItem>, now: Long): Pair<List<MemoryItem>, Set<String>> {
+        val routing = items.filter { MemoryChoices.applies(it, now) }
+        val keep = routing.groupBy { it.choice!!.kind }.values.mapTo(HashSet()) { same -> same.maxBy { it.updatedAt }.id }
+        val dropped = routing.mapNotNullTo(HashSet()) { it.id.takeUnless { id -> id in keep } }
+        return items.filterNot { it.id in dropped } to dropped
     }
 
     /**
@@ -102,5 +117,6 @@ object MemoryRestore {
         usedAt = i.usedAt,
         contentMark = i.tainted,
         filing = i.filing,
+        choice = i.choice,
     )
 }

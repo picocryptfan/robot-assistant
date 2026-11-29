@@ -55,9 +55,11 @@ enum class PhoneLabel(private val msg: Msg, val keys: Set<String>) {
 
 /**
  * One number someone can be called on. [learned]: the name came from a Cheogram notification (whoever sent it chose it).
- * [xmpp]: a Cheogram-only address, not a phone number. [toString] leaves the name and number out.
+ * [xmpp]: a Cheogram-only address, not a phone number. [contact]: the person it belongs to (Reach.contactId; null: the
+ * name stands for the person). [toString] leaves the name and number out.
  */
-data class PhoneCandidate(val name: String, val number: String, val label: PhoneLabel? = null, val learned: Boolean = false, val xmpp: Boolean = false) {
+data class PhoneCandidate(val name: String, val number: String, val label: PhoneLabel? = null, val learned: Boolean = false, val xmpp: Boolean = false,
+    val contact: String? = null) {
     val digits: String get() = PhoneNumbers.digits(number)
 
     /**
@@ -92,6 +94,12 @@ sealed class CallPlan {
     /** Up to three choices of who, spoken; a choice is then read back ([CallTarget.chosen]). */
     data class Choose(val options: List<PhoneCandidate>, val card: SpokenCard, val way: CallWay) : CallPlan()
 
+    /**
+     * polish-car-8 C-8.1: more than three numbers among two or three people: who first ("Marc Tremblay or Marc Dubois?"),
+     * then that person's numbers ([CallNext.AskWhich]) or straight to the read-back when they have one.
+     */
+    data class ChooseWho(val people: List<List<PhoneCandidate>>, val card: SpokenCard, val way: CallWay) : CallPlan()
+
     /** An emergency number: the dialer with it (never ACTION_CALL), and [say]. */
     data class Emergency(val number: String, val say: String) : CallPlan()
 
@@ -106,11 +114,13 @@ sealed class CallNext {
     /** Place it: ACTION_CALL for [CallWay.CALL], ACTION_DIAL for [CallWay.DIAL] (you tap Call). */
     data class Place(val number: String, val way: CallWay) : CallNext()
     data class Ask(val plan: CallPlan.Confirm) : CallNext()
+    /** The person picked at a who question has two or three numbers: which one. */
+    data class AskWhich(val plan: CallPlan.Choose) : CallNext()
     data class Cancelled(val say: String) : CallNext()
     data object Reread : CallNext()
     data class AskAgain(val say: String) : CallNext()
-    /** No usable answer twice: say [say], and the call tool's card shows on the screen. */
-    data class OnScreen(val say: String) : CallNext()
+    /** No usable answer twice ([why] NO_ANSWER), or a person picked with more than three numbers: say [say], and the call tool's card shows on the screen. */
+    data class OnScreen(val say: String, val why: CallOnScreen = CallOnScreen.NO_ANSWER) : CallNext()
 }
 
 object CallTarget {
@@ -150,7 +160,7 @@ object CallTarget {
             else CallPlan.Refuse(notFound(asked.trim(), lang), CallRefuse.NOT_FOUND)
         }
         if (phones.any { it.learned }) return CallPlan.OnScreen(CHECK_ON_SCREEN.get(lang), CallOnScreen.LEARNED)
-        if (phones.size > 3) return CallPlan.OnScreen(TOO_MANY.get(lang), CallOnScreen.TOO_MANY)
+        if (phones.size > SpokenCards.MAX_SPOKEN) return byPerson(asked, phones, rules.way, lang)
         if (phones.size == 1) return confirm(phones[0], rules.way, lang)
         val labels = phones.map { label(it, lang) }
         val options = phones.mapIndexed { i, p ->
@@ -164,13 +174,58 @@ object CallTarget {
     }
 
     /**
+     * More than three numbers: by person (the contact, else the name). One person: its own line and the screen. Two or
+     * three people: who, aloud. More than three, or two with the same name (a voice can't tell them apart): the screen.
+     */
+    private fun byPerson(asked: String, phones: List<PhoneCandidate>, way: CallWay, lang: Lang): CallPlan {
+        val people = phones.groupBy { it.contact ?: it.name.trim().lowercase(Locale.ROOT) }.values.toList()
+        val names = people.map { it[0].name.trim() }
+        if (people.size == 1) return CallPlan.OnScreen(tooManyNumbers(names[0].ifEmpty { asked.trim() }, lang), CallOnScreen.TOO_MANY)
+        if (people.size > SpokenCards.MAX_SPOKEN || names.any { it.isEmpty() } || names.map { it.lowercase(Locale.ROOT) }.distinct().size < names.size) {
+            return CallPlan.OnScreen(TOO_MANY.get(lang), CallOnScreen.TOO_MANY)
+        }
+        val options = names.map { SpokenOption(it, emptySet()) }
+        val action = spoken(HandsFreeStrings.callWho("who" to asked.trim()), lang)
+        val card = SpokenCard(action, options, CardAnswer.Waiting(options.size, AskWhy.WHO), spokenWho = true, confirmWords = CALL_WORDS, personal = true, carFunction = true)
+        return CallPlan.ChooseWho(people, card, way)
+    }
+
+    /** "Martine Martin has more than three numbers. Pick one on the screen, or say which kind, like mobile or work." */
+    private fun tooManyNumbers(who: String, lang: Lang): String = spoken(HandsFreeStrings.tooManyNumbers("who" to who), lang)
+
+    /** The person picked at a who question ([numbers], all theirs): the read-back, which of two or three, or the screen. */
+    private fun picked(numbers: List<PhoneCandidate>, way: CallWay, lang: Lang): CallNext = when {
+        numbers.size == 1 -> CallNext.Ask(confirm(numbers[0], way, lang))
+        numbers.size <= SpokenCards.MAX_SPOKEN -> CallNext.AskWhich(whichNumber(numbers, way, lang))
+        else -> CallNext.OnScreen(tooManyNumbers(numbers[0].name.trim(), lang), CallOnScreen.TOO_MANY)
+    }
+
+    /** "Call Marc Dubois: mobile or work?": one person's numbers by kind; two of a kind say their last digits. */
+    private fun whichNumber(numbers: List<PhoneCandidate>, way: CallWay, lang: Lang): CallPlan.Choose {
+        val words = numbers.map { p -> p.label?.word(lang) ?: ending(p, lang) }
+        val options = numbers.mapIndexed { i, p ->
+            val l = if (words.count { it == words[i] } > 1 && p.label != null) "${words[i]}, ${ending(p, lang)}" else words[i]
+            SpokenOption(l, p.label?.keys ?: emptySet())
+        }
+        val action = spoken(HandsFreeStrings.callWho("who" to numbers[0].name.trim()), lang)
+        val card = SpokenCard(action, options, CardAnswer.Waiting(options.size, AskWhy.WHO), spokenWho = true, confirmWords = CALL_WORDS, personal = true, carFunction = true)
+        return CallPlan.Choose(numbers, card, way)
+    }
+
+    /**
      * A session's call during a phone lock with the screen unlocked ([lockOn]). The dialer you'd tap Call in is covered, so
      * a plan that would open it goes to the call tool's card, whose Call places it (CallPlacer.lockDirect); the tap is the
      * same one. Car mode's direct call after a yes and an emergency number (the phone's own emergency dialer) stay as planned.
      */
     fun duringLock(plan: CallPlan, lockOn: Boolean, lang: Lang): CallPlan {
-        val dialer = (plan as? CallPlan.Confirm)?.way == CallWay.DIAL || (plan as? CallPlan.Choose)?.way == CallWay.DIAL
-        return if (lockOn && dialer) CallPlan.OnScreen(ON_SCREEN.get(lang), CallOnScreen.LOCK) else plan
+        // Every plan type named, so a new one can't skip the lock card (fail closed).
+        val way = when (plan) {
+            is CallPlan.Confirm -> plan.way
+            is CallPlan.Choose -> plan.way
+            is CallPlan.ChooseWho -> plan.way
+            is CallPlan.Emergency, is CallPlan.OnScreen, is CallPlan.Refuse -> null
+        }
+        return if (lockOn && way == CallWay.DIAL) CallPlan.OnScreen(ON_SCREEN.get(lang), CallOnScreen.LOCK) else plan
     }
 
     /** The read-back card for [target]. */
@@ -193,7 +248,11 @@ object CallTarget {
 
     /** [a], the answer to [plan] (Confirm or Choose), after [tries] unusable answers and [rereads] re-reads. */
     fun answer(plan: CallPlan, a: SpokenAnswer, tries: Int, rereads: Int, lang: Lang): CallNext {
-        val choices = (plan as? CallPlan.Choose)?.options?.size ?: 0
+        val choices = when (plan) {
+            is CallPlan.Choose -> plan.options.size
+            is CallPlan.ChooseWho -> plan.people.size
+            else -> 0
+        }
         return when (val step = SpokenChoice.next(a, tries, rereads, choices, lang)) {
             SpokenStep.Confirm -> when (plan) {
                 is CallPlan.Confirm -> CallNext.Place(plan.target.dialable, plan.way)
@@ -201,6 +260,8 @@ object CallTarget {
             }
             is SpokenStep.Choose -> when (plan) {
                 is CallPlan.Choose -> plan.options.getOrNull(step.index)?.let { CallNext.Ask(confirm(it, plan.way, lang)) }
+                    ?: CallNext.AskAgain(SpokenCards.hint(choices, lang))
+                is CallPlan.ChooseWho -> plan.people.getOrNull(step.index)?.let { picked(it, plan.way, lang) }
                     ?: CallNext.AskAgain(SpokenCards.hint(choices, lang))
                 else -> CallNext.AskAgain(SpokenCards.hint(0, lang))
             }

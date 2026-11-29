@@ -35,8 +35,13 @@ object RestoreTaint {
 
     fun person(p: Person, mine: Boolean): Person = if (mine) p else p.copy(confirmed = false)
 
-    /** Off, until you turn it on after reading it ("Turn each on after reading it"); review-auto-open 1: no ticked apps. */
-    fun routine(r: Routine, mine: Boolean): Routine = if (mine) r else r.copy(enabled = false, opens = emptySet())
+    /**
+     * Off, until you turn it on after reading it ("Turn each on after reading it"); review-auto-open 1: no ticked apps.
+     * security-14 (fix-sec-14-c): nor the online services its save card allowed elsewhere (it lists them again here),
+     * nor a link to a skill, which could name one this phone already has (RoutineMigration gives it its own).
+     */
+    fun routine(r: Routine, mine: Boolean): Routine =
+        if (mine) r else r.copy(enabled = false, opens = emptySet(), online = emptySet(), skill = null)
 
     /** 1.1, Skills (plan §4): someone else's skill arrives off; turning it on in Settings sets Ask first. Yours, as saved. */
     /** review-auto-open 1: and without its ticked apps (auto-open-plan §4), which you tick again on its save card. */
@@ -76,7 +81,7 @@ object RestoreTaint {
      * is never restored). Its address, operations and your titles come as the file has them. Yours, as saved.
      */
     fun connection(c: app.heyrobot.core.connect.Connection, mine: Boolean): app.heyrobot.core.connect.Connection = if (mine) c else c.copy(
-        answers = emptyMap(), spokenYes = false, tested = null, where = null,
+        answers = emptyMap(), spokenYes = false, tested = null, where = null, ops = c.ops.map { it.copy(spokenYes = false) },
         perMinute = minOf(c.perMinute, app.heyrobot.core.connect.Connection.DEFAULT_PER_MINUTE),
         handOff = c.handOff?.copy(signer = null))
 

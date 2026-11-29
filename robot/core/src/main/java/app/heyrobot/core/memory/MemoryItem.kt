@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.memory
 
+import app.heyrobot.core.Spaces
 import app.heyrobot.core.ToolCalls
 import kotlin.random.Random
 
@@ -169,7 +170,7 @@ data class Added(val file: MemoryFile, val item: MemoryItem?, val outcome: AddOu
  */
 object MemoryEdits {
     /** [text] tidied for keeping: whitespace collapsed, at most [MemoryLimits.MAX_CHARS] characters. */
-    fun clean(text: String): String = ToolCalls.safeTake(text.replace(Regex("\\s+"), " ").trim(), MemoryLimits.MAX_CHARS).trim()
+    fun clean(text: String): String = ToolCalls.safeTake(Spaces.oneLine(text), MemoryLimits.MAX_CHARS).trim()
 
     /** The same words, ignoring case, accents and punctuation (so "May 3." and "may 3" are one item). */
     fun sameText(a: String, b: String): Boolean = textKey(a) == textKey(b)

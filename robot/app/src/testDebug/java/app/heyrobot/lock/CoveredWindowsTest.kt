@@ -13,14 +13,9 @@ import android.view.View
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityRecord
 import androidx.test.core.app.ApplicationProvider
-import app.heyrobot.core.TimeWindow
 import app.heyrobot.core.lock.LockExtras
-import app.heyrobot.core.lock.LockFile
 import app.heyrobot.core.lock.LockFor
 import app.heyrobot.core.lock.LockGate
-import app.heyrobot.core.lock.LockRule
-import app.heyrobot.core.lock.LockSettings
-import app.heyrobot.core.lock.PhoneLock
 import app.heyrobot.assistant.RobotSession
 import app.heyrobot.assistant.ask.AskRobotActivity
 import app.heyrobot.ui.files.FilesShareActivity
@@ -28,7 +23,6 @@ import app.heyrobot.ui.lists.ListsWidgetSetup
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -40,10 +34,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
 import java.io.File
-import java.time.DayOfWeek
 import java.time.Duration
-import java.time.LocalTime
-import java.time.temporal.ChronoUnit
 
 /**
  * LS13 (LT8 step 4 on the Pixel 8): during a lock for someone else, the widget's list picker, opened in its own task, stayed
@@ -61,67 +52,45 @@ class CoveredWindowsTest {
     private val app get() = ctx as Application
     private var service: ServiceController<LockAccessibilityService>? = null
     private val windows = ArrayList<ActivityController<out Activity>>()
+    /** The panel's sessions a test made: destroyed and their windows dismissed in [tearDown], as the system does. */
+    private val sessions = ArrayList<RobotSession>()
     /** :lock's receiver, for what Robot's windows send it (Robolectric delivers an explicit broadcast only to a registered receiver). */
     private val receiver = LockAlarmReceiver()
     private var listening = false
 
     @After fun tearDown() {
         for (w in windows) runCatching { w.pause().stop().destroy() }
+        for (s in sessions) {
+            runCatching { android.service.voice.VoiceInteractionSession::class.java.getDeclaredMethod("doDestroy").apply { isAccessible = true }.invoke(s) }
+            runCatching { s.window?.dismiss() }
+        }
         if (listening) ctx.unregisterReceiver(receiver)
         service?.destroy()
-        File(LockStore.dir(ctx), LockStore.STATE).delete()
-        File(LockStore.dir(ctx), LockStore.LOCKS).delete()
-        LockEngine.refresh(ctx)
-        settle()
+        ctx.clearLocks()
+        settleLock()
     }
-
-    private fun idle() = shadowOf(Looper.getMainLooper()).idle()
 
     /** A few milliseconds on: Robolectric's clock stands still otherwise, and a tie with the window kept goes to it. */
     private fun later() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(10))
-
-    /** Broadcasts delivered, the watcher's and the receiver's threads done, and what they posted to the service run. */
-    private fun settle() {
-        repeat(3) {
-            idle()
-            val until = System.currentTimeMillis() + 5_000
-            while (Thread.getAllStackTraces().keys.any { (it.name == "robot-lock" || it.name == "robot-lock-front") && it.isAlive } &&
-                System.currentTimeMillis() < until) Thread.sleep(20)
-        }
-        idle()
-    }
 
     /** Phone lock on, for someone else, with a Time of day lock open now; its service connected as Android connects it. */
     private fun aLockForSomeoneElse() {
         ctx.registerReceiver(receiver, IntentFilter().apply { addAction(LockSignals.ACTION_FRONT); addAction(LockSignals.ACTION_EDIT_END) }, Context.RECEIVER_NOT_EXPORTED)
         listening = true
-        val now = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
-        val homework = PhoneLock("lk_hw00", "Homework", LockRule.Time(TimeWindow(now.minusHours(1), now.plusHours(1)), DayOfWeek.entries.toSet()),
-            extras = LockExtras(apps = listOf("org.example.reader")))
-        assertNotNull(LockStore.editLocks(ctx) { LockFile(LockSettings(on = true, forWho = LockFor.SOMEONE_ELSE), listOf(homework)) })
+        ctx.writeLockOnNow("lk_hw00", who = LockFor.SOMEONE_ELSE, extras = LockExtras(apps = listOf("org.example.reader")))
         service = Robolectric.buildService(LockAccessibilityService::class.java).create().also { s ->
             LockAccessibilityService::class.java.getDeclaredMethod("onServiceConnected").apply { isAccessible = true }.invoke(s.get())
         }
-        settle()
+        settleLock()
         assertTrue(LockEngine.snapshot!!.active)
         // The cover is up already (the lock started with the screen on); the window the service keeps is the cover.
         service!!.get().onAccessibilityEvent(AccessibilityEvent(AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED).apply {
             packageName = ctx.packageName; className = LockSignals.COVER; eventTime = SystemClock.uptimeMillis()
         })
-        idle()
-        covered()
+        idleMain()
+        app.coverStarted()
         shadowOf(app).clearBroadcastIntents()
         later()
-    }
-
-    /** The cover was started since the last look. */
-    private fun covered(): Boolean {
-        var cover = false
-        while (true) {
-            val i = shadowOf(app).nextStartedActivity ?: break
-            if (i.component?.className == LockSignals.COVER) cover = true
-        }
-        return cover
     }
 
     /** What Robot's windows told :lock: each "in front" with the window it named (whatever the extra is called). */
@@ -171,7 +140,7 @@ class CoveredWindowsTest {
      * (ensureWindowCreated, package-private) before it asks for the content view, so the test does the same.
      */
     @Test fun thePanelsWindowRefusesCoveredTapsAndStillReachesPhoneLock() {
-        val session = RobotSession(ApplicationProvider.getApplicationContext<Context>())
+        val session = RobotSession(ApplicationProvider.getApplicationContext<Context>()).also { sessions += it }
         android.service.voice.VoiceInteractionSession::class.java.getDeclaredMethod("ensureWindowCreated").apply { isAccessible = true }.invoke(session)
         session.onCreateContentView()
         val decor = session.window.window!!.decorView
@@ -189,18 +158,18 @@ class CoveredWindowsTest {
     @Test fun thePickerInItsOwnTaskIsCovered() {
         aLockForSomeoneElse()
         picker().setup()
-        settle()
+        settleLock()
         assertTrue(fronts().toString(), fronts().contains(ListsWidgetSetup::class.java.name))
-        assertTrue(covered())
+        assertTrue(app.coverStarted())
     }
 
     /** The share target too: it refuses during a lock itself, and is covered as well. */
     @Test fun theShareTargetIsCovered() {
         aLockForSomeoneElse()
         share().setup()
-        settle()
+        settleLock()
         assertTrue(fronts().toString(), fronts().contains(FilesShareActivity::class.java.name))
-        assertTrue(covered())
+        assertTrue(app.coverStarted())
     }
 
     /**
@@ -217,12 +186,12 @@ class CoveredWindowsTest {
     @Test fun aWordFromRobotOnlyCovers() {
         aLockForSomeoneElse()
         LockSignals.front(ctx, SystemClock.uptimeMillis(), LockSignals.CODE)
-        settle()
-        assertTrue(covered())
+        settleLock()
+        assertTrue(app.coverStarted())
         later()
         LockSignals.front(ctx, SystemClock.uptimeMillis(), "org.example.game.Main")
-        settle()
-        assertTrue(covered())
+        settleLock()
+        assertTrue(app.coverStarted())
     }
 
     /**
@@ -233,15 +202,15 @@ class CoveredWindowsTest {
         aLockForSomeoneElse()
         File(LockStore.dir(ctx), LockStore.LOCKS).writeText("{not json")
         picker().setup()
-        settle()
+        settleLock()
         assertTrue(fronts().toString(), fronts().contains(ListsWidgetSetup::class.java.name))
     }
 
     /** With no lock on, a covered window opens as before and tells :lock nothing (Phone lock is off). */
     @Test fun noLockNoWord() {
         picker().setup()
-        settle()
+        settleLock()
         assertTrue(fronts().isEmpty())
-        assertFalse(covered())
+        assertFalse(app.coverStarted())
     }
 }

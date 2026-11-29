@@ -416,11 +416,18 @@ object RoutineCodec {
             online = o.optJSONArray("online")?.let { a -> (0 until a.length()).map { OnlineUse.of(a.opt(it) as? String)!! }.toSet() } ?: emptySet(),
             // 1.3: a link that isn't a skill's id is a routine that can't be read, like any other value.
             // review-auto-open 7: each entry checked with skills.json's package pattern; a bad one drops only itself.
-            opens = o.optJSONArray("opens")?.let { a -> (0 until a.length()).mapNotNull { (a.opt(it) as? String)?.takeIf(app.heyrobot.core.skills.SkillCodec.PACKAGE::matches) }.toSet() } ?: emptySet(),
-            skill = if (o.has("skill")) str(o, "skill")!!.also { require(app.heyrobot.core.skills.SkillCheck.validId(it)) } else null,
+            opens = opens(o),
+            skill = if (o.has("skill")) skill(o)!! else null,
         )
         r.takeIf { RoutineCheck.valid(it) }
     } catch (_: Exception) { null }
+
+    /** A routine's ticked apps (`opens`), each checked with skills.json's package pattern; a bad one drops only itself. */
+    fun opens(o: JSONObject): Set<String> =
+        o.optJSONArray("opens")?.let { a -> (0 until a.length()).mapNotNull { (a.opt(it) as? String)?.takeIf(app.heyrobot.core.skills.SkillCodec.PACKAGE::matches) }.toSet() } ?: emptySet()
+
+    /** A routine's skill link, or null when it has none or it isn't a skill's id ([fromJson] refuses the routine then; the editor's draft drops the link). */
+    fun skill(o: JSONObject): String? = str(o, "skill")?.takeIf(app.heyrobot.core.skills.SkillCheck::validId)
 
     fun trigger(t: RoutineTrigger): JSONObject = JSONObject().apply {
         when (t) {
@@ -505,7 +512,7 @@ object RoutineCodec {
         is Action.Call -> mapOf("to" to a.to)
         is Action.AddNote -> buildMap { put("text", a.text); a.title?.let { put("title", it) } }
         is Action.FindNotes -> mapOf("query" to a.query)
-        is Action.AddEvent -> buildMap { put("title", a.title); put("when", a.whenText); a.minutes?.let { put("duration_minutes", it) }; if (a.alert) put("alert", true) }
+        is Action.AddEvent -> buildMap { put("title", a.title); put("when", a.whenText); a.minutes?.let { put("duration_minutes", it) }; if (a.alert) put("alert", true); if (a.reminder) put(Action.AddEvent.REMINDER, true) }
         is Action.AskHelper -> mapOf("question" to a.text)
         is Action.Weather -> buildMap { a.place?.let { put("place", it) }; a.day?.let { put("day", it) } }
         is Action.PhoneCheck -> mapOf("about" to a.part.name.lowercase())

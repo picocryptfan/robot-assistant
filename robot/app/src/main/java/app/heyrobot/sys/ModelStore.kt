@@ -280,8 +280,8 @@ object ModelStore {
         val langs = AppLanguage.langs(ctx)
         val url = m.url ?: return ModelStrings.noDownload().render(langs)
         val existing = (allFiles(ctx, m) + part(ctx, m)).filter { it.isFile }.sumOf { it.length() } + cacheBytes(ctx, m)
-        // Voice-model and fast-engine downloads under way still need their space (DownloadManager reserves none).
-        val pending = VoiceModelStore.pendingBytes(ctx) + pendingBytes(ctx, except = m) + MtModelStore.pendingBytes(ctx)
+        // The other downloads under way still need their space (DownloadManager reserves none).
+        val pending = Downloads.pending(ctx, model = m)
         ModelLogic.refuseDownloadText(m, status(ctx, m), freeBytes(ctx), existing, pending, busyWith(ctx))?.let { return it.render(langs) }
         stopMove()
         allFiles(ctx, m).forEach { it.delete() }
@@ -398,7 +398,7 @@ object ModelStore {
         val reclaim = (listOf(part(ctx, m)) + allFiles(ctx, m)).filter { it.isFile }.sumOf { it.length() } +
             cacheBytes(ctx, m)
         return ModelLogic.refuseImportText(m, status(ctx, m), docSize(ctx, uri), freeBytes(ctx), reclaim,
-            VoiceModelStore.pendingBytes(ctx) + pendingBytes(ctx, except = m) + MtModelStore.pendingBytes(ctx), busyWith(ctx),
+            Downloads.pending(ctx, model = m), busyWith(ctx),
             gguf = m == BrainModel.OWN && docIsGguf(ctx, uri))?.render(AppLanguage.langs(ctx))
     }
 
@@ -567,7 +567,7 @@ object ModelStore {
     }
 
     /** What the model downloads under way will still write, all of them (a move's room check). */
-    private fun pendingAll(ctx: Context): Long = VoiceModelStore.pendingBytes(ctx) + pendingBytes(ctx) + MtModelStore.pendingBytes(ctx)
+    private fun pendingAll(ctx: Context): Long = Downloads.pending(ctx)
 
     /**
      * 1.0.1: [m]'s checked file still outside internal storage (1.0's place) is copied in once, hashed as it is written

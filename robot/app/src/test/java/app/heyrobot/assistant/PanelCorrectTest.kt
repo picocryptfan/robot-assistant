@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.assistant
 
+import app.heyrobot.Repo
 import app.heyrobot.core.Action
 import app.heyrobot.core.ActionStatus
 import app.heyrobot.core.CorrectRouter
@@ -243,7 +244,7 @@ class PanelCorrectTest {
 
     // review High 1: the turn-off goes as the runners' proven delete (24-hour HOUR, no EXTRA_IS_PM), here and in PanelRoutines.
     @Test fun alarmTurnOffsSendNoIsPm() {
-        val root = java.io.File("src/main/java/app/heyrobot/assistant")
+        val root = java.io.File(Repo.root, "app/src/main/java/app/heyrobot/assistant")
         for (f in listOf("ToolExecutor.kt", "routines/PanelRoutines.kt"))
             org.junit.Assert.assertFalse(f, java.io.File(root, f).readText().contains("AlarmClock.EXTRA_IS_PM"))
     }
@@ -270,7 +271,7 @@ class PanelCorrectTest {
 
     // review-f Low: while a stopped move ends its read-back, the mic and the camera say to ask again; nothing is dropped unsaid.
     @Test fun aQuestionDuringTheReadBackIsNotDroppedSilently() {
-        val panel = java.io.File("src/main/java/app/heyrobot/assistant/PanelController.kt").readText()
+        val panel = java.io.File(Repo.root, "app/src/main/java/app/heyrobot/assistant/PanelController.kt").readText()
         for ((from, to) in listOf("fun micPressed()" to "fun micReleased()", "fun openCapture(" to "if (h.startCapture(")) {
             val body = panel.substring(panel.indexOf(from), panel.indexOf(to, panel.indexOf(from)))
             org.junit.Assert.assertFalse(from, Regex("slot\\.running\\) return\\s*\\n").containsMatchIn(body))
@@ -280,7 +281,7 @@ class PanelCorrectTest {
 
     // review Medium 3: a routine's steps don't record; only the panel's executor does; review High 2: another router's turn forgets.
     @Test fun onlyThePanelsExecutorRecords() {
-        val root = java.io.File("src/main/java/app/heyrobot/assistant")
+        val root = java.io.File(Repo.root, "app/src/main/java/app/heyrobot/assistant")
         val routine = java.io.File(root, "routines/RoutineRunner.kt").readText()
         org.junit.Assert.assertFalse(routine.contains("records = true"))
         val panel = java.io.File(root, "PanelController.kt").readText()
@@ -301,7 +302,7 @@ class PanelCorrectTest {
         val en = app.heyrobot.core.i18n.Langs(Lang.EN, Lang.EN, Lang.EN)
         assertEquals("Can't undo while locked.", PanelCorrect.cardSaid("Can't undo while locked.", en))
         assertEquals("Robot asked to undo it.", PanelCorrect.cardSaid(null, en)) // review Low G
-        val panel = java.io.File("src/main/java/app/heyrobot/assistant/PanelController.kt").readText()
+        val panel = java.io.File(Repo.root, "app/src/main/java/app/heyrobot/assistant/PanelController.kt").readText()
         org.junit.Assert.assertTrue(panel.contains("else if (!undo(card)) localReply(replyId, CorrectStrings.goneSince()"))
         org.junit.Assert.assertTrue(panel.contains("helperChoice.forget()\n        PanelCorrect.forget()"))
     }

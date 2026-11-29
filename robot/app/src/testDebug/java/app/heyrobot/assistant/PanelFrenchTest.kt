@@ -11,7 +11,7 @@ import app.heyrobot.core.ToolName
 import app.heyrobot.core.i18n.Lang
 import app.heyrobot.core.i18n.Langs
 import app.heyrobot.ui.testing.shot
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.theme.RobotTheme
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -36,7 +36,6 @@ class PanelFrenchTest {
     private val fine = ' '
     private val nb = ' '
 
-    private fun noProblems() = assertEquals(emptyList<String>(), rule.touchTargetProblems())
 
     @Test fun aWaitingCardKeepsItsWordsAndGetsFrenchButtons() {
         val a = RecordingActions()
@@ -45,15 +44,15 @@ class PanelFrenchTest {
         rule.onNodeWithText("Annuler").assertExists()
         rule.onNodeWithText("Fais-le").performClick()
         assertEquals(listOf("confirm a1 true"), a.calls)
-        noProblems()
+        rule.assertNoTouchProblems()
     }
 
-    @Test fun cardWithChoices() { rule.showPanel(PanelFixtures.choices); noProblems() }
+    @Test fun cardWithChoices() { rule.showPanel(PanelFixtures.choices); rule.assertNoTouchProblems() }
 
     /** 1.4 F6: "classe ça": the file's card with Déplacer and Annuler, 48 dp targets. */
     @Test fun filedWithMoveAndUndo() {
         rule.showPanel(PanelFixtures.filed(fr = true))
-        noProblems()
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Déplacer").assertExists()
         rule.shot("panel_files_filed_fr")
     }
@@ -61,7 +60,7 @@ class PanelFrenchTest {
     /** WP9b: the answer with its card, as PanelLookTest's panel_classic_answer_card, with the menus in French. */
     @Test fun anAnswerWithItsCard() {
         rule.showPanel(PanelFixtures.choices)
-        noProblems()
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Annuler").assertExists()
         rule.shot("panel_classic_answer_card_fr")
     }

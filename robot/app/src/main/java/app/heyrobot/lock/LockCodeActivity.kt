@@ -2,7 +2,6 @@
 package app.heyrobot.lock
 
 import android.app.Activity
-import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -42,7 +41,6 @@ import app.heyrobot.core.i18n.LockStrings
 import app.heyrobot.core.lock.CodeTries
 import app.heyrobot.core.lock.LockCodeRules
 import app.heyrobot.core.lock.LockState
-import app.heyrobot.sys.AppPages
 import app.heyrobot.ui.common.RIcons
 import app.heyrobot.ui.theme.RobotTheme
 import app.heyrobot.ui.theme.str
@@ -120,7 +118,7 @@ class LockCodeActivity : ComponentActivity() {
     private fun done() {
         if (purpose == LockSignals.PURPOSE_CHANGE) {
             try {
-                startActivity(Intent().setClassName(packageName, MAIN).putExtra(AppPages.EXTRA, AppPages.PHONE_LOCK).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                startActivity(LockSignals.phoneLockPage(this))
             } catch (_: Throwable) {}
         }
         setResult(Activity.RESULT_OK)
@@ -238,7 +236,6 @@ class LockCodeActivity : ComponentActivity() {
     private companion object {
         /** Wrong tries this process counted (:lock lives as long as the service), for every pad it opens. */
         val FLOOR = CodePad.Floor()
-        const val MAIN = "app.heyrobot.ui.MainActivity"
         val PURPOSES = setOf(LockSignals.PURPOSE_EDIT, LockSignals.PURPOSE_CHANGE, LockSignals.PURPOSE_END, LockSignals.PURPOSE_SKIP,
             LockSignals.PURPOSE_SET, LockSignals.PURPOSE_REMOVE, LockSignals.PURPOSE_RESTORE)
     }

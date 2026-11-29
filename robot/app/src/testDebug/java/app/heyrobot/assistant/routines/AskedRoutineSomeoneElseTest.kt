@@ -10,28 +10,19 @@ import app.heyrobot.core.Routine
 import app.heyrobot.core.RoutineStep
 import app.heyrobot.core.RoutineTrigger
 import app.heyrobot.core.RunOrigin
-import app.heyrobot.core.lock.LockFile
 import app.heyrobot.core.lock.LockFor
-import app.heyrobot.core.lock.LockRule
-import app.heyrobot.core.lock.LockSettings
-import app.heyrobot.core.lock.PhoneLock
-import app.heyrobot.core.TimeWindow
 import app.heyrobot.lock.LockEngine
-import app.heyrobot.lock.LockStore
+import app.heyrobot.lock.clearLocks
+import app.heyrobot.lock.writeLockOnNow
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Before
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
-import java.time.DayOfWeek
-import java.time.LocalTime
-import java.time.temporal.ChronoUnit
 
 /** fb11, F6: "run <routine>" during someone else's lock: a routine's own words aren't said, on a phone that isn't locked. */
 @RunWith(RobolectricTestRunner::class)
@@ -58,9 +49,7 @@ class AskedRoutineSomeoneElseTest {
     @Before fun hub() { ctx }
 
     @After fun lockOff() {
-        File(LockStore.dir(ctx), LockStore.STATE).delete()
-        File(LockStore.dir(ctx), LockStore.LOCKS).delete()
-        LockEngine.refresh(ctx)
+        ctx.clearLocks()
     }
 
     private fun run(): List<String> {
@@ -71,9 +60,7 @@ class AskedRoutineSomeoneElseTest {
     }
 
     @Test fun itsOwnWordsWaitDuringSomeoneElsesLock() {
-        val now = LocalTime.now().truncatedTo(ChronoUnit.MINUTES)
-        val l = PhoneLock("lk_else0", "Guest", LockRule.Time(TimeWindow(now.minusHours(1), now.plusHours(1)), DayOfWeek.entries.toSet()))
-        assertNotNull(LockStore.editLocks(ctx) { LockFile(LockSettings(on = true, forWho = LockFor.SOMEONE_ELSE), listOf(l)) })
+        ctx.writeLockOnNow("lk_else0", "Guest", who = LockFor.SOMEONE_ELSE)
         assertTrue(LockEngine.refresh(ctx).active)
         assertEquals(emptyList<String>(), run())
     }

@@ -26,7 +26,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.showSettings
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -53,12 +53,12 @@ class ActionsSettingsTest {
 
     @Test fun everyActionHasARowThatSaysItsLevel() {
         open()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         for (t in ToolName.entries.filter { !it.internal }) {
             rule.scrollToText(t.title)
             val want = approvalSummary(t, RobotSettings().approval(t), t in LockScreen.DEFAULT)
             rule.onRow(t.title).assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, want))
-            assertEquals(t.title, emptyList<String>(), rule.touchTargetProblems())
+            rule.assertNoTouchProblems(t.title)
         }
         assertEquals("Just do it · works locked", approvalSummary(ToolName.SET_TIMER, Approval.AUTO, true))
         assertEquals("Just do it · uses the internet", approvalSummary(ToolName.WEATHER, Approval.AUTO, false))

@@ -1,6 +1,6 @@
 # Robot's privacy policy
 
-This policy applies to Robot 1.0.0 and later. Last changed 13 Nov 2026 (turning off Robot's network access also stops Tor for Robot to Robot, 1.4.1; earlier, 12 Nov 2026: what the network-state permission reads: downloads wait while you roam, and Robot to Robot's look at your networks, 1.4; earlier, 11 Nov 2026: the sealed History, Notes, People and transcripts, ready answers, scam warnings and Tor bridges on your home network, 1.4; earlier, 8 Nov 2026: the timers record, 1.2.3; every permission and notice now listed, and the alarms for routines and temporary copies; 1.1: the car screen's message panels, Robot Files and travel mode, files in backups, the speeds and GPU check kept on the phone, the chip in reports, Phone lock, backups, skills and what Robot's model is told about them, the Support page, the two new permissions, the date and country a helper's first message carries, up to 5 result pages for a web search, when GitHub receives a feedback issue, and the Phone permission during a phone lock; since then: Lists, the journal of what you add while the phone is locked, the list widget and what your home-screen app sees, and what History keeps of a list; Skills connections, what each kind sends and when, the first-use card, connections and their keys in backups, and the network type Robot reads for them; Robot to Robot; what "What went online" keeps of a web search; files you attach that hold something private; and what History keeps after a list is read; Today, the Calendar tab and private events, what the calendar is read for, and what the morning brief says of your lists and note; Today and private events restore only from your own backup; Today's weather card, which goes online when you tap it, the Robot today widget and the day summary on the lock screen; news on Today, feeds on your own server and token feed addresses; 1.3: MCP servers, plans and drafts with a helper, and what stays on the phone when you export, import or sign a skill; 1.4: History, Notes and People sealed with keys of Robot's own).
+This policy applies to Robot 1.0.0 and later. Last changed 14 Nov 2026 (car mode's next turn, read from your maps app's navigation notification, and what car mode keeps to pick up where you left off, 2.0.0; earlier, 13 Nov 2026: turning off Robot's network access also stops Tor for Robot to Robot, 1.4.1; earlier, 12 Nov 2026: what the network-state permission reads: downloads wait while you roam, and Robot to Robot's look at your networks, 1.4; earlier, 11 Nov 2026: the sealed History, Notes, People and transcripts, ready answers, scam warnings and Tor bridges on your home network, 1.4; earlier, 8 Nov 2026: the timers record, 1.2.3; every permission and notice now listed, and the alarms for routines and temporary copies; 1.1: the car screen's message panels, Robot Files and travel mode, files in backups, the speeds and GPU check kept on the phone, the chip in reports, Phone lock, backups, skills and what Robot's model is told about them, the Support page, the two new permissions, the date and country a helper's first message carries, up to 5 result pages for a web search, when GitHub receives a feedback issue, and the Phone permission during a phone lock; since then: Lists, the journal of what you add while the phone is locked, the list widget and what your home-screen app sees, and what History keeps of a list; Skills connections, what each kind sends and when, the first-use card, connections and their keys in backups, and the network type Robot reads for them; Robot to Robot; what "What went online" keeps of a web search; files you attach that hold something private; and what History keeps after a list is read; Today, the Calendar tab and private events, what the calendar is read for, and what the morning brief says of your lists and note; Today and private events restore only from your own backup; Today's weather card, which goes online when you tap it, the Robot today widget and the day summary on the lock screen; news on Today, feeds on your own server and token feed addresses; 1.3: MCP servers, plans and drafts with a helper, and what stays on the phone when you export, import or sign a skill; 1.4: History, Notes and People sealed with keys of Robot's own).
 
 ## The short version
 
@@ -80,6 +80,19 @@ connections it keeps with the Robots you've paired with (below).
   anywhere new. On a locked phone the lists and the note are never said, and your private events wait until you unlock. If you pick a messages panel for the car screen (off by default), new messages show there from memory, as
   Settings › Messages allows; they're never saved, and the panel can't send anything. New messages you ask Robot to announce in the headset or the car are read aloud there, from memory, never
   stored.
+  Directions (2.0.0, once you choose it for the car screen and allow notification access): while the car screen is up,
+  Robot reads your maps app's navigation notification and no other ongoing notification: the maps app you picked in
+  car mode, checked by its signing key, or, with none picked, the maps app Robot would open, without that check. It
+  takes the next turn's arrow, distance and street, holds them in working memory (RAM) only, shows them on the car
+  screen, and lets them go when the notification goes, when you leave the car screen, when you choose something else
+  for that slot or when access ends. They are never logged, saved or sent. On a locked phone the turn shows only if
+  your maps app marks its notification public. Robot keeps one thing for it: your maps app's package name, once it has
+  seen and once it has read its turns, in car mode's settings file, so Settings can say whether the turns reach Robot;
+  a restore keeps this phone's own, never the backup's. To pick up where you left off (2.0.0, Settings › Car mode ›
+  Pick up where you left off, on by default), when the car disconnects Robot keeps, for that car, in its private
+  storage: the package names of the apps that were on the car screen and of the music app that played, two on-or-off
+  marks for the route and the music, and the time. Nothing of what you heard or where you went is kept. It goes when
+  you end car mode yourself or forget the car, is never logged and never leaves the phone.
 - Termux (off until you set it up): your scripts' names and settings stay in Robot's settings, with the Termux you
   trusted (its signing key's fingerprint, version and install time, so Robot notices when it changes). A command Robot
   sends goes to the Termux app on the same phone, which runs it with Termux's own permissions; Robot itself sends
@@ -244,11 +257,14 @@ connections it keeps with the Robots you've paired with (below).
   never as you said it.
 - Timers Robot sets. When Robot sets a timer in your clock app, it keeps when the timer ends, with no label, in two small
   files in its private storage: `robot_timers.json` (since 1.2.3, with how long it was, up to 20), to answer "how much
-  time is left on my timer", and `today_timers.json` (up to 10), for Today and its widget. They never leave the phone
+  time is left on my timer" and, since 2.0.0, "what timers do I have" and "how long is left on it" right after you set one, and `today_timers.json` (up to 10), for Today and its widget. They never leave the phone
   and are not in a backup, Robot's or Android's. The first goes 12 hours after the last timer ends; Today's goes the
   next time Today is shown after its last timer ends, or when "Cancel the timer" reaches your clock app. Both go with
   Settings › History › Delete all, Settings › Memory › Delete all, Start over, and a restore's Replace of History.
-  Robot can't see timers set in your clock app.
+  Robot can't see timers set in your clock app. Since 2.0.0 Robot keeps your timers itself by default (Settings ›
+  Routines › Robot keeps your timers): `own_timers.json` holds each timer's name, length and end, goes 10 minutes after
+  the timer rings, never leaves the phone and is not in a backup; `own_timers_settings.json` holds only whether the
+  switch is on and whether Robot has asked about notifications.
 - What History keeps of your private events. When "how's my day" or the morning brief says a private event's title, History
   (and so its backups and the model's later context) keeps "a private event" in place of that title. The panel shows
   and says the title at the time. Entries saved before this change are not rewritten.
@@ -667,8 +683,14 @@ network permissions are granted at install; GrapheneOS lets you turn the network
   in Android's settings and Phone lock stops.
 - Notification access (optional): learning names from your messaging app, reading your messages from the apps you turn on in
   Settings › Messages (no other app's notifications are read), and, while the car screen is up, the name of the app that's
-  playing with its title and artist, so the music tile can show them. Those are shown on that screen only, and never logged,
-  saved or sent. Without this access the tile asks only your own music app.
+  playing with its title and artist, so the music tile can show them, and, with car mode's Directions chosen, your maps app's next turn (above). Those are shown on that screen only, and never logged,
+  saved or sent. Without this access the tile asks only your own music app. In 1.4, with "Real-time" allowed in
+  Robot's notification access page, the car screen's Directions panel shows your maps app's
+  next turn as one line: while car mode is on, Robot keeps the title and text of that app's navigation notification, one line in
+  memory, and drops it when the turn changes, and within 15 seconds of car mode ending or of you turning Real-time off.
+  Every other app's notification, and any from a work profile, is dropped by its app and kind, unread; so are other
+  apps' ongoing notifications in the parts that read messages and missed notifications. The line is shown only: never
+  logged, saved or sent.
 - Network (at install): the online features above.
 - Network state (at install, 1.1): lets an app see whether the phone is online. Android requires it before a scheduled
   job can wait for the network, as the daily update check, the download on Wi-Fi and Termux's weekly check do. Robot

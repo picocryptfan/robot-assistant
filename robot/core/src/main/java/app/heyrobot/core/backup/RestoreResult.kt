@@ -62,6 +62,8 @@ data class RestoreResult(
     val pid: Int = 0,
     /** R4: how many of Robot Files' files were left out of the backup itself, because they couldn't be read when it was made. */
     val filesLeftOut: Int = 0,
+    /** F1: how many of the backup's brief reminders didn't fit in this phone's full list. */
+    val remindersLeftOut: Int = 0,
 ) {
     /**
      * R1, R3: what recovery said of each category ([lines]: finished, or not). Finished turns a line the restore didn't reach the
@@ -76,7 +78,7 @@ data class RestoreResult(
     })
 
     fun toJson(): String = JSONObject().put("v", VERSION).put("at", at).put("mine", mine).put("kept", keptSafer).put("madeBy", madeBy)
-        .apply { if (cut) put("cut", true); if (pid != 0) put("pid", pid); if (filesLeftOut > 0) put("filesLeft", filesLeftOut) }
+        .apply { if (cut) put("cut", true); if (pid != 0) put("pid", pid); if (filesLeftOut > 0) put("filesLeft", filesLeftOut); if (remindersLeftOut > 0) put("remLeft", remindersLeftOut) }
         .put("c", JSONObject().apply {
             for ((c, o) in outcomes) put(c.id, when (o) {
                 CategoryOutcome.Done -> "done"
@@ -129,7 +131,8 @@ data class RestoreResult(
             }
             RestoreResult((o.opt("at") as? Number)?.toLong() ?: 0, o.opt("mine") as? Boolean ?: false, out,
                 (o.opt("kept") as? Number)?.toInt()?.coerceAtLeast(0) ?: 0, (o.opt("madeBy") as? String).orEmpty().take(32),
-                o.opt("cut") as? Boolean ?: false, (o.opt("pid") as? Number)?.toInt() ?: 0, (o.opt("filesLeft") as? Number)?.toInt()?.coerceAtLeast(0) ?: 0)
+                o.opt("cut") as? Boolean ?: false, (o.opt("pid") as? Number)?.toInt() ?: 0, (o.opt("filesLeft") as? Number)?.toInt()?.coerceAtLeast(0) ?: 0,
+                (o.opt("remLeft") as? Number)?.toInt()?.coerceAtLeast(0) ?: 0)
         } catch (_: Exception) { null }
     }
 }

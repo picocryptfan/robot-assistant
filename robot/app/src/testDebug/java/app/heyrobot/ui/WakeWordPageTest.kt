@@ -31,7 +31,7 @@ import app.heyrobot.ui.testing.SettingsHost
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.show
 import app.heyrobot.ui.testing.showSettings
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -58,13 +58,13 @@ class WakeWordPageTest {
 
     @Test fun theRowsAreLabelledAndEachPhraseHasTwoTargets() {
         open()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Use wake words").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)).assertIsOn()
         rule.onNodeWithText("“hey robot”").assert(hasText("Sensitivity Medium"))
         rule.onNodeWithContentDescription("Listen for “hey robot”").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)).assertIsOn()
         rule.onNodeWithContentDescription("Listen for “computer”").assertIsOn()
         rule.scrollToText("Test wake words")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun theSwitchesWriteTheirSettings() {
@@ -96,7 +96,7 @@ class WakeWordPageTest {
         rule.onNodeWithText("“computer”").assert(hasText("tap for a note", substring = true)).performClick()
         rule.onNode(isDialog()).assertExists()
         rule.onNodeWithText("Short words like", substring = true).assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("High").assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)).performClick()
         rule.onNode(isDialog()).assertDoesNotExist()
         assertEquals(WakeSensitivity.HIGH, host.last.wakePhrases[1].sensitivity)
@@ -132,7 +132,7 @@ class WakeWordPageTest {
     @Test fun theBargeInTestRunsFromItsRows() {
         val s = RobotSettings(bargeIn = BargeIn.ECHO_CANCEL, playback = Playback.ASSISTANT)
         rule.show { BargeTestScreen(s, Snapshot(), log.actions, SnackbarHostState(), onBack = {}) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         for (t in listOf("Run the test", "Count run", "Silent run", "Tricky words")) rule.onNodeWithText(t).performClick()
         assertEquals(listOf(BargeRun.FIRST, BargeRun.COUNT, BargeRun.SILENT, BargeRun.TRICKY).map { "bargeTest $it" }, log)
         // The footer explains each run.
@@ -150,7 +150,7 @@ class WakeWordPageTest {
     @Test fun theVoiceLogCopiesFromALabelledIcon() {
         rule.show { VoiceLogScreen(RobotSettings(), SnackbarHostState(), onBack = {}) }
         rule.onNodeWithContentDescription("Copy log").assertExists()
-        assertTrue(rule.touchTargetProblems().isEmpty())
+        rule.assertNoTouchProblems()
     }
 
     /** 0.7: "Send as bug report" opens Send feedback with the voice log ticked. */
@@ -159,7 +159,7 @@ class WakeWordPageTest {
         rule.show { VoiceLogScreen(RobotSettings(), SnackbarHostState(), onBack = {}, onReport = { reports++ }) }
         rule.onNodeWithText("Send as bug report").performClick()
         assertEquals(1, reports)
-        assertTrue(rule.touchTargetProblems().isEmpty())
+        rule.assertNoTouchProblems()
     }
 
     /** 1.1: French menus (values-fr-rCA/strings_voice.xml, WP4's sensitivities): the wake word page and the barge-in test's page. */
@@ -170,7 +170,7 @@ class WakeWordPageTest {
         rule.onNodeWithText("“hey robot”").assert(hasText("Sensibilité Moyenne"))
         rule.onNodeWithContentDescription("Écouter «\u00A0hey robot\u00A0»").assertIsOn()
         rule.scrollToText("Tester les mots d\u2019éveil")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Config(qualifiers = "fr-rCA-w411dp-h891dp-xhdpi")
@@ -179,6 +179,6 @@ class WakeWordPageTest {
         rule.onNodeWithText("T\u2019entendre pendant que Robot parle\u00A0:", substring = true).assertExists()
         rule.onNodeWithText("Lancer le test").assertExists()
         rule.onNodeWithText("Essai silencieux").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 }

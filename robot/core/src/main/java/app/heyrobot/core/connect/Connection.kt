@@ -211,7 +211,8 @@ sealed interface OpSpec {
 /**
  * An operation you made (plan §5.2's `ops`): [id] (what a step's `conn:` names), your [title], what it does, its
  * arguments and declared outputs, an optional [check] (a webhook's: a pointer equals a value), and your [marks] (money,
- * security, tells people), which only ever add to its effects (D12).
+ * security, tells people), which only ever add to its effects (D12). [spokenYes]: your switch "A spoken yes may approve
+ * this" (ha-spoken-yes), off unless you turn it on, and honoured only where SkillEffects.haVoiceable allows it.
  */
 data class ConnOp(
     val id: String,
@@ -221,6 +222,7 @@ data class ConnOp(
     val outputs: Map<String, OpOutput> = emptyMap(),
     val check: StepCheck.Equals? = null,
     val marks: Set<SkillEffect> = emptySet(),
+    val spokenYes: Boolean = false,
 ) {
     override fun toString(): String = "ConnOp($id, ${spec.id})" // l10n: not text (toString, for the logs)
 

@@ -34,7 +34,8 @@ object TodaySource {
     private fun input(ctx: Context, now: ZonedDateTime, events: List<app.heyrobot.core.CalendarEvent>?, lists: List<ListsList>?, privateLocked: Boolean = false): DayInput {
         val reminders = try { BriefReminders.due(RoutineFiles.store(ctx).reminders(), now.toLocalDate(), now.zone).map { it.text } } catch (t: Throwable) { RLog.w("today_reminders", t); emptyList() }
         val todo = lists?.firstOrNull { it.role == ListRole.TODO }?.items?.count { it.live && !it.done }
-        return DayInput(now, events, reminders, todo, timers(ctx, now.toInstant().toEpochMilli()), privateLocked)
+        val ms = now.toInstant().toEpochMilli()
+        return DayInput(now, events, reminders, todo, (timers(ctx, ms) + ownTimers(ctx, ms)).sorted(), privateLocked)
     }
 
     /** H3: the phone's events and the private ones; null only when the calendar can't be read and there is no private event. */
@@ -99,7 +100,7 @@ object TodaySource {
     fun stamp(ctx: Context, now: ZonedDateTime): List<Any?> = listOf(now.toLocalDate(), now.zone, Calendars.readGranted(ctx), Assistant.keyguard(ctx),
         Assistant.locked(ctx), PageStamp.files(PrivateEventsFiles.dir(ctx), ListsFiles.dir(ctx), RobotFiles.dir(ctx),
             File(Paths.dir(ctx), app.heyrobot.core.RoutineStore.ROUTINES), ListsSettingsStore.file(ctx), FilesSettingsStore.file(ctx),
-            LinkSettingsStore.file(ctx), HomeSettingsStore.file(ctx), timersFile(ctx), TodayWeatherStore.file(ctx)), NotesFiles.stamp(ctx))
+            LinkSettingsStore.file(ctx), HomeSettingsStore.file(ctx), timersFile(ctx), OwnTimerStore.stampFile(ctx), TodayWeatherStore.file(ctx)), NotesFiles.stamp(ctx))
 
     /** The lists as the page shows them, shopping and to-do first, named in [lang]. */
     private fun glances(lists: List<ListsList>?, lang: Lang): List<ListGlance> =
@@ -180,11 +181,18 @@ object TodaySource {
         emptyList()
     }
 
-    /** A timer of [seconds] was handed to the clock now. */
+    /** l09-1: the ends of Robot's own timers still to ring (own_timers.json; the clock's are in [timers]). */
+    private fun ownTimers(ctx: Context, nowMs: Long): List<Long> = try {
+        app.heyrobot.core.OwnTimers.running(OwnTimerStore.load(ctx, nowMs), nowMs).map { it.ends }
+    } catch (t: Throwable) {
+        RLog.w("today_own_timers", t)
+        emptyList()
+    }
+
+    /** A timer of [seconds] was handed to the clock now (RobotTimers.set, for every way one is). */
     @Synchronized
-    fun timerSet(ctx: Context, seconds: Long) {
+    fun timerSet(ctx: Context, seconds: Long, now: Long = System.currentTimeMillis()) {
         try {
-            val now = System.currentTimeMillis()
             timersFile(ctx).writeText(TodayTimers.encode(TodayTimers.add(timers(ctx, now), now + seconds * 1000, now)))
         } catch (t: Throwable) {
             RLog.w("today_timer_set", t)

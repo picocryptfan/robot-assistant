@@ -95,7 +95,7 @@ object LinkIpcProtocol {
 
     /** In: nothing. The waiting inbox opened. Out: the desk as core DeskView.encode writes it. Refused while locked. */
     const val DESK = FIRST + 25
-    /** In: a card's id (16 bytes), a DeskChoice code (int). Your Yes or Decline. Out: 1 answered, 0 not. Refused while locked. */
+    /** In: a card's id (16 bytes), a DeskChoice code (int). Your Yes or Decline. Out: DeskAnswer (1 answered, 2 accepted but not on your calendar, 0 not). Refused while locked. */
     const val DESK_ANSWER = FIRST + 26
     /** In: an entry's id (16 bytes). Undo of what Robot did on its own. Out: 1 undone, 0 not. Refused while locked. */
     const val DESK_UNDO = FIRST + 27
@@ -194,7 +194,20 @@ object LinkIpcProtocol {
      * out, the sealed file's size, once :link wrote [REPORT_DIR]/<reference>.robotreport. Answered with Robot to Robot off too.
      */
     const val SEAL_REPORT = FIRST + 69
-    const val LAST = SEAL_REPORT
+    /** r2r-pair-walkthrough: in, a code's id; out, why it closed unused (PairWalk.ENDS' index, -1: not said). */
+    const val CODE_END = FIRST + 70
+    /** F4: out, each walk: its pairing, role, step, compare answer, the other's step and answer (indexes, -1: none), when it started. */
+    const val WALKS = FIRST + 71
+    /** F4: in, a pairing, this phone's step and compare answer (indexes, -1: none); out, 1 or 0. */
+    const val SET_WALK = FIRST + 72
+    /** F7: out, each pairing the other phone's Robot switched to Anonymous and when (epoch seconds), for S21. */
+    const val SWITCHED = FIRST + 73
+    /** polish-r2r-4-e: calendar access just given (MainActivity's permission result): each accepted plan still to come with no event gets one now; out, 1 or 0. Refused while locked. */
+    const val BACKFILL = FIRST + 74
+    const val LAST = BACKFILL
+    /** F1, the thaw gate: oneway, outside STATUS..LAST (no reply, answered while off too); in, a binder :link calls back with [PONG] (oneway) once it runs. */
+    const val PING = FIRST + 900
+    const val PONG = FIRST
     /** The cache folder the sealed reports wait in for the share sheet (24 hours at most). */
     const val REPORT_DIR = "reports" // l10n: not text (a folder name)
     const val REF_CHARS = 12

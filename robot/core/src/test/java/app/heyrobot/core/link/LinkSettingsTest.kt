@@ -7,6 +7,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 import java.time.LocalTime
 
 /**
@@ -44,7 +45,7 @@ class LinkSettingsTest {
         val again = JSONObject(LinkSettingsCodec.update(later) { it.copy(brief = true) }!!)
         assertEquals("OFF", again.getString("rate"))
         assertTrue(again.getBoolean("brief"))
-        // 1.5 L7: the calendars free/busy reads (busyFrom); absent, every visible one.
+        // 1.5 L7: the calendars free/busy reads (busyFrom); absent, the visible ones you own (polish-r2r-4 P-4.2).
         assertNull(s.busyCalendars)
         assertFalse(JSONObject(text).has("busyFrom"))
         val some = s.copy(busyCalendars = setOf(7L, 3L))
@@ -85,5 +86,46 @@ class LinkSettingsTest {
         assertFalse(LinkSettings(on = true, name = "zq9marker").toString().contains("zq9marker"))
         assertTrue(runCatching { LinkSettings(name = " padded") }.isFailure)
         assertTrue(runCatching { LinkSettings(hours = EventAlone.Hours(LocalTime.of(10, 0), LocalTime.of(9, 0))) }.isFailure)
+    }
+
+
+    // fix-cr-14-a, m23-3: the languages the finding names, whose phones write digits other than 0-9.
+    private val nativeDigitTags = listOf("fa-IR", "ar-EG", "ar-SA", "bn-BD", "mr-IN", "ne-NP", "my-MM")
+    private val hours = EventAlone.Hours(LocalTime.of(8, 30), LocalTime.of(22, 15))
+
+    // m23-3: on a phone in Persian (and the others), the file is written in 0-9 and reads back. Fails on the base: time()
+    // formats with the default locale, so fa-IR writes "۰۸:۳۰" and decode's ASCII pattern reads the file as Damaged (off).
+    @Test fun aPhoneWithItsOwnDigitsWritesAFileItReadsBack() {
+        val prev = Locale.getDefault()
+        try {
+            for (tag in nativeDigitTags) {
+                Locale.setDefault(Locale.forLanguageTag(tag))
+                val s = LinkSettings(on = true, name = "Sam", hours = hours)
+                val text = LinkSettingsCodec.encode(s)
+                assertEquals(tag, "08:30", JSONObject(text).getString("from"))
+                assertEquals(tag, "22:15", JSONObject(text).getString("to"))
+                assertEquals(tag, LinkSettingsFile.Ok(s), LinkSettingsCodec.decode(text))
+                // Turned on in Settings with a name, then a later change: still on, the name and hours kept.
+                val on = LinkSettingsCodec.update(null) { it.copy(on = true, name = "Sam", hours = hours) }!!
+                val later = LinkSettingsCodec.decode(LinkSettingsCodec.update(on) { it.copy(brief = false) })
+                assertEquals(tag, listOf(true, "Sam", hours, false), later.settings.let { listOf(it.on, it.name, it.hours, it.brief) })
+            }
+        } finally {
+            Locale.setDefault(prev)
+        }
+    }
+
+    // m23-3: a file 1.4 already wrote in a phone's own digits recovers (decode maps them to 0-9). Fails on the base: Damaged.
+    @Test fun aFileAlreadyWrittenInNativeDigitsReadsBack() {
+        val s = LinkSettings(on = true, name = "Sam", hours = hours)
+        val ascii = LinkSettingsCodec.encode(s)
+        // Persian, Arabic, Bengali, Devanagari (Marathi, Nepali), Burmese: their zero's code point.
+        for (zero in listOf(0x06F0, 0x0660, 0x09E6, 0x0966, 0x1040)) {
+            fun n(t: String) = t.map { if (it in '0'..'9') (zero + (it - '0')).toChar() else it }.joinToString("")
+            val o = JSONObject(ascii).put("from", n("08:30")).put("to", n("22:15"))
+            assertEquals("U+%04X".format(Locale.ROOT, zero), LinkSettingsFile.Ok(s), LinkSettingsCodec.decode(o.toString()))
+        }
+        // Not a time in any digits still fails closed.
+        assertEquals(LinkSettingsFile.Damaged, LinkSettingsCodec.decode(JSONObject(ascii).put("from", "25:00").toString()))
     }
 }

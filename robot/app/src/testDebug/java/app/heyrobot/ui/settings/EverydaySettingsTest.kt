@@ -18,7 +18,7 @@ import app.heyrobot.ui.testing.inDialog
 import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -119,7 +119,7 @@ class EverydaySettingsTest {
         rule.waitUntil(5_000) { pm.getComponentEnabledSetting(door) == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT }
         assertEquals(true, EverydaySettingsStore.current(ctx).askRobot)
         rule.onNodeWithText("In the text-selection menu and the share sheet. Robot reads what you hand it and never writes back.").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun eachSwitchWritesItsOwnKey() {
@@ -134,7 +134,7 @@ class EverydaySettingsTest {
         rule.scrollToText("See what went online")
         rule.onNodeWithText("Every connection Robot makes, kept 30 days on this phone. Robot never sends it.").assertExists()
         assertEquals(EverydaySettings(music = false, musicApp = app), EverydaySettingsStore.current(ctx))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test @Config(qualifiers = "fr-rCA-w411dp-h891dp-xhdpi")

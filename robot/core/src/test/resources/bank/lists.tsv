@@ -1,0 +1,46 @@
+# Lists bank, first edition (test-depth-plan, 14 Nov 2026). Format: docs/plans/test-depth.md §3.
+# clock 2026-11-14T10:00-04:00[America/Halifax]. Items are compared as the list shows them (articles dropped).
+# given (default) lists=shopping*:     (fr rows: lists=épicerie*:)
+id | lang | given | said | call | expect | tags
+lst-01 | en | - | Add milk to my shopping list | - | do:list_add list=shopping items=milk | phone
+lst-02 | en | - | Add eggs, bread and butter to the shopping list | - | do:list_add list=shopping items=eggs+bread+butter | phone
+lst-03 | en | - | Put batteries on my shopping list | - | do:list_add list=shopping items=batteries |
+lst-04 | en | - | Add milk to the list | - | do:list_add list=shopping items=milk |
+lst-05 | en | - | Milk on the shopping list | - | do:list_add list=shopping items=milk |
+lst-06 | en | - | ad milk to shoping list | - | do:list_add list=shopping items=milk | typo
+lst-07 | en | - | Add milk eggs bread to the shopping list | - | do:list_add list=shopping items=milk+eggs+bread |
+lst-08 | en | - | Add 2 litres of milk to the shopping list | - | do:list_add list=shopping items="2 litres of milk" |
+lst-09 | en | - | Shopping list add coffee | - | do:list_add list=shopping items=coffee |
+lst-10 | en | lists=groceries*: | Add paper towels to the grocery list | - | do:list_add list=groceries items="paper towels" |
+lst-11 | en | lists=shopping*:milk+eggs | What's on my shopping list | - | do:list_read list=shopping |
+lst-12 | en | lists=shopping*:milk | Is milk on my shopping list | - | say:on-list item=milk |
+lst-13 | en | lists=shopping*:milk+eggs | Remove milk from the shopping list | - | do:list_delete list=shopping items=milk | phone
+lst-14 | en | lists=shopping*:milk+eggs | Take eggs off my list | - | do:list_delete list=shopping items=eggs |
+lst-15 | en | lists=shopping*:milk+eggs | Clear my shopping list | - | ask:confirm |
+lst-16 | en | lists=shopping*:milk+eggs | Delete the shopping list | - | ask:confirm |
+lst-17 | en | - | Make a new list called camping | - | do:list_create list=camping | phone
+lst-18 | en | lists=shopping*: ; camping: | Add a tent and a flashlight to the camping list | - | do:list_add list=camping items=tent+flashlight |
+lst-19 | en | lists=shopping*: ; camping: | Add rope to camping | - | do:list_add list=camping items=rope |
+lst-20 | en | lists=shopping*: ; camping: | Add sunscreen | - | do:list_add list=shopping items=sunscreen | default
+lst-21 | en | lists=shopping*: ; camping: | What lists do I have | - | do:list_show_all |
+lst-22 | en | - | Add nails to my hardware list | - | ask:new-list list=hardware | default
+lst-23 | en | lists=shopping*:milk | Add milk to the shopping list | - | say:already-on-list item=milk | default
+lst-24 | en | - | Add a note to buy milk | add_note(text="Buy milk") | do:add_note text="Buy milk" |
+lst-30 | fr | - | Ajoute du lait à ma liste d'épicerie | - | do:list_add list=épicerie items=lait | phone
+lst-31 | fr | - | Mets des œufs, du pain et du beurre sur la liste d'épicerie | - | do:list_add list=épicerie items=œufs+pain+beurre |
+lst-32 | fr | - | Ajoute du lait sur la liste | - | do:list_add list=épicerie items=lait |
+lst-33 | fr | - | ajoute du lait a ma liste depicerie | - | do:list_add list=épicerie items=lait | typo phone
+lst-34 | fr | - | Ajoute lait œufs pain à la liste d'épicerie | - | do:list_add list=épicerie items=lait+œufs+pain |
+lst-35 | fr | - | Ajoute 2 litres de lait à l'épicerie | - | do:list_add list=épicerie items="2 litres de lait" |
+lst-36 | fr | - | Liste d'épicerie, ajoute du café | - | do:list_add list=épicerie items=café |
+lst-37 | fr | lists=épicerie*:lait+œufs | Qu'est-ce qu'il y a sur ma liste d'épicerie | - | do:list_read list=épicerie |
+lst-38 | fr | lists=épicerie*:lait+œufs | Enlève le lait de la liste d'épicerie | - | do:list_delete list=épicerie items=lait |
+lst-39 | fr | lists=épicerie*:lait+œufs | Ôte les œufs de ma liste | - | do:list_delete list=épicerie items=œufs |
+lst-40 | fr | lists=épicerie*:lait+œufs | Vide ma liste d'épicerie | - | ask:confirm |
+lst-41 | fr | lists=épicerie*:lait+œufs | Efface la liste d'épicerie | - | ask:confirm |
+lst-42 | fr | lists=épicerie*: | Crée une liste qui s'appelle camping | - | do:list_create list=camping |
+lst-43 | fr | lists=épicerie*: ; camping: | Ajoute une tente pis une lampe de poche à la liste camping | - | do:list_add list=camping items="tente+lampe de poche" |
+lst-44 | fr | lists=épicerie*: ; camping: | Ajoute de la crème solaire | - | do:list_add list=épicerie items="crème solaire" | default
+lst-45 | fr | lists=épicerie*: ; camping: | Quelles listes j'ai | - | do:list_show_all |
+lst-46 | fr | lists=épicerie*: | Ajoute des clous à ma liste de quincaillerie | - | ask:new-list list=quincaillerie | default
+lst-47 | fr | lists=épicerie*:lait | Ajoute du lait à la liste d'épicerie | - | say:already-on-list item=lait | default

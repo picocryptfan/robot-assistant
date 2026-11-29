@@ -107,7 +107,7 @@ object WikiStore {
 
     fun start(ctx: Context, s: WikiSet): String? = synchronized(lock) {
         val f = load(ctx)
-        val pending = pendingBytes(ctx, f) + VoiceModelStore.pendingBytes(ctx) + ModelStore.pendingBytes(ctx) + MtModelStore.pendingBytes(ctx)
+        val pending = Downloads.pending(ctx, wiki = f)
         when (WikiDownload.refuse(s, freeBytes(ctx), pending, f, ctx.filesDir)) {
             WikiDownload.Refusal.NO_ROOM -> return ctx.getString(R.string.wiki_no_room,
                 VoiceModelLogic.sizeText(WikiDownload.spaceNeeded(s)).render(AppLanguage.langs(ctx)))

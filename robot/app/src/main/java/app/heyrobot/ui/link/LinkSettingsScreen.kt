@@ -13,9 +13,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -63,7 +66,9 @@ import kotlinx.coroutines.withContext
 
 /** What the page read: link_settings.json, :link's status, the pairings, the blocked Robots, your People; L7: your calendars. */
 private class LinkPage(val settings: LinkSettings, val status: LinkStatus?, val pairings: List<PairingView>, val blocked: List<BlockedView>, val people: List<Person>,
-    val calendars: List<app.heyrobot.core.CalendarInfo> = emptyList(), val holdsState: Boolean = false, val push: app.heyrobot.core.link.PushApps? = null)
+    val calendars: List<app.heyrobot.core.CalendarInfo> = emptyList(), val holdsState: Boolean = false, val push: app.heyrobot.core.link.PushApps? = null,
+    /** r2r-pair-walkthrough F4: the walks not finished (People offers Finish pairing). */
+    val walks: Set<String> = emptySet())
 
 /** L7: the working hours' choices for plans on their own (D18; 9:00 to 21:00 by default). */
 private val HOURS_FROM = (6..12).map { java.time.LocalTime.of(it, 0) }
@@ -94,7 +99,8 @@ fun LinkSettingsScreen(port: LinkPort, a: AppActions, snackbar: SnackbarHostStat
                 val st = port.status()
                 val ready = st?.vault == LinkIpcProtocol.VAULT_READY
                 LinkPage(s, st, if (ready) port.pairings().orEmpty() else emptyList(), if (ready) port.blocked().orEmpty() else emptyList(), port.people(),
-                    if (ready) port.calendars() else emptyList(), push = if (ready) port.pushApps() else null)
+                    if (ready) port.calendars() else emptyList(), push = if (ready) port.pushApps() else null,
+                    walks = if (ready) port.walks().filterValues { it.open }.keys else emptySet())
             }
         }
     }
@@ -192,20 +198,29 @@ fun LinkSettingsScreen(port: LinkPort, a: AppActions, snackbar: SnackbarHostStat
                 stringResource(if (p.settings.whileLocked) R.string.link_while_locked_on else R.string.link_while_locked_off), p.settings.whileLocked, enabled = !busy) { v ->
                 work({ port.saveSettings { it.copy(whileLocked = v) } }, null)
             }
-            SwitchPreference(stringResource(R.string.link_brief), stringResource(R.string.link_brief_detail), p.settings.brief, enabled = !busy) { v ->
+            // Review L3: left out from the home page's card, it shows off here, and turning it on puts it back.
+            // Review MF2: off or on, its count starts again, as Settings › Routines does.
+            val bctx = LocalContext.current
+            val linkOut = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(app.heyrobot.core.BriefItem.LINK in app.heyrobot.sys.BriefSkipFiles.leftOut(bctx)) }
+            SwitchPreference(stringResource(R.string.link_brief), stringResource(R.string.link_brief_detail), p.settings.brief && !linkOut.value, enabled = !busy) { v ->
+                app.heyrobot.sys.BriefSkipFiles.putBack(bctx, app.heyrobot.core.BriefItem.LINK); linkOut.value = false
                 work({ port.saveSettings { it.copy(brief = v) } }, null)
             }
         }
         val live = p.pairings.filter { it.phase != PairingPhase.ENDED }
-        val shown = p.pairings.sortedWith(compareBy({ it.phase == PairingPhase.ENDED }, { it.person == null }, { it.created }))
+        val shown = p.pairings.sortedWith(compareBy({ it.phase == PairingPhase.ENDED }, { personOf(it, p.people) == null }, { it.created }))
         preferenceGroup(peopleTitle, "people") {
             PreferenceItem(stringResource(R.string.link_pair), stringResource(R.string.link_pair_detail), RIcons.Add,
                 onClick = { a.openPage(Page.Settings(LinkRoutes.PAIR)) })
             for (v in shown) {
                 val said = app.heyrobot.core.link.LinkNames.claim(v.claimed)
                 val who = personOf(v, p.people)?.name ?: if (said.isNotEmpty()) stringResource(R.string.link_row_says, said) else stringResource(R.string.link_someone)
-                val line = if (v.person == null && v.phase == PairingPhase.ACTIVE) stringResource(R.string.link_row_unlinked) else stateLine(v)
-                PreferenceItem(who, line, RIcons.Robot, onClick = { a.openPage(Page.Settings(LinkRoutes.pairing(v.id))) })
+                val walking = v.id in p.walks && v.phase != PairingPhase.ENDED
+                val line = if (walking) stringResource(R.string.link_walk_finish)
+                    else if (personOf(v, p.people) == null && v.phase == PairingPhase.ACTIVE) stringResource(R.string.link_row_unlinked) else stateLine(v)
+                PreferenceItem(who, line, RIcons.Robot, onClick = {
+                    if (walking) { PairResume.pairing = v.id; a.openPage(Page.Settings(LinkRoutes.PAIR)) } else a.openPage(Page.Settings(LinkRoutes.pairing(v.id)))
+                })
             }
         }
         item(key = "count") { app.heyrobot.ui.pref.FooterPreference(pluralStringResource(R.plurals.link_people_count, live.size, live.size)) }
@@ -225,8 +240,11 @@ fun LinkSettingsScreen(port: LinkPort, a: AppActions, snackbar: SnackbarHostStat
         }
         if (p.blocked.isNotEmpty()) preferenceGroup(blockedTitle, "blocked") {
             for (b in p.blocked) {
-                PreferenceItem(b.label.ifEmpty { stringResource(R.string.link_someone) }, stringResource(R.string.link_blocked_on, dateText(ctx, b.at)), RIcons.Shield,
-                    trailing = { TextButton(onClick = { work({ port.unblock(b.id) }, R.string.link_unblocked) }) { Text(stringResource(R.string.link_unblock)) } })
+                val who = b.label.ifEmpty { stringResource(R.string.link_someone) }
+                val says = stringResource(R.string.link_unblock_label, who)
+                PreferenceItem(who, stringResource(R.string.link_blocked_on, dateText(ctx, b.at)), RIcons.Shield,
+                    trailing = { TextButton(onClick = { work({ port.unblock(b.id) }, R.string.link_unblocked) }, modifier = Modifier.semantics { contentDescription = says }) {
+                        Text(stringResource(R.string.link_unblock)) } })
             }
         }
         // 1.5 L7: plans on their own only inside these hours (D18), and the calendars free/busy reads (§4.1).
@@ -246,10 +264,11 @@ fun LinkSettingsScreen(port: LinkPort, a: AppActions, snackbar: SnackbarHostStat
             if (p.calendars.isEmpty()) IntroPreference(stringResource(R.string.link_busy_none))
             for (c in p.calendars) {
                 val chosen = p.settings.busyCalendars
-                CheckboxPreference(c.name, null, chosen == null || c.id in chosen, { on ->
-                    val all = p.calendars.map { it.id }.toSet()
-                    val now = (chosen ?: all).let { if (on) it + c.id else it - c.id }
-                    work({ port.saveSettings { it.copy(busyCalendars = if (now.containsAll(all)) null else now.take(LinkSettings.MAX_CALENDARS).toSet()) } }, null)
+                // polish-r2r-4 P-4.2: ticked as BusyCalendars counts them; the first change stores the set you see, every box included.
+                CheckboxPreference(c.name, null, app.heyrobot.core.link.BusyCalendars.counts(c.access, c.id, chosen), { on ->
+                    val shown = chosen ?: p.calendars.filter { app.heyrobot.core.link.BusyCalendars.counts(it.access, it.id, null) }.map { it.id }.toSet()
+                    val now = if (on) shown + c.id else shown - c.id
+                    work({ port.saveSettings { it.copy(busyCalendars = now.take(LinkSettings.MAX_CALENDARS).toSet()) } }, null)
                 }, enabled = !busy)
             }
         }

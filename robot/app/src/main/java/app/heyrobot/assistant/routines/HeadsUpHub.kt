@@ -14,16 +14,12 @@ import app.heyrobot.core.headsup.HeadsUp
 import app.heyrobot.core.headsup.HeadsUpFacts
 import app.heyrobot.core.headsup.HeadsUpSettings
 import app.heyrobot.core.i18n.HandsFreeStrings
-import app.heyrobot.core.output.DeviceFile
-import app.heyrobot.core.output.DeviceMemory
 import app.heyrobot.core.output.Dnd
 import app.heyrobot.core.output.spoken
-import app.heyrobot.core.readOrNull
 import app.heyrobot.sys.Calendars
+import app.heyrobot.sys.HandsFreeFiles
 import app.heyrobot.sys.HeadsUpAlarms
 import app.heyrobot.sys.HeadsUpStore
-import app.heyrobot.sys.Paths
-import java.io.File
 import java.time.ZonedDateTime
 
 // Idea 5's heads-up in your earbuds: "Dentist at 2:30, in 15 minutes", once per event, only in headphones only you can
@@ -48,7 +44,7 @@ object HeadsUpHub {
 
     private fun speak(app: Context, s: HeadsUpSettings, due: List<CalendarEvent>, nowMs: Long) {
         val (phone, route) = RoutineVoice.phoneAndRoute()
-        val memory = (DeviceMemory.decode(readOrNull(File(Paths.dir(app), "devices.json"))) as? DeviceFile.Ok)?.memory ?: DeviceMemory()
+        val memory = HandsFreeFiles.store(app).devices()
         val dnd = try { Dnd.of(app.getSystemService(NotificationManager::class.java).currentInterruptionFilter) } catch (_: Throwable) { Dnd.NONE }
         val now = ZonedDateTime.now()
         HeadsUp.hold(s, HeadsUpFacts(route.routed, route.car != null, dnd, phone.callActive, phone.locked), memory, now)?.let {

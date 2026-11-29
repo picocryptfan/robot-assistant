@@ -1,5 +1,6 @@
 package app.heyrobot.assistant
 
+import app.heyrobot.Repo
 import app.heyrobot.core.ChatTurn
 import app.heyrobot.core.TurnRole
 import app.heyrobot.core.feedback.ReportTurn
@@ -52,7 +53,7 @@ class ReportPrivateAnswerTest {
     }
 
     @Test fun thePanelBuildsItsReportTurnsFromTheConversationHistoryKeeps() {
-        val f = File("src/main/java/app/heyrobot/assistant/PanelController.kt")
+        val f = File(Repo.root, "app/src/main/java/app/heyrobot/assistant/PanelController.kt")
         assertTrue("run from the :app module directory", f.isFile)
         val code = Source.strip(f.readText(), keepStrings = false)
         val panel = Flat(code)

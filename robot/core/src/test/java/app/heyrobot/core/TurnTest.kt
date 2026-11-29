@@ -123,6 +123,115 @@ class TurnTest {
         assertEquals(emptyList<Action>(), own.ran)
     }
 
+    /** review-fix-files-voice-send open 1 (Q113): ask_robot at "just do it" still shows a file send's card; no yes, nothing goes. */
+    @Test fun aFileSendShowsItsCardAtJustDoIt() = runBlocking {
+        val shown = app.heyrobot.core.link.FileSendShown("Dinner receipt.jpg", app.heyrobot.core.parse.OutgoingCopy.STRIPPED, null,
+            app.heyrobot.core.files.FileKind.RECEIPT, null, emptyList(), app.heyrobot.core.parse.FileType.JPEG)
+        val ask = RawToolCall("ask_robot", mapOf("person" to "Sam", "request" to "question", "details" to "the dinner receipt"),
+            routed = app.heyrobot.core.link.LinkAskKind.FILE_SEND)
+        val panel = object : TurnModel {
+            override val appCalls: Boolean get() = true
+            override suspend fun ask(): ModelOutcome = ModelOutcome.Calls(listOf(ask))
+            override suspend fun answer(results: List<Pair<String, Map<String, Any?>>>): ModelOutcome = ModelOutcome.Done(DoneReason.END)
+            override fun close() {}
+        }
+        for (voiceYes in listOf(true, false)) {
+            val ready = app.heyrobot.core.link.LinkReady("a".repeat(32), app.heyrobot.core.i18n.Phrase.plain("Sam"), app.heyrobot.core.link.LinkAskKind.FILE_SEND,
+                app.heyrobot.core.i18n.Phrase.plain("Send"), file = app.heyrobot.core.link.FileSendReady(app.heyrobot.core.files.FileId.new(java.security.SecureRandom()), voiceYes, shown))
+            val actions = FakeActions(RobotSettings(approvals = RobotSettings().approvals + (ToolName.ASK_ROBOT to Approval.AUTO)))
+            actions.prepare = { Prepared.Ready((it as Action.AskRobot).copy(ready = ready)) }
+            val view = FakeView()
+            val conf = Confirmations()
+            val job = async { runner(panel, actions, view, conf).run() }
+            val id = withTimeout(5_000) { view.pending.receive() }
+            assertEquals(emptyList<Action>(), actions.ran)
+            conf.answer(id, false)
+            job.await()
+            assertEquals("$voiceYes", emptyList<Action>(), actions.ran)
+        }
+    }
+
+    /** files-1.5-link.md job 3 (Q113): ask_robot at "just do it" still shows a file ask's card, spoken yes or not; no yes, nothing goes. */
+    @Test fun aFileAskShowsItsCardAtJustDoIt() = runBlocking {
+        val ask = RawToolCall("ask_robot", mapOf("person" to "Sam", "request" to "question", "details" to "the lasagna recipe"),
+            routed = app.heyrobot.core.link.LinkAskKind.FILE_ASK)
+        val panel = object : TurnModel {
+            override val appCalls: Boolean get() = true
+            override suspend fun ask(): ModelOutcome = ModelOutcome.Calls(listOf(ask))
+            override suspend fun answer(results: List<Pair<String, Map<String, Any?>>>): ModelOutcome = ModelOutcome.Done(DoneReason.END)
+            override fun close() {}
+        }
+        for (askYes in listOf(true, false)) {
+            val ready = app.heyrobot.core.link.LinkReady("a".repeat(32), app.heyrobot.core.i18n.Phrase.plain("Sam"), app.heyrobot.core.link.LinkAskKind.FILE_ASK,
+                app.heyrobot.core.i18n.Phrase.plain("Ask"), body = app.heyrobot.core.link.requests.FileAsk("the lasagna recipe"), askYes = askYes)
+            val actions = FakeActions(RobotSettings(approvals = RobotSettings().approvals + (ToolName.ASK_ROBOT to Approval.AUTO)))
+            actions.prepare = { Prepared.Ready((it as Action.AskRobot).copy(ready = ready)) }
+            val view = FakeView()
+            val conf = Confirmations()
+            val job = async { runner(panel, actions, view, conf).run() }
+            val id = withTimeout(5_000) { view.pending.receive() }
+            assertEquals(emptyList<Action>(), actions.ran)
+            conf.answer(id, false)
+            job.await()
+            assertEquals("$askYes", emptyList<Action>(), actions.ran)
+        }
+    }
+
+    /** voice-words-paired (Q113, Q120): an ETA, a reminder or a contact card for a paired Robot shows its card at "just do it". */
+    @Test fun aPairedWordsAskShowsItsCardAtJustDoIt() = runBlocking {
+        for (kind in listOf(app.heyrobot.core.link.LinkAskKind.ETA, app.heyrobot.core.link.LinkAskKind.REMINDER, app.heyrobot.core.link.LinkAskKind.CONTACT)) {
+            val ask = RawToolCall("ask_robot", mapOf("person" to "Sam", "request" to kind.wire, "details" to "the chairs"), routed = kind)
+            val panel = object : TurnModel {
+                override val appCalls: Boolean get() = true
+                override suspend fun ask(): ModelOutcome = ModelOutcome.Calls(listOf(ask))
+                override suspend fun answer(results: List<Pair<String, Map<String, Any?>>>): ModelOutcome = ModelOutcome.Done(DoneReason.END)
+                override fun close() {}
+            }
+            val ready = app.heyrobot.core.link.LinkReady("a".repeat(32), app.heyrobot.core.i18n.Phrase.plain("Sam"), kind, app.heyrobot.core.i18n.Phrase.plain("Send"),
+                body = when (kind) {
+                    app.heyrobot.core.link.LinkAskKind.ETA -> app.heyrobot.core.link.requests.EtaTell(10)
+                    app.heyrobot.core.link.LinkAskKind.REMINDER -> app.heyrobot.core.link.requests.RemOffer("bring the chairs", 1_790_000_000_000L)
+                    else -> app.heyrobot.core.link.requests.CardOffer("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Mom\r\nTEL:+15145550101\r\nEND:VCARD\r\n")
+                })
+            val actions = FakeActions(RobotSettings(approvals = RobotSettings().approvals + (ToolName.ASK_ROBOT to Approval.AUTO)))
+            actions.prepare = { Prepared.Ready((it as Action.AskRobot).copy(ready = ready)) }
+            val view = FakeView()
+            val conf = Confirmations()
+            val job = async { runner(panel, actions, view, conf).run() }
+            val id = withTimeout(5_000) { view.pending.receive() }
+            assertEquals("$kind", emptyList<Action>(), actions.ran)
+            conf.answer(id, false)
+            job.await()
+            assertEquals("$kind", emptyList<Action>(), actions.ran)
+        }
+    }
+
+    /**
+     * review-files-link-asks L6: a router's kind (ask_robot's file kinds) is the panel's own (Turn.parse): a model's call that
+     * carries one reaches the card without it, so a model can't ask for a file; the panel's own call keeps it.
+     */
+    @Test fun aModelsAskRobotNeverCarriesARoutersFileKind() = runBlocking {
+        val ask = RawToolCall("ask_robot", mapOf("person" to "Sam", "request" to "question", "details" to "the dinner receipt"),
+            routed = app.heyrobot.core.link.LinkAskKind.FILE_ASK)
+        val panel = object : TurnModel {
+            override val appCalls: Boolean get() = true
+            override suspend fun ask(): ModelOutcome = ModelOutcome.Calls(listOf(ask))
+            override suspend fun answer(results: List<Pair<String, Map<String, Any?>>>): ModelOutcome = ModelOutcome.Done(DoneReason.END)
+            override fun close() {}
+        }
+        for ((model, kept) in listOf(FakeModel(ModelOutcome.Calls(listOf(ask))) to null, panel to app.heyrobot.core.link.LinkAskKind.FILE_ASK)) {
+            val actions = FakeActions()
+            val view = FakeView()
+            val conf = Confirmations()
+            val job = async { runner(model, actions, view, conf).run() }
+            withTimeout(5_000) { while (!job.isCompleted) { view.pending.tryReceive().getOrNull()?.let { conf.answer(it, false) }; kotlinx.coroutines.delay(10) } }
+            val a = actions.prepared.single() as Action.AskRobot
+            assertEquals(kept, a.routed)
+            assertEquals("the dinner receipt", a.details)
+            assertEquals(emptyList<Action>(), actions.ran)
+        }
+    }
+
     /**
      * 1.0 audit (injection-termux-policy-unwired): a Termux call that reached the gate without TermuxPolicy's preparation
      * (no card, no key: the panel's prepare once skipped TermuxTool) fails closed: no card that a yes could answer, no run.
@@ -254,6 +363,126 @@ class TurnTest {
         conf.answer(id, false)
         turn.await()
         assertTrue(actions.ran.isEmpty())
+    }
+
+    @Test fun aTimerTheModelSetKeepsTheNameYouGaveIt() = runBlocking {
+        // fix-known-fail-143-b (bank cv-tim1.2): set_timer stays as frozen, with no name; Robot names the timer from your own
+        // words, read as its timer phrases read one, so "cancel the eggs timer" finds it after. No name said, or another
+        // length than the call's, and the length you said wins (phone-143-rc1 item 3).
+        for ((said, lang, ran) in listOf(
+            Triple("Set another for 4 minutes for the eggs", Lang.EN, Action.SetTimer(240, "eggs")),
+            Triple("Can you set an eggs timer for 4 minutes", Lang.EN, Action.SetTimer(240, "eggs")),
+            Triple("Mets-en une autre de 4 minutes pour les œufs", Lang.FR, Action.SetTimer(240, "œufs")),
+            Triple("Mets un minuteur de 4 minutes pour les œufs", Lang.FR, Action.SetTimer(240, "œufs")),
+            Triple("Set a timer for 4 minutes", Lang.EN, Action.SetTimer(240)),
+            Triple("Set a timer for 10 minutes for the eggs", Lang.EN, Action.SetTimer(600, "eggs")))) {
+            val actions = FakeActions()
+            TurnRunner(FakeModel(ModelOutcome.Calls(listOf(call("set_timer", "minutes" to 4)))), actions, FakeView(), Confirmations(), false,
+                asked = setOf(ToolName.SET_TIMER), newId = { "t${++ids}" }, heard = TurnWords.of(said, java.time.ZonedDateTime.now(), lang)).run()
+            assertEquals(said, listOf<Action>(ran), actions.ran)
+        }
+    }
+
+    @Test fun aTimerCallWithNoLengthIsNeverCouldntDoTimers() = runBlocking {
+        // fix-clock-timer-it (fix-known-fail-143-b item 4): with Robot's own timers off, "Cancel it" after a timer handed to the
+        // Clock app reached the model, whose set_timer had no length: the card said "Couldn't do 'Timers'". Robot never shows that.
+        for ((said, lang) in listOf("Cancel it" to Lang.EN, "How long is left on it?" to Lang.EN, "Annule-le" to Lang.FR, "Il reste combien ?" to Lang.FR)) {
+            val actions = FakeActions()
+            val view = FakeView()
+            TurnRunner(FakeModel(ModelOutcome.Calls(listOf(call("set_timer")))), actions, view, Confirmations(), false,
+                asked = setOf(ToolName.SET_TIMER), newId = { "t${++ids}" }, heard = TurnWords.of(said, java.time.ZonedDateTime.now(), lang)).run()
+            assertEquals(said, emptyList<Action>(), actions.ran)
+            assertTrue(said, view.cards.values.none { it.status == ActionStatus.INVALID })
+        }
+    }
+
+    @Test fun aTimerCallWithNoLengthSaysOnePlainLine() = runBlocking {
+        // fix-clock-timer-it-b: after a timer handed to the Clock app (this conversation's, or one still in Robot's record after
+        // "New conversation"), Robot says it can't see those; with none ("Set a timer"), or Robot's own timers on, it asks how long.
+        val unseenEn = "I can't see or change the Clock app's timers. You can turn on Robot's own timers in Settings › Routines."
+        val unseenFr = "Je ne peux ni voir ni changer les minuteries de l’appli Horloge. Tu peux activer les minuteries de Robot dans Réglages › Routines."
+        for ((said, lang, clock, line) in listOf(
+            listOf("Cancel it", Lang.EN, true, unseenEn), listOf("How long is left on it?", Lang.EN, true, unseenEn),
+            listOf("Annule-le", Lang.FR, true, unseenFr), listOf("Il reste combien ?", Lang.FR, true, unseenFr),
+            listOf("Set a timer", Lang.EN, false, "How long should the timer run?"),
+            listOf("Mets une minuterie", Lang.FR, false, "La minuterie doit durer combien de temps\u202F?"),
+            // fix-review-143-rc2-e (2): after a Clock app timer, asking for a new one with no length still asks how long.
+            listOf("Set another timer", Lang.EN, true, "How long should the timer run?"),
+            listOf("Set a timer", Lang.EN, true, "How long should the timer run?"),
+            listOf("Start a new timer", Lang.EN, true, "How long should the timer run?"),
+            listOf("Mets une autre minuterie", Lang.FR, true, "La minuterie doit durer combien de temps\u202F?"),
+            listOf("Mets une minuterie", Lang.FR, true, "La minuterie doit durer combien de temps\u202F?"),
+            listOf("Change it to something else", Lang.EN, true, unseenEn), listOf("Is that timer done?", Lang.EN, true, unseenEn),
+            listOf("Arrête-la", Lang.FR, true, unseenFr))) {
+            val actions = FakeActions()
+            val view = FakeView()
+            TurnRunner(FakeModel(ModelOutcome.Calls(listOf(call("set_timer")))), actions, view, Confirmations(), false,
+                asked = setOf(ToolName.SET_TIMER), newId = { "t${++ids}" }, langs = app.heyrobot.core.i18n.Langs.of(lang as Lang),
+                heard = TurnWords.of(said as String, java.time.ZonedDateTime.now(), lang), clockTimer = clock as Boolean).run()
+            assertEquals(said, emptyList<Action>(), actions.ran)
+            assertTrue(said, view.cards.isEmpty())
+            assertEquals(said, line, view.text)
+            assertEquals(said, 1, view.said.size) // the voice reads "Settings › Routines" its own way
+        }
+    }
+
+    @Test fun aTimerRunsForTheLengthYouSaidNotTheCallsUnit() = runBlocking {
+        // phone-143-rc1 item 3: "Set a timer for 23 hours" set a 23-minute timer (the call's minutes=23, set_timer has no hours).
+        // Robot reads the length from your words as its timer phrases do; a call with your length, or no length said, runs as is.
+        for ((said, lang, min, ran) in listOf(
+            listOf("Set a timer for 23 hours", Lang.EN, 23, Action.SetTimer(82800)),
+            listOf("Set a timer for 1 hour 30 minutes", Lang.EN, 30, Action.SetTimer(5400)),
+            listOf("Set a timer for 90 minutes", Lang.EN, 90, Action.SetTimer(5400)),
+            listOf("Mets une minuterie de 23 heures", Lang.FR, 23, Action.SetTimer(82800)),
+            listOf("Mets une minuterie de 1 heure 30 minutes", Lang.FR, 30, Action.SetTimer(5400)),
+            listOf("Mets une minuterie de 90 minutes", Lang.FR, 90, Action.SetTimer(5400)),
+            listOf("Time my eggs please", Lang.EN, 4, Action.SetTimer(240)))) {
+            val actions = FakeActions()
+            TurnRunner(FakeModel(ModelOutcome.Calls(listOf(call("set_timer", "minutes" to min)))), actions, FakeView(), Confirmations(), false,
+                asked = setOf(ToolName.SET_TIMER), newId = { "t${++ids}" }, heard = TurnWords.of(said as String, java.time.ZonedDateTime.now(), lang as Lang)).run()
+            assertEquals(said, listOf(ran), actions.ran)
+        }
+    }
+
+    @Test fun aCorrectionAfterMinutesAndSecondsTakesTheSecondsPlace() = runBlocking {
+        // fix-review-143-rc2-e (3): "2 minutes 30, no, 45" ran 45 minutes over the model's call; it means 2 minutes 45.
+        for ((said, lang, min, ran) in listOf(
+            listOf("Set a timer for 2 minutes 30, no, 45", Lang.EN, 45, Action.SetTimer(165)),
+            listOf("Set a timer for 1 hour 20, no, 30", Lang.EN, 30, Action.SetTimer(5400)),
+            listOf("Mets une minuterie de 2 minutes 30, non, 45", Lang.FR, 45, Action.SetTimer(165)),
+            listOf("Set a timer for 10 minutes, no, 15", Lang.EN, 15, Action.SetTimer(900)))) {
+            val actions = FakeActions()
+            TurnRunner(FakeModel(ModelOutcome.Calls(listOf(call("set_timer", "minutes" to min)))), actions, FakeView(), Confirmations(), false,
+                asked = setOf(ToolName.SET_TIMER), newId = { "t${++ids}" }, heard = TurnWords.of(said as String, java.time.ZonedDateTime.now(), lang as Lang)).run()
+            assertEquals(said, listOf(ran), actions.ran)
+        }
+        // A seconds part past 59 isn't read whole: the model's call runs.
+        assertEquals(null, OwnTimerPhrases.route("Set a timer for 2 minutes 30, no, 75", emptyList(), emptyList()))
+    }
+
+    @Test fun aTimerRunsForTheWholeLengthYouSaid() = runBlocking {
+        // review-143-rc2-d items 1 and 2: Robot read only part of these lengths and put it over the model's (a correction, minutes and
+        // seconds, a decimal). Each runs the whole length; words Robot can't read whole leave the call's length, and no number is a name.
+        for ((said, lang, arg, n, ran) in listOf(
+            listOf("Set a timer for 10 minutes, no, 15", Lang.EN, "minutes", 15, 900L),
+            listOf("Set a timer for 10 minutes, no, 15 minutes", Lang.EN, "minutes", 15, 900L),
+            listOf("Set a timer for 2 minutes 30", Lang.EN, "seconds", 150, 150L),
+            listOf("Set a timer for 1 hour 20", Lang.EN, "minutes", 80, 4800L),
+            listOf("Set a timer for 1.5 hours", Lang.EN, "minutes", 90, 5400L),
+            listOf("Set a timer for an hour and a half", Lang.EN, "minutes", 90, 5400L),
+            listOf("Set a timer for 1 hour twenty", Lang.EN, "minutes", 80, 4800L),
+            listOf("Set a timer for 23 hours", Lang.EN, "minutes", 23, 82800L),
+            listOf("Mets une minuterie de 10 minutes, non, 15", Lang.FR, "minutes", 15, 900L),
+            listOf("Mets une minuterie de 2 minutes 30", Lang.FR, "seconds", 150, 150L),
+            listOf("Mets une minuterie de 1 heure 20", Lang.FR, "minutes", 80, 4800L),
+            listOf("Mets une minuterie de 1,5 heure", Lang.FR, "minutes", 90, 5400L),
+            listOf("Mets une minuterie d'une heure et demie", Lang.FR, "minutes", 90, 5400L),
+            listOf("Mets une minuterie de 23 heures", Lang.FR, "minutes", 23, 82800L))) {
+            val actions = FakeActions()
+            TurnRunner(FakeModel(ModelOutcome.Calls(listOf(call("set_timer", arg as String to n)))), actions, FakeView(), Confirmations(), false,
+                asked = setOf(ToolName.SET_TIMER), newId = { "t${++ids}" }, heard = TurnWords.of(said as String, java.time.ZonedDateTime.now(), lang as Lang)).run()
+            assertEquals(said, listOf(Action.SetTimer(ran as Long)), actions.ran)
+        }
     }
 
     private val justOpen = RobotSettings().let { it.copy(approvals = it.approvals + (ToolName.OPEN_APP to Approval.AUTO)) }

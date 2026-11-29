@@ -35,6 +35,7 @@ import app.heyrobot.sys.KeystoreSecret
 import app.heyrobot.sys.Paths
 import app.heyrobot.sys.RestoreFiles
 import app.heyrobot.sys.SecretKeys
+import app.heyrobot.sys.SoftSecretKeys
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,7 +51,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowStatFs
 import java.io.File
-import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 
 /**
@@ -70,16 +70,7 @@ class BackupConnectionsRoundTripTest {
     private val before = KeystoreSecret.keys
     private val logged = mutableListOf<String>()
 
-    private class FakeKeystore : SecretKeys {
-        val held = HashMap<String, SecretKey>()
-        override fun get(alias: String): SecretKey? = held[alias]
-        override fun create(alias: String): SecretKey = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey().also { held[alias] = it }
-        override fun delete(alias: String) {
-            held.remove(alias)
-        }
-    }
-
-    private var keystore = FakeKeystore()
+    private var keystore = SoftSecretKeys()
 
     private val ha = Connection("c-ha1234", ConnKind.HOME_ASSISTANT, "Home Assistant", ConnUrl.parse("https://home.tail1234.ts.net")!!,
         auth = ConnAuth.Bearer, where = ConnWhere.HOME, answers = mapOf("https://home.tail1234.ts.net" to ConsentAnswer.ALLOW),
@@ -119,7 +110,7 @@ class BackupConnectionsRoundTripTest {
     private fun newPhone() {
         File(Paths.dir(ctx), "connections.json").delete()
         File(Paths.dir(ctx), "connections").deleteRecursively()
-        keystore = FakeKeystore()
+        keystore = SoftSecretKeys()
         KeystoreSecret.keys = keystore
     }
 
@@ -289,7 +280,7 @@ class BackupConnectionsRoundTripTest {
         assertTrue(ConnKeys.save(ctx, ntfy.id, ntfyKey))
         val file = backup(setOf(BackupCategory.CONNECTIONS) + BackupCategory.covers(BackupCategory.KEYS))
         fun failing(allowed: Int) = object : SecretKeys {
-            val inner = FakeKeystore()
+            val inner = SoftSecretKeys()
             var left = allowed
             override fun get(alias: String): SecretKey? = inner.get(alias)
             override fun create(alias: String): SecretKey = if (left-- > 0) inner.create(alias) else throw java.security.KeyStoreException("no")

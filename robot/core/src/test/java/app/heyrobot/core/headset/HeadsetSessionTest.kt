@@ -148,8 +148,8 @@ class HeadsetSessionTest {
             SessionEvent.FollowUpExpired)
         assertEquals(listOf(SessionEffect.SetCommunication(budsSco), SessionEffect.PinOutput(budsSco), SessionEffect.StartTimer(TimerKind.ROUTE, 3_000)), fx[0])
         assertEquals(listOf(SessionEffect.CancelTimers, SessionEffect.RouteLogged(MicRoute.SCO, 700), SessionEffect.Chime,
-            SessionEffect.Listen(CaptureSource.VOICE_COMMUNICATION, MicRoute.SCO)), fx[1])
-        assertEquals(emptyList<SessionEffect>(), fx[2])
+            SessionEffect.Listen(CaptureSource.VOICE_COMMUNICATION, MicRoute.SCO), SessionEffect.StartTimer(TimerKind.LISTEN, HeadsetSessionMachine.LISTEN_TIMEOUT_MS)), fx[1])
+        assertEquals(listOf(SessionEffect.CancelTimers), fx[2])
         assertEquals(listOf(SessionEffect.Chime, SessionEffect.Listen(CaptureSource.VOICE_COMMUNICATION, MicRoute.SCO), SessionEffect.StartTimer(TimerKind.FOLLOW_UP, 6_000)), fx[3])
         assertEquals(listOf(SessionEffect.CancelTimers, SessionEffect.StopListening, SessionEffect.ClearCommunication, SessionEffect.PinOutput(null), SessionEffect.End(EndWhy.DONE)), fx[4])
         assertEquals(SessionPhase.ENDED, st.phase)
@@ -173,7 +173,7 @@ class HeadsetSessionTest {
         assertTrue(st.fellBack)
         assertEquals(listOf(SessionEffect.CancelTimers, SessionEffect.RouteFailed(RouteFail.TIMEOUT, true), SessionEffect.ClearCommunication,
             SessionEffect.PinOutput(budsA2dp), SessionEffect.Say(RoutePlanner.ON_PHONE), SessionEffect.Chime,
-            SessionEffect.Listen(CaptureSource.VOICE_RECOGNITION, MicRoute.PHONE)), fx[1])
+            SessionEffect.Listen(CaptureSource.VOICE_RECOGNITION, MicRoute.PHONE), SessionEffect.StartTimer(TimerKind.LISTEN, HeadsetSessionMachine.LISTEN_TIMEOUT_MS)), fx[1])
         // Fallback off: it says so and ends.
         val (st2, fx2) = run(SessionEvent.Begin(RouteDecision.Plan(sco)), SessionEvent.RouteTimeout, settings = s.copy(fallbackToPhoneMic = false))
         assertEquals(SessionPhase.ENDED, st2.phase)
@@ -210,12 +210,12 @@ class HeadsetSessionTest {
     @Test fun buttonsDuringASession() {
         val listening = run(SessionEvent.Begin(RouteDecision.Plan(sco)), SessionEvent.RouteUp(budsMic, 500)).first
         val busy = run(SessionEvent.Heard(false), start = listening).first
-        // Stop talking: she stops, and the follow-up window comes when the voice reports it ended.
-        assertEquals(listOf(SessionEffect.StopSpeech), HeadsetSessionMachine.on(busy, SessionEvent.Button(ButtonAction.STOP_SPEAKING), s).second)
+        // Stop talking (polish-car-3 C-3.1, the user's pick, 21 Nov 2026): the answer, its turn and the session end; no follow-up.
+        assertEquals(listOf(SessionEffect.CancelTimers, SessionEffect.StopSpeech, SessionEffect.StopListening, SessionEffect.CancelTurn, SessionEffect.ClearCommunication, SessionEffect.PinOutput(null), SessionEffect.End(EndWhy.BY_YOU)), HeadsetSessionMachine.on(busy, SessionEvent.Button(ButtonAction.STOP_SPEAKING), s).second)
         // Stop and listen: a new question at once.
         val (l2, fx) = HeadsetSessionMachine.on(busy, SessionEvent.Button(ButtonAction.STOP_AND_LISTEN), s)
         assertEquals(SessionPhase.LISTENING, l2.phase)
-        assertEquals(listOf(SessionEffect.StopSpeech, SessionEffect.Chime, SessionEffect.Listen(CaptureSource.VOICE_COMMUNICATION, MicRoute.SCO)), fx)
+        assertEquals(listOf(SessionEffect.StopSpeech, SessionEffect.Chime, SessionEffect.Listen(CaptureSource.VOICE_COMMUNICATION, MicRoute.SCO), SessionEffect.StartTimer(TimerKind.LISTEN, HeadsetSessionMachine.LISTEN_TIMEOUT_MS)), fx)
         assertEquals(listOf(SessionEffect.StopSpeech, SessionEffect.Repeat), HeadsetSessionMachine.on(busy, SessionEvent.Button(ButtonAction.REPEAT), s).second)
         assertEquals(listOf(SessionEffect.Next), HeadsetSessionMachine.on(busy, SessionEvent.Button(ButtonAction.NEXT), s).second)
         // Stop listening ends the session and releases the route.
@@ -237,7 +237,7 @@ class HeadsetSessionTest {
         val (st, fx) = run(SessionEvent.Begin(RouteDecision.Plan(p)))
         assertEquals(SessionPhase.LISTENING, st.phase)
         assertEquals(listOf(SessionEffect.PinOutput(usb), SessionEffect.RouteLogged(MicRoute.USB, 0), SessionEffect.Chime,
-            SessionEffect.Listen(CaptureSource.VOICE_RECOGNITION, MicRoute.USB)), fx[0])
+            SessionEffect.Listen(CaptureSource.VOICE_RECOGNITION, MicRoute.USB), SessionEffect.StartTimer(TimerKind.LISTEN, HeadsetSessionMachine.LISTEN_TIMEOUT_MS)), fx[0])
         // Ending it touches no communication device.
         assertFalse(SessionEffect.ClearCommunication in HeadsetSessionMachine.on(st, SessionEvent.Button(ButtonAction.STOP_LISTENING), s).second)
     }
@@ -246,8 +246,8 @@ class HeadsetSessionTest {
         val wake = (RoutePlanner.plan(EntryKind.ASSIST, listOf(carA2dp, carSco), DeviceMemory(), s, false, car = carA2dp, wakeInCar = true) as RouteDecision.Plan).plan
         val (st, fx) = run(SessionEvent.Begin(RouteDecision.Plan(wake)), SessionEvent.Heard(false), SessionEvent.ReplyDone)
         assertEquals(listOf(SessionEffect.PinOutput(carSco), SessionEffect.RouteLogged(MicRoute.PHONE, 0), SessionEffect.Chime,
-            SessionEffect.Listen(CaptureSource.VOICE_RECOGNITION, MicRoute.PHONE)), fx[0])
-        assertEquals(listOf(SessionEffect.SetCommunication(carSco)), fx[1])
+            SessionEffect.Listen(CaptureSource.VOICE_RECOGNITION, MicRoute.PHONE), SessionEffect.StartTimer(TimerKind.LISTEN, HeadsetSessionMachine.LISTEN_TIMEOUT_MS)), fx[0])
+        assertEquals(listOf(SessionEffect.CancelTimers, SessionEffect.SetCommunication(carSco)), fx[1])
         // After the answer the car's media comes back while Robot listens for a follow-up on the phone.
         assertEquals(SessionEffect.ClearCommunication, fx[2].first())
         assertEquals(SessionPhase.FOLLOW_UP, st.phase)

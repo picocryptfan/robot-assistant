@@ -46,11 +46,19 @@ object StepRouter {
         if (TRAVEL.any { t.contains(" $it ") }) return true
         // fix-routing-1.4-c (review L2): "how long until golden" is the page's when its line names a duration.
         if (NOW_ASKED.any { t.contains(" $it ") } && StepTime.seconds(line) == null) return true
-        if (app.heyrobot.core.ToolRouter.asked(q).none { it in PLACES }) return false
+        if (!toAPlace(q)) return false
         if (placeOnTheLine(t, line)) return true
         val on = ReadRouter.fold(line).split(' ').map(::stem).toSet()
         val rest = t.trim().split(' ').filter { it.isNotEmpty() && stem(it) !in on && it !in SHAPES }
-        return rest.isNotEmpty() && app.heyrobot.core.ToolRouter.asked(rest.joinToString(" ")).any { it in PLACES }
+        return rest.isNotEmpty() && toAPlace(rest.joinToString(" "))
+    }
+
+    /** The maps, an app or the flashlight by ToolRouter's words; fix-step-ask-lows (review-fix-batch-19 L4): "where are"
+     *  and « où sont » ask as "where is" and « où est » do ("where are the nearest pharmacies" is a maps ask).
+     *  fix-cr-14c-steps (c14c-D1): fold makes "where's" "where s", which ToolRouter reads neither as "wheres" nor "where is". */
+    private fun toAPlace(q: String): Boolean {
+        val t = " ${ReadRouter.fold(q)} ".replace(" where are ", " where is ").replace(" where s ", " where is ").replace(" ou sont ", " ou est ")
+        return app.heyrobot.core.ToolRouter.asked(t.trim()).any { it in PLACES }
     }
 
     /** fix-routing-1.4-c (review-fix-routing-1.4-b M1): a where/où ask about words the line has after at/to/from or
@@ -60,7 +68,7 @@ object StepRouter {
      *  (« Branche le câble au port USB », « Range la boîte au garage »), so only before a name (« au Canadian Tire ») or a
      *  shop's kind (« à l'épicerie »); chez always. Unclear stays on the page: reading the line back beats leaving for maps. */
     private fun placeOnTheLine(t: String, line: String): Boolean {
-        val fr = t.contains(" ou est ")
+        val fr = t.contains(" ou est ") || t.contains(" ou sont ") // fix-step-ask-lows (review-fix-batch-19 L4)
         if (!fr && WHERE.none { t.contains(" $it ") }) return false
         val asked = t.trim().split(' ').filter { it.isNotEmpty() && it !in SHAPES && it !in ARTICLES }.map(::stem).toSet()
         val cased = java.text.Normalizer.normalize(line, java.text.Normalizer.Form.NFC).split(WORD_GAP).filter { it.isNotEmpty() }
@@ -71,31 +79,40 @@ object StepRouter {
             if (stem(w[i]) !in asked) continue
             var j = i - 1
             while (j >= 0 && raw[j] !in at && (w[j] in ARTICLES || stem(w[j]) in asked)) j--
-            if (j >= 0 && raw[j] in at && (raw[j] !in TO_FR || namesAPlace(cased, w, j + 1))) return true
+            if (j >= 0 && raw[j] in at && (raw[j] == "chez" || namesAPlace(cased, raw, w, j + 1, !fr))) return true // l10n: not text (words on a page)
         }
         return false
     }
     private val WHERE = listOf("where is", "where s", "wheres", "where are") // l10n: not text (words Robot hears)
     private val AT_EN = setOf("at") // l10n: not text (words on a page)
     private val AT_FR = setOf("à", "au", "aux", "chez") // l10n: not text (words on a page)
-    private val TO_FR = setOf("à", "au", "aux") // l10n: not text (words on a page)
     /** review-batch-19 M1: after à/au/aux, a place is a name (a capital, then lower case: « Canadian Tire », not « USB ») or
-     *  a shop's kind; the first word past the articles decides. */
-    private fun namesAPlace(cased: List<String>, w: List<String>, from: Int): Boolean {
+     *  a shop's kind; the first word past the articles decides ([en]: "at", where the shop's word may come up to three
+     *  words on, "the nearest hardware store"). fix-step-ask-lows (review-fix-batch-19 L1): "at" too, and a name only on a
+     *  line that sends you out (« Achète des vis au Canadian Tire »), so « Branche le câble au Raspberry Pi » and "Plug it
+     *  in at the TV" stay on the page. L2: « marché » only with its accent (« la marche » is a stair), no « caisse ». */
+    private fun namesAPlace(cased: List<String>, raw: List<String>, w: List<String>, from: Int, en: Boolean): Boolean {
         var k = from
         while (k < w.size && w[k] in ARTICLES) k++
         if (k >= w.size) return false
+        val shop = if (en) (k until minOf(k + 3, w.size)).any { stem(w[it]) in SHOPS_EN } else w[k] in SHOPS_FR || raw[k] == "marché" // l10n: not text (words on a page)
         val c = cased[k]
-        return w[k] in SHOPS_FR || c.length > 1 && c[0].isUpperCase() && c[1].isLowerCase()
+        return shop || c.length > 1 && c[0].isUpperCase() && c[1].isLowerCase() && w.any { it in ERRANDS }
     }
-    private val SHOPS_FR = setOf("epicerie", "pharmacie", "quincaillerie", "depanneur", "magasin", "supermarche", "marche", // l10n: not text (words on a page)
-        "boulangerie", "boucherie", "fruiterie", "banque", "caisse", "clinique", "hopital", "bibliotheque", "librairie", "ecocentre") // l10n: not text (words on a page)
-    private val WORD_GAP = Regex("""[-‐‑–—'’`«»"“”.,!?;:()\u00A0\u202F\s]+""")
+    private val SHOPS_FR = setOf("epicerie", "pharmacie", "quincaillerie", "depanneur", "magasin", "supermarche", // l10n: not text (words on a page)
+        "boulangerie", "boucherie", "fruiterie", "banque", "clinique", "hopital", "bibliotheque", "librairie", "ecocentre") // l10n: not text (words on a page)
+    private val SHOPS_EN = setOf("store", "shop", "pharmacy", "drugstore", "grocery", "supermarket", "market", "bakery", // l10n: not text (words on a page)
+        "butcher", "bank", "library", "hospital", "clinic", "mall", "depot") // l10n: not text (words on a page)
+    /** A line's verb that sends you out, folded: buy, get, pick up, « achète », « prends », « va ». */
+    private val ERRANDS = setOf("buy", "purchase", "get", "pick", "shop", "go", "head", "stop", "drop", "return", "rent", // l10n: not text (words on a page)
+        "achete", "acheter", "achetez", "prends", "prendre", "prenez", "va", "vas", "allez", "aller", "apporte", "apportez", // l10n: not text (words on a page)
+        "rapporte", "rapportez", "procure", "procurez", "arrete", "arretez") // l10n: not text (words on a page)
+    internal val WORD_GAP = Regex("""[-‐‑–—'’`«»"“”.,!?;:()\u00A0\u202F\s]+""")
     private val ARTICLES = setOf("the", "a", "an", "my", "your", "le", "la", "les", "l", "un", "une", "des", "du", "ma", "mon", "ta", "ton") // l10n: not text (words on a page)
 
     private fun stem(w: String) = if (w.length > 3) w.removeSuffix("s") else w
     /** A question's shape, not a place: "where is …", "which direction …", « où est … » ([leavesThePage]). */
-    private val SHAPES = setOf("where", "wheres", "s", "is", "which", "direction", "ou", "est") // l10n: not text (words Robot hears)
+    private val SHAPES = setOf("where", "wheres", "s", "is", "are", "which", "direction", "ou", "est", "sont") // l10n: not text (words Robot hears)
     private val NOW_ASKED = listOf("how long until", "how long till", "how long til", "how long since", "how much longer until", "d ici") // l10n: not text (words Robot hears)
 
     /** fix-train-14 (phone-train-14, step-by-step 4): a question shaped like one for the page that no line answers and
@@ -114,7 +131,7 @@ object StepRouter {
         if (FROM_NOW.any { t.contains(" $it ") }) return true
         // review-batch-14-rest's M3: CORE holds the maps, open app and the flashlight; a trip is no page question. Only
         // with a destination (review-batch-14-rest-b): "which way does the blade go" and "drive the screw in" are steps'.
-        return TRAVEL.any { t.contains(" $it ") } || app.heyrobot.core.ToolRouter.asked(q).any { it in PLACES }
+        return TRAVEL.any { t.contains(" $it ") } || toAPlace(q)
     }
 
     private val PLACES = setOf(app.heyrobot.core.ToolName.MAPS_SEARCH, app.heyrobot.core.ToolName.MAPS_NAVIGATE,

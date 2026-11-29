@@ -33,7 +33,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.showSettings
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -66,7 +66,7 @@ class VoiceSettingsTest {
         rule.onRow("Voice").performClick()
         rule.inDialog("Example Speech Engine").assertExists()
         rule.onNodeWithText("GrapheneOS", substring = true).assertDoesNotExist()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("voice_choice_engine")
     }
 
@@ -85,7 +85,7 @@ class VoiceSettingsTest {
         rule.scrollToText(row)
         rule.onRow(row).performClick()
         rule.onNode(isDialog()).assertExists()
-        assertEquals(row, emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems(row)
         rule.inDialog(choice).performClick()
         rule.onNode(isDialog()).assertDoesNotExist()
     }
@@ -113,12 +113,12 @@ class VoiceSettingsTest {
 
     @Test fun theRowsAreLabelledAndTheToolsOpen() {
         open()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.onNodeWithText("Download voice models").assertExists()
         rule.onNodeWithText("Open").performClick()
         for (t in listOf("Test the voice", "Test voice speed", "Barge-in test", "Transcription check", "Voice log")) {
             rule.scrollToText(t)
-            assertEquals(t, emptyList<String>(), rule.touchTargetProblems())
+            rule.assertNoTouchProblems(t)
             rule.onRow(t).performClick()
         }
         assertEquals(listOf("openPage ${Page.Settings(SettingsRoutes.MODEL)}", "speakTest", "voiceBench", "openPage ${Page.Settings(SettingsRoutes.BARGE_IN)}",
@@ -151,7 +151,7 @@ class VoiceSettingsTest {
     @Test @Config(fontScale = 2f)
     fun atTwiceTheTextSize() {
         open()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("voice_font200")
     }
 
@@ -172,7 +172,7 @@ class VoiceSettingsTest {
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Sensibilité d\u2019interruption"))
         for (t in listOf("Tester la voix", "Tester la vitesse de la voix", "Test d\u2019interruption", "Vérification de la transcription", "Journal vocal")) {
             rule.scrollToText(t)
-            assertEquals(t, emptyList<String>(), rule.touchTargetProblems())
+            rule.assertNoTouchProblems(t)
         }
         rule.scrollToText("revient au meilleur mode pour les questions", substring = true)
     }

@@ -102,9 +102,7 @@ object TodayGlances {
     @Volatile private var restingAt = NOT_RESTING
 
     /** The home settings' file as it is: a change to it is a new stamp (time and size; a stat, not a read). */
-    private fun stamp(ctx: Context): Long = try {
-        HomeSettingsStore.file(ctx).let { it.lastModified() xor (it.length() shl 40) }
-    } catch (_: Exception) { 0L }
+    private fun stamp(ctx: Context): Long = try { HomeSettingsStore.stamp(ctx) } catch (_: Exception) { 0L }
 
     /**
      * today-fix-c 7: a screen, unlock or date event. With Today off and everything drawn and cancelled for these settings,

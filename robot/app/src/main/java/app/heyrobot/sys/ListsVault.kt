@@ -9,6 +9,7 @@ import android.content.Intent
 import android.os.UserManager
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import app.heyrobot.core.RLog
+import app.heyrobot.core.fileStamp
 import app.heyrobot.core.lists.ItemBy
 import app.heyrobot.core.lists.ItemHow
 import app.heyrobot.core.lists.JournalAppend
@@ -784,7 +785,7 @@ object ListsSettingsStore {
     /** The lock every write of the file takes (Settings › Lists now, a restore's finish in LS7), so each writes over the file as it is. */
     fun lock(ctx: Context): File = File(Paths.dir(ctx), "lists_settings.lock") // l10n: not text (a file name)
 
-    private fun stamp(f: File): Long = if (f.isFile) f.lastModified() * 31 + f.length() else 0L
+    private fun stamp(f: File): Long = fileStamp(f)
 
     /** The file as read (the defaults when there is none; a damaged or newer one with both lock switches off). */
     fun read(ctx: Context): ListsSettingsFile {

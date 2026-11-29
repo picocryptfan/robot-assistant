@@ -190,7 +190,7 @@ class EverydayCorpusTest {
 
     @Test fun everyRouterReadsTheCorpusAsBeforeTheEverydaySet() {
         val phrases = corpus()
-        assertEquals(1_914, phrases.size)
+        assertEquals(1_922, phrases.size)
         val lines = phrases.map { t -> (listOf(t) + row(t)).joinToString("\t") }
         val base = javaClass.getResourceAsStream("/routing/baseline-everyday.tsv")
         if (base == null) {

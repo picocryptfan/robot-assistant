@@ -282,10 +282,11 @@ object ToolSpecs {
             ToolParam("to", "string", "Unit to convert to, or omit", false),
         )),
         // 1.5, Robot to Robot (L7): three parameters (ToolSpec.MAX_PARAMS); the app reads the details by code (core LinkAsk).
-        ToolSpec(ToolName.ASK_ROBOT, "Ask a paired person's Robot when they're free, or propose or cancel a plan with them.", listOf(
+        // r2r-msg-1: `request` names every kind LinkAskKind sends; the description stays short (PromptTest's 240-token cap).
+        ToolSpec(ToolName.ASK_ROBOT, "Ask or tell a paired person's Robot something.", listOf(
             ToolParam("person", "string", "Whose Robot, e.g. Sam", true, "Whose Robot"),
-            ToolParam("request", "string", "free_busy, plan or cancel_plan", true),
-            ToolParam("details", "string", "When, e.g. Friday evening; for a plan its title and up to 3 times", true, "When, and a plan's title"),
+            ToolParam("request", "string", "free_busy, plan, cancel_plan, eta, reminder, question or contact", true),
+            ToolParam("details", "string", "When, e.g. Friday; a plan's title and up to 3 times; a question", true, "When, a plan, a question"),
         )),
     ) + BrowserCalls.SPEC + TermuxCalls.SPECS
 
@@ -340,7 +341,10 @@ sealed class Action {
         override val confirmText: Phrase? get() = null
     }
 
-    data class SetTimer(val seconds: Long) : Worded() {
+    /** fix-known-fail-143-b: [name] what the timer is for in your own words ("eggs"; "" none), never the model's (set_timer has no
+     *  name: OwnTimerPhrases.keep reads it), kept by Robot's own timers. Unnamed, it prints as it did before. */
+    data class SetTimer(val seconds: Long, val name: String = "") : Worded() {
+        override fun toString(): String = if (name.isEmpty()) "SetTimer(seconds=$seconds)" else "SetTimer(seconds=$seconds, name=$name)" // l10n: not text (debug form)
         override val tool get() = ToolName.SET_TIMER
         override fun summary() = ToolStrings.setTimer("duration" to Arg.Seconds(seconds))
     }
@@ -361,7 +365,7 @@ sealed class Action {
 
     /**
      * [nearest]: "the nearest/closest …" (0.4.0): with Settings › Actions › "Find the nearest place online" allowing it, Robot
-     * finds the closest one with OpenStreetMap and opens Organic Maps' route to it (Nearby); otherwise the search, as before.
+     * finds the closest one with OpenStreetMap and opens it in your maps app (Nearby); otherwise the search, as before.
      * [consent]: the first-use card's answer it carries (Nearby.prepare), kept when it runs.
      */
     data class MapsSearch(val query: String, val nearest: Boolean = false, val consent: NearestConsent? = null) : Worded() {
@@ -372,9 +376,10 @@ sealed class Action {
 
     /**
      * Organic Maps can't route to a name: this opens a search for [destination], and you pick it and tap Route; or, for the
-     * [nearest] one, the route to the closest place OpenStreetMap knows ([MapsSearch.nearest]).
+     * [nearest] one, the route to the closest place OpenStreetMap knows ([MapsSearch.nearest]). [drive] (D19-2): the place you
+     * said in car mode, so Google Maps starts its route to the first match (C-8.3); typed or the model's, a search.
      */
-    data class MapsNavigate(val destination: String, val nearest: Boolean = false, val consent: NearestConsent? = null) : Worded() {
+    data class MapsNavigate(val destination: String, val nearest: Boolean = false, val consent: NearestConsent? = null, val drive: Boolean = false) : Worded() {
         override val tool get() = ToolName.MAPS_NAVIGATE
         override fun summary() = if (nearest) Nearby.describeText(destination) else when (SavedPlace.of(destination)) {
             // 1.1, D4: the route to your saved Home or Work.
@@ -472,22 +477,25 @@ sealed class Action {
      * [alert], a dated reminder ("remind me to … on the 20th"): the event carries an alert (EventPlan.alertAt), and its card
      * always asks first (AskWhy.REMINDER).
      */
-    data class AddEvent(val title: String, val whenText: String, val minutes: Int? = null, val plan: EventPlan? = null, val alert: Boolean = false) : Worded() {
+    data class AddEvent(val title: String, val whenText: String, val minutes: Int? = null, val plan: EventPlan? = null, val alert: Boolean = false,
+        val reminder: Boolean = false) : Worded() {
         override val tool get() = ToolName.ADD_EVENT
+        // check-polish-rem-6 finding 3: [reminder], set only by Robot's own reminder paths (never in the tool's schema), makes it free.
+        companion object { const val REMINDER = "robot_reminder" } // l10n: not text (an internal argument)
         override fun summary(): Phrase {
             val p = plan ?: return ToolStrings.addEventAsSaid("title" to title, "when" to whenText)
-            if (p.repeat != null) return if (p.calendarName != null) ToolStrings.addRepeatTo("title" to title, "when" to EventText.whenText(p), "calendar" to p.calendarName)
-                else ToolStrings.addRepeatInApp("title" to title, "when" to EventText.whenText(p))
+            if (p.repeat != null) return if (p.calendarName != null) ToolStrings.addRepeatTo("title" to title, "when" to EventText.whenText(p), "calendar" to EventText.calendarName(p.calendarName))
+                else ToolStrings.addRepeatInAppSet("title" to title, "first" to EventText.spanText(p.start, p.end, p.allDay, p.currentYear), "repeat" to p.repeat.text())
             val span = EventText.spanText(p.start, p.end, p.allDay, p.currentYear)
             val alertAt = p.alertAt?.let { EventText.clock(it.hour, it.minute) }
             return when {
-                p.calendarName != null && alertAt != null -> ToolStrings.addEventToAlert("title" to title, "when" to span, "calendar" to p.calendarName, "alert" to alertAt)
-                p.calendarName != null -> ToolStrings.addEventTo("title" to title, "when" to span, "calendar" to p.calendarName)
+                p.calendarName != null && alertAt != null -> ToolStrings.addEventToAlert("title" to title, "when" to span, "calendar" to EventText.calendarName(p.calendarName), "alert" to alertAt)
+                p.calendarName != null -> ToolStrings.addEventTo("title" to title, "when" to span, "calendar" to EventText.calendarName(p.calendarName))
                 alertAt != null -> ToolStrings.addEventInAppAlert("title" to title, "when" to span, "alert" to alertAt)
                 else -> ToolStrings.addEventInApp("title" to title, "when" to span)
             }
         }
-        override val confirmText get() = plan?.let { if (it.calendarId == null) ToolStrings.openCalendarApp() else ToolStrings.addTo("calendar" to it.calendarName) }
+        override val confirmText get() = plan?.let { if (it.calendarId == null) ToolStrings.openCalendarApp() else ToolStrings.addTo("calendar" to EventText.calendarName(it.calendarName)) }
     }
 
     /**
@@ -505,7 +513,7 @@ sealed class Action {
 
         private companion object {
             const val SHORT = 120
-            fun short(t: String) = t.replace(Regex("\\s+"), " ").trim().let { if (it.length <= SHORT) it else ToolCalls.safeTake(it, SHORT - 1).trimEnd() + "…" }
+            fun short(t: String) = Spaces.oneLine(t).let { if (it.length <= SHORT) it else ToolCalls.safeTake(it, SHORT - 1).trimEnd() + "…" }
         }
     }
 
@@ -673,16 +681,28 @@ sealed class Action {
      * [details] (read by code, core LinkAsk). [ready]: what the app resolved before the card (the pairing, your name for them,
      * exactly what goes). Its words never reach a log ([toString]).
      */
-    data class AskRobot(val person: String, val request: String, val details: String, val ready: app.heyrobot.core.link.LinkReady? = null) : Worded() {
+    data class AskRobot(val person: String, val request: String, val details: String, val ready: app.heyrobot.core.link.LinkReady? = null,
+                        val routed: app.heyrobot.core.link.LinkAskKind? = null) : Worded() {
+        /** What's asked: the router's kind ([routed], from your words) or the model's [request] (LinkAskKind.of: never a file kind). */
+        val askKind: app.heyrobot.core.link.LinkAskKind? get() = routed ?: app.heyrobot.core.link.LinkAskKind.of(request)
         override val tool get() = ToolName.ASK_ROBOT
         override fun summary() = ready?.summary ?: app.heyrobot.core.i18n.LinkStrings.askRobot("name" to person)
         override val confirmText: Phrase? get() = UiStrings.send()
+        /** A file sent by voice: a spoken yes only for the kinds FileSend.spokenYes allows (Q113); one asked for, only from the open panel; anything else, a tap. */
+        override val tapOnly: AskWhy? get() = when (askKind) {
+            app.heyrobot.core.link.LinkAskKind.FILE_SEND -> if (ready?.file?.voiceYes != true) AskWhy.FILES else null
+            app.heyrobot.core.link.LinkAskKind.FILE_ASK -> if (ready?.askYes != true) AskWhy.FILES else null
+            else -> null
+        }
         override fun toString(): String = "AskRobot(ready=${ready?.kind})" // l10n: not text (log only)
     }
 
     /** [day] in the person's words until the app reads it into a [range]. */
-    data class ReadCalendar(val day: String, val range: DayRange? = null) : Worded() {
+    /** polish-rem-5-b 1: [phoneOnly] (set only by a helper's prepare, never from a call's arguments): the vault stays shut. */
+    data class ReadCalendar(val day: String, val range: DayRange? = null, val phoneOnly: Boolean = false) : Worded() {
         override val tool get() = ToolName.READ_CALENDAR
+        // polish-rem-5-b: the routing corpora's baselines print actions; your own reads print as before the field.
+        override fun toString() = "ReadCalendar(day=$day, range=$range" + (if (phoneOnly) ", phoneOnly=true)" else ")") // l10n: not text (debug form)
         override fun summary() = ToolStrings.checkCalendar("when" to (range?.let { EventText.rangeText(it) } ?: Phrase.plain(day)))
     }
 
@@ -763,6 +783,10 @@ data class EventPlan(
     val alertAt: ZonedDateTime? = null,
     /** 1.4.2: how it repeats (RepeatWords); null: once. [start] is its first occurrence. */
     val repeat: Repeat? = null,
+    /** polish-rem-2: an alert was asked for but its time had passed: none is set, and Robot's line says so. */
+    val alertPassed: Boolean = false,
+    /** check-polish-rem-6 finding 3: Robot's own reminder ([Action.AddEvent.reminder]), so it goes in free (EventAlert.free). */
+    val reminder: Boolean = false,
 )
 
 sealed class ParsedCall {
@@ -780,7 +804,8 @@ sealed class ParsedCall {
 }
 
 /** A tool call as the model produced it: a name and loosely typed arguments. */
-data class RawToolCall(val name: String, val args: Map<String, Any?>)
+/** [routed]: ask_robot's kind as LinkRouter read your words (the panel's own call only, never read from [args]; Turn drops it from a model's). */
+data class RawToolCall(val name: String, val args: Map<String, Any?>, val routed: app.heyrobot.core.link.LinkAskKind? = null)
 
 object Durations {
     const val MAX_TIMER_S = 24 * 3600L
@@ -891,7 +916,8 @@ object ToolCalls {
                 val m = minutes.value
                 if (m != null && (m % 1.0 != 0.0 || m < 1 || m > MAX_EVENT_MINUTES)) return bad(ToolStrings.durationRange("max" to MAX_EVENT_MINUTES.toString()))
                 // 1.1: a dated reminder's alert (the panel's own call from your words; a model's only adds a card).
-                ParsedCall.Ok(Action.AddEvent(title, whenText, m?.toInt(), alert = bool(a["alert"]) == true))
+                ParsedCall.Ok(Action.AddEvent(title, whenText, m?.toInt(), alert = bool(a["alert"]) == true,
+                    reminder = bool(a["alert"]) == true && bool(a[Action.AddEvent.REMINDER]) == true))
             }
             // Empty: "go get Jarvis" with nothing to summarise opens the app without text.
             // 1.0.0: [helper] names one of your helpers by id (the panel's hand-off to the one you called); the app it opens is
@@ -903,7 +929,7 @@ object ToolCalls {
                 textArg(a, MAX_NAME, "day", "date", "when", "time", "days")))
             ToolName.REMEMBER -> {
                 val text = longArg(a, MemoryLimits.MAX_CHARS, "text", "fact", "memory", "what", "content", "note")
-                    ?.replace(Regex("\\s+"), " ")?.trim() ?: return required("text")
+                    ?.replace(Spaces.RUN, " ")?.trim() ?: return required("text")
                 val kind = when (textArg(a, MAX_NAME, "kind", "type")?.lowercase(Locale.ROOT)) {
                     "preference", "pref", "preferences" -> MemoryKind.PREFERENCE
                     else -> if (MemoryCommands.prefers(text)) MemoryKind.PREFERENCE else MemoryKind.FACT
@@ -954,7 +980,7 @@ object ToolCalls {
             ToolName.ASK_ROBOT -> {
                 val person = textArg(a, MAX_NAME, "person", "who", "name", "to", "robot", "contact") ?: return required("person")
                 val request = textArg(a, MAX_NAME, "request", "kind", "type", "what", "action") ?: return required("request")
-                ParsedCall.Ok(Action.AskRobot(person, request, longArg(a, MAX_DETAILS, "details", "detail", "when", "time", "times", "plan", "text").orEmpty()))
+                ParsedCall.Ok(Action.AskRobot(person, request, longArg(a, MAX_DETAILS, "details", "detail", "when", "time", "times", "plan", "text").orEmpty(), routed = call.routed))
             }
             // No day said: today (the person asked "what's on my calendar").
             ToolName.READ_CALENDAR -> {
@@ -997,7 +1023,7 @@ object ToolCalls {
         val t = to.trim()
         if (t.length >= 2 && (t.first() == '[' && t.last() == ']' || t.first() == '<' && t.last() == '>' || t.first() == '{' && t.last() == '}' ||
                 t.first() == '(' && t.last() == ')')) return true
-        val k = java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "").lowercase(Locale.ROOT)
+        val k = Fold.plain(t)
             .replace(Regex("[^a-z0-9]+"), " ").trim()
         return k.isEmpty() || k in PLACEHOLDER_WORDS
     }
@@ -1030,7 +1056,7 @@ object ToolCalls {
     }
 
     private fun text(v: Any?, max: Int): String? {
-        val s = raw(v)?.replace(Regex("\\s+"), " ")?.trim()?.let(::unquote)?.trim()
+        val s = raw(v)?.replace(Spaces.RUN, " ")?.trim()?.let(::unquote)?.trim()
         return s?.takeIf { it.isNotEmpty() }?.let { safeTake(it, max) }
     }
 
@@ -1082,24 +1108,31 @@ object ToolCalls {
     /** A skill tool's name in a reply (SkillSpecs: "skill_" and a slug of at most 24 characters). */
     private const val SKILL_NAME = "skill_[a-z0-9_]{1,24}" // l10n: not text (a pattern)
 
+    // 1.1, Skills phase B: a skill's tool too (core skills SkillSpecs); TurnRunner refuses one that wasn't described.
+    // Skills connections (C4): never a connection's or a hand-off's: only a skill's run makes those, and "connection (…)" is
+    // everyday English that would keep a sentence from being said.
+    private val CALL_NAMES by lazy { ToolName.entries.filter { it.group != ToolGroup.CONNECTIONS }.joinToString("|") { it.id } + "|" + SKILL_NAME }
+    private val GEMMA_CALL by lazy { Regex("""(?:<start_function_call>\s*)?call:($CALL_NAMES)\s*\{((?:<escape>.*?<escape>|[^}])*)\}(?:\s*<end_function_call>)?""", RegexOption.DOT_MATCHES_ALL) }
+    private val JSON_CALL by lazy { Regex("""\{[^{}]*"(?:name|tool|function)"\s*:\s*"($CALL_NAMES)"[^{}]*\{[^{}]*\}[^{}]*\}|\{[^{}]*"(?:name|tool|function)"\s*:\s*"($CALL_NAMES)"[^{}]*\}""") }
+    private val PLAIN_CALL by lazy { Regex("""\b($CALL_NAMES)\s*\(((?:"(?:[^"\\]|\\.)*"|'[^']*'|[^()"'])*)\)""") }
+    private val EMPTY_FENCE = Regex("```[a-zA-Z_]*\\s*```")
+    private val GEMMA_ARGS_RE = Regex(GEMMA_ARGS, RegexOption.DOT_MATCHES_ALL)
+    private val PYTHON_ARG = Regex("""(\w+)\s*=\s*("((?:[^"\\]|\\.)*)"|'([^']*)'|[^,]+)""")
+
     fun parseText(text: String): List<TextCall> {
         val out = mutableListOf<TextCall>()
-        // 1.1, Skills phase B: a skill's tool too (core skills SkillSpecs); TurnRunner refuses one that wasn't described.
-        // Skills connections (C4): never a connection's or a hand-off's: only a skill's run makes those, and "connection (…)" is
-        // everyday English that would keep a sentence from being said.
-        val names = ToolName.entries.filter { it.group != ToolGroup.CONNECTIONS }.joinToString("|") { it.id } + "|" + SKILL_NAME
         // The body runs to the first '}' outside <escape>...<escape>, so a message may contain a brace.
-        Regex("""(?:<start_function_call>\s*)?call:($names)\s*\{((?:<escape>.*?<escape>|[^}])*)\}(?:\s*<end_function_call>)?""", RegexOption.DOT_MATCHES_ALL).findAll(text).forEach { m ->
+        GEMMA_CALL.findAll(text).forEach { m ->
             out += TextCall(RawToolCall(m.groupValues[1], gemmaArgs(m.groupValues[2])), m.range)
         }
         if (out.isEmpty()) {
-            Regex("""\{[^{}]*"(?:name|tool|function)"\s*:\s*"($names)"[^{}]*\{[^{}]*\}[^{}]*\}|\{[^{}]*"(?:name|tool|function)"\s*:\s*"($names)"[^{}]*\}""").findAll(text).forEach { m ->
+            JSON_CALL.findAll(text).forEach { m ->
                 jsonCall(m.value)?.let { out += TextCall(it, m.range) }
             }
         }
         if (out.isEmpty()) {
             // A quoted value may hold parentheses (calculate's "(3*45)*1.13").
-            Regex("""\b($names)\s*\(((?:"(?:[^"\\]|\\.)*"|'[^']*'|[^()"'])*)\)""").findAll(text).forEach { m ->
+            PLAIN_CALL.findAll(text).forEach { m ->
                 out += TextCall(RawToolCall(m.groupValues[1], pythonArgs(m.groupValues[2])), m.range)
             }
         }
@@ -1121,7 +1154,7 @@ object ToolCalls {
     fun stripText(text: String, calls: List<TextCall>): String {
         var s = text
         for (c in calls.sortedByDescending { it.range.first }) s = s.removeRange(c.range)
-        return s.replace(Regex("```[a-zA-Z_]*\\s*```"), "").replace("<start_function_call>", "").replace("<end_function_call>", "").trim()
+        return s.replace(EMPTY_FENCE, "").replace("<start_function_call>", "").replace("<end_function_call>", "").trim()
     }
 
     /** ASCII keys, not \\w: on the phone (ICU) \\w is Unicode, and a French word before a colon would cut a bare value at its comma. */
@@ -1131,7 +1164,7 @@ object ToolCalls {
         val m = linkedMapOf<String, Any?>()
         // key:value pairs; values may be wrapped in <escape>...<escape> or quotes and may contain commas then. A bare
         // value runs to the next ", key:" (not the first comma), so "message:I'm late, sorry" keeps all of it.
-        val re = Regex(GEMMA_ARGS, RegexOption.DOT_MATCHES_ALL)
+        val re = GEMMA_ARGS_RE
         re.findAll(body).forEach { r ->
             val whole = r.groupValues[2]
             m[r.groupValues[1]] = when {
@@ -1146,7 +1179,7 @@ object ToolCalls {
 
     private fun pythonArgs(body: String): Map<String, Any?> {
         val m = linkedMapOf<String, Any?>()
-        Regex("""(\w+)\s*=\s*("((?:[^"\\]|\\.)*)"|'([^']*)'|[^,]+)""").findAll(body).forEach { r ->
+        PYTHON_ARG.findAll(body).forEach { r ->
             val v = r.groupValues[2].trim()
             m[r.groupValues[1]] = when {
                 v.startsWith("\"") -> r.groupValues[3]

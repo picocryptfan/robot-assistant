@@ -505,6 +505,12 @@ object BriefText {
 
 // ---------------------------------------------------------------------------------------------- brief reminders
 
+/** R-3.2: what adding to a reminder list did: [Added] gives the new list; [Full]: it already holds the most it keeps. */
+sealed interface ReminderAdd<out T> {
+    data class Added<T>(val list: List<T>) : ReminderAdd<T>
+    object Full : ReminderAdd<Nothing>
+}
+
 /** One brief reminder (`routines/reminders.json`): said in the brief of [day] and after; [readAt] once it was read. */
 data class BriefReminder(val text: String, val day: LocalDate, val readAt: Long? = null)
 
@@ -519,18 +525,32 @@ object BriefReminders {
     const val VERSION = 1
 
     /**
-     * The day a reminder said at [now] is for: "tomorrow morning" ([tomorrow]) is tomorrow; "in the morning" and "add to
-     * my brief" are the next morning's brief (today's before 5:00, else tomorrow's).
+     * The day a reminder said at [now] is for: the next morning's brief (today's before 5:00, else tomorrow's), whether
+     * it said "tomorrow morning" ([tomorrow]), "in the morning" or "add to my brief" (s02-2: "tomorrow" said after
+     * midnight is that morning).
      */
+    @Suppress("UNUSED_PARAMETER")
     fun dayFor(now: ZonedDateTime, tomorrow: Boolean): LocalDate =
-        if (!tomorrow && now.toLocalTime() < LocalTime.of(5, 0)) now.toLocalDate() else now.toLocalDate().plusDays(1)
+        if (now.toLocalTime() < LocalTime.of(5, 0)) now.toLocalDate() else now.toLocalDate().plusDays(1)
 
     /** [list] with [text] added for [day] (one line, at most [MAX_TEXT] characters; the same text once; at most [MAX]). */
-    fun add(list: List<BriefReminder>, text: String, day: LocalDate): List<BriefReminder> {
+    fun add(list: List<BriefReminder>, text: String, day: LocalDate): List<BriefReminder> =
+        when (val a = tryAdd(list, text, day)) { is ReminderAdd.Added -> a.list; ReminderAdd.Full -> list }
+
+    /**
+     * R-3.2: [add], telling a full list apart. Saying a waiting one again replaces it; read ones make room, oldest first;
+     * with [MAX] waiting it's [ReminderAdd.Full] and the list stays as it is, never by dropping one not yet said.
+     */
+    fun tryAdd(list: List<BriefReminder>, text: String, day: LocalDate): ReminderAdd<BriefReminder> {
         val t = BriefText.clean(text, MAX_TEXT)
-        if (t.isEmpty()) return list
-        val same = list.filterNot { it.readAt == null && it.text.equals(t, ignoreCase = true) }
-        return (same + BriefReminder(t, day)).takeLast(MAX)
+        if (t.isEmpty()) return ReminderAdd.Added(list)
+        val same = list.filterNot { it.readAt == null && it.text.equals(t, ignoreCase = true) }.toMutableList()
+        while (same.size >= MAX) {
+            val read = same.indexOfFirst { it.readAt != null }
+            if (read < 0) return ReminderAdd.Full
+            same.removeAt(read)
+        }
+        return ReminderAdd.Added(same + BriefReminder(t, day))
     }
 
     /**
@@ -544,15 +564,37 @@ object BriefReminders {
     fun due(list: List<BriefReminder>, today: LocalDate, zone: ZoneId): List<BriefReminder> =
         list.filter { !it.day.isAfter(today) && (it.readAt == null || readDay(it, zone) == today) }
 
-    /** The due ones marked read at [nowMs] (they stay until the end of the day). */
+    /**
+     * R-3.4: the due ones the brief says ([BriefComposer.remindersText]: the first [BriefComposer.MAX_REMINDERS], then
+     * "and N more"). The rest stay unread for the next brief.
+     */
+    fun said(list: List<BriefReminder>, today: LocalDate, zone: ZoneId): List<BriefReminder> =
+        due(list, today, zone).filter { BriefText.clean(it.text, BriefComposer.REMINDER).isNotEmpty() }.take(BriefComposer.MAX_REMINDERS)
+
+    /** The ones the brief said ([said]) marked read at [nowMs] (they stay until the end of the day). */
     fun markRead(list: List<BriefReminder>, today: LocalDate, zone: ZoneId, nowMs: Long): List<BriefReminder> {
-        val due = due(list, today, zone).toSet()
-        return list.map { if (it in due && it.readAt == null) it.copy(readAt = nowMs) else it }
+        val said = said(list, today, zone).toSet()
+        return list.map { if (it in said && it.readAt == null) it.copy(readAt = nowMs) else it }
     }
 
     /** Without the ones read before [today]. */
     fun prune(list: List<BriefReminder>, today: LocalDate, zone: ZoneId): List<BriefReminder> =
         list.filter { it.readAt == null || !readDay(it, zone).isBefore(today) }
+
+    /**
+     * R-3.3: what Settings › Routines › Morning brief lists: the waiting ones and those said today (the set [prune] keeps),
+     * so a reminder Today still shows can be found and removed there.
+     */
+    fun listed(list: List<BriefReminder>, today: LocalDate, zone: ZoneId): List<BriefReminder> = prune(list, today, zone)
+
+    /**
+     * F3: [said], the ones the brief composed ([said] at its start), marked read at [nowMs]: one removed since stays gone,
+     * one the brief didn't say stays waiting, whatever the file holds when the brief ends.
+     */
+    fun markSaid(list: List<BriefReminder>, said: Collection<BriefReminder>, today: LocalDate, nowMs: Long): List<BriefReminder> {
+        val s = said.toSet()
+        return list.map { if (it.readAt == null && !it.day.isAfter(today) && it in s) it.copy(readAt = nowMs) else it }
+    }
 
     private fun readDay(r: BriefReminder, zone: ZoneId): LocalDate = Instant.ofEpochMilli(r.readAt ?: 0).atZone(zone).toLocalDate()
 

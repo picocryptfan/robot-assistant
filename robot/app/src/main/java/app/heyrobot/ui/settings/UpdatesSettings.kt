@@ -42,6 +42,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.KeyboardType
@@ -114,6 +116,8 @@ data class UpdatesUi(
     val work: Updater.Work? = null,
     /** What to tell you about what you last asked for. */
     val message: String? = null,
+    /** 1.4.3: why the last install didn't happen, beside the Install button. */
+    val installFailed: String? = null,
     /** Settings › Apps › Special app access › Install unknown apps › Robot is on. */
     val canInstall: Boolean = false,
     /** Another app store keeps Robot's updates (Android 14): Android asks every time. */
@@ -170,7 +174,7 @@ fun UpdatesScreen(ui: UpdatesUi, a: UpdatesActions, onBack: () -> Unit) {
                 onClick = a.check,
             )
             ui.message?.let { StatusPreference(stringResource(R.string.update_status), it, Mark.WARN) }
-            if (ui.failed || ui.message != null || ui.refused != null) {
+            if (ui.failed || ui.message != null || ui.installFailed != null || ui.refused != null) {
                 PreferenceItem(stringResource(R.string.update_report), stringResource(R.string.update_report_detail), RIcons.Message,
                     onClick = a.report)
             }
@@ -287,12 +291,15 @@ private fun ReleaseRow(ui: UpdatesUi, offer: FoundRelease, a: UpdatesActions) {
                 else LinearProgressIndicator(Modifier.fillMaxWidth())
                 TextButton(onClick = a.stop, modifier = Modifier.heightIn(min = 48.dp)) { Text(UiStrings.stop().str()) }
             }
-            Updater.Work.Verifying -> {
-                Text(stringResource(R.string.update_verifying), style = MaterialTheme.typography.bodyMedium)
+            Updater.Work.Verifying, Updater.Work.Installing -> busyButton(w)?.let { b ->
+                // The line is a live region, so TalkBack says each step; the button can't be tapped and reads the same.
+                Text(stringResource(b.line), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
                 LinearProgressIndicator(Modifier.fillMaxWidth())
+                Button(onClick = {}, enabled = false, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(b.label)) }
             }
-            Updater.Work.Installing -> Text(stringResource(R.string.update_installing), style = MaterialTheme.typography.bodyMedium)
             else -> {
+                // fix-143-rc1 (review-143-rc1 L9): a live region, so TalkBack says why after "Installing…".
+                ui.installFailed?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = c.error, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
                 if (skipped) Text(stringResource(R.string.update_skipped), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 if (ui.ready) Text(stringResource(R.string.update_ready), style = MaterialTheme.typography.bodyMedium, color = c.onSurfaceVariant)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -306,6 +313,15 @@ private fun ReleaseRow(ui: UpdatesUi, offer: FoundRelease, a: UpdatesActions) {
         }
         TextButton(onClick = a.openGitHub, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.update_github)) }
     }
+}
+
+/** 1.4.3: what the Install button reads while Robot works on an install (with the line above it); null: nothing going on. */
+internal data class BusyButton(val label: Int, val line: Int)
+
+internal fun busyButton(w: Updater.Work?): BusyButton? = when (w) {
+    Updater.Work.Verifying -> BusyButton(R.string.update_checking, R.string.update_verifying)
+    Updater.Work.Installing -> BusyButton(R.string.update_install_busy, R.string.update_installing)
+    else -> null
 }
 
 /**
@@ -381,6 +397,7 @@ internal fun UpdatesRoute(snackbar: SnackbarHostState, onBack: () -> Unit, onRep
     val state by UpdateStore.state
     val work by Updater.work
     val message by Updater.message
+    val installFailed by Updater.installFailed
     var returns by remember { mutableIntStateOf(0) }
     val open = rememberOpenAndReread { returns++ }
     var facts by remember { mutableStateOf(RouteFacts()) }
@@ -408,7 +425,8 @@ internal fun UpdatesRoute(snackbar: SnackbarHostState, onBack: () -> Unit, onRep
         ready = facts.ready,
         refused = state.refusedWhy?.takeIf { offer != null && state.refusedApk == offer.apk.id }?.let { UpdateText.fail(it, lang = langs.ui) },
         work = work,
-        message = message?.render(langs),
+        message = message?.takeIf { it != installFailed }?.render(langs),
+        installFailed = installFailed?.render(langs),
         canInstall = facts.canInstall,
         otherOwner = facts.otherOwner,
         scheduleFailed = facts.scheduleFailed,

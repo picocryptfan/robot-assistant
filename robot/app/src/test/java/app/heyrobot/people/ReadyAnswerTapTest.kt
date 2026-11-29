@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.people
 
+import app.heyrobot.Repo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -9,7 +10,7 @@ import java.io.File
 
 /** review-ready-answers: what the tap reads and when it sends, read from its code (it needs a phone to run). */
 class ReadyAnswerTapTest {
-    private fun src(path: String) = File("src/main/java/app/heyrobot/$path").readText()
+    private fun src(path: String) = File(Repo.root, "app/src/main/java/app/heyrobot/$path").readText()
     private val tap by lazy { src("people/ReadyAnswerTap.kt") }
     private fun body(s: String, head: String) = s.substringAfter(head).substringBefore("\n    }\n")
 

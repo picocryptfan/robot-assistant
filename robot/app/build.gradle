@@ -23,8 +23,8 @@ android {
         // From 1.0 (a new app ID, so no earlier codes to follow): major*1000000 + minor*10000 + patch*100, plus the release
         // candidate's number (rc1 = 1) or 99 for the release itself. 1.0.0-rc1 = 1000001, 1.0.0 = 1000099, 1.0.1 = 1000199.
         // tools/bump_version.sh sets both, and makes the fastlane changelog; nothing else repeats them.
-        versionCode 1040299
-        versionName '1.4.2'
+        versionCode 2000099
+        versionName '2.0.0'
         ndk { abiFilters 'arm64-v8a' }
     }
     signingConfigs {
@@ -131,6 +131,7 @@ kotlin { compilerOptions { jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget
 configurations { robolectricRuntime }
 tasks.matching { it.name == 'testDebugUnitTest' }.configureEach { t ->
     t.inputs.files(configurations.robolectricRuntime)
+    t.inputs.dir("${rootProject.projectDir}/core/src/test/resources/bank") // BankEditorTest reads core's phrase bank
     t.systemProperty 'robolectric.offline', 'true'
     t.doFirst { t.systemProperty 'robolectric.dependency.dir', configurations.robolectricRuntime.singleFile.parentFile.absolutePath }
     def record = System.getProperty('roborazzi.record', 'false') == 'true'
@@ -194,18 +195,18 @@ dependencies {
     implementation 'androidx.core:core-ktx:1.18.0'
     implementation 'androidx.lifecycle:lifecycle-runtime-ktx:2.10.0'
     implementation 'androidx.savedstate:savedstate-ktx:1.5.0'
-    implementation 'org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0'
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:${rootProject.ext.robotCoroutines}"
 
-    testImplementation 'junit:junit:4.13.2'
-    testImplementation 'org.json:json:20180813'
+    testImplementation "junit:junit:${rootProject.ext.robotJunit}"
+    testImplementation "org.json:json:${rootProject.ext.robotOrgJson}"
 
     // UI tests (debug unit tests only; none of this is in the release APK). ui-test-manifest adds the test host activity
     // to the debug build, not exported (src/debug/AndroidManifest.xml).
-    robolectricRuntime('org.robolectric:android-all-instrumented:15-robolectric-13954326-i7') { transitive = false }
+    robolectricRuntime("org.robolectric:android-all-instrumented:${rootProject.ext.robotAndroidAll}") { transitive = false }
     debugImplementation 'androidx.compose.ui:ui-test-manifest'
     testDebugImplementation platform('androidx.compose:compose-bom:2026.06.01')
     testDebugImplementation 'androidx.compose.ui:ui-test-junit4'
-    testDebugImplementation 'org.robolectric:robolectric:4.17'
+    testDebugImplementation "org.robolectric:robolectric:${rootProject.ext.robotRobolectric}"
     testDebugImplementation 'io.github.takahirom.roborazzi:roborazzi:1.76.0'
     testDebugImplementation 'io.github.takahirom.roborazzi:roborazzi-compose:1.76.0'
     testDebugImplementation 'io.github.takahirom.roborazzi:roborazzi-junit-rule:1.76.0'

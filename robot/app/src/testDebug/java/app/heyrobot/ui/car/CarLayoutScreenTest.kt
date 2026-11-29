@@ -45,10 +45,12 @@ import app.heyrobot.ui.settings.launcherApps
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import app.heyrobot.ui.testing.touchTargetProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import androidx.compose.ui.test.SemanticsMatcher
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -120,59 +122,58 @@ class CarLayoutScreenTest {
         rule.show(dark = dark) { CarModeScreen(s, actions) }
     }
 
-    private fun noProblems() = assertEquals(emptyList<String>(), rule.touchTargetProblems())
 
     private fun close(a: Dp, b: Dp, within: Dp = 1.dp) = assertTrue("$a and $b", kotlin.math.abs((a - b).value) <= within.value)
 
     // The goldens: three layouts, split screen, landscape and large text.
-    @Test fun mapAndMedia() { draw(mapMedia); rule.shot("car_map_media"); noProblems() }
-    @Test fun mapAndMediaDark() { draw(mapMedia, dark = true); rule.shot("car_map_media_dark"); noProblems() }
-    @Test @Config(qualifiers = FR) fun mapAndMediaFrench() { draw(mapMedia.fr()); rule.shot("car_map_media_fr"); noProblems() }
-    @Test @Config(qualifiers = FR) fun mapAndMediaFrenchDark() { draw(mapMedia.fr(), dark = true); rule.shot("car_map_media_fr_dark"); noProblems() }
-    @Test fun mediaAndLatest() { draw(mediaLatest); rule.shot("car_media_latest"); noProblems() }
-    @Test fun mediaAndLatestDark() { draw(mediaLatest, dark = true); rule.shot("car_media_latest_dark"); noProblems() }
-    @Test @Config(qualifiers = FR) fun mediaAndLatestFrench() { draw(mediaLatest.fr()); rule.shot("car_media_latest_fr"); noProblems() }
-    @Test @Config(qualifiers = FR) fun mediaAndLatestFrenchDark() { draw(mediaLatest.fr(), dark = true); rule.shot("car_media_latest_fr_dark"); noProblems() }
-    @Test fun messagesAndDirections() { draw(messagesDirections); rule.shot("car_messages_directions"); noProblems() }
-    @Test fun messagesAndDirectionsDark() { draw(messagesDirections, dark = true); rule.shot("car_messages_directions_dark"); noProblems() }
-    @Test @Config(qualifiers = FR) fun messagesAndDirectionsFrench() { draw(messagesDirections.fr()); rule.shot("car_messages_directions_fr"); noProblems() }
-    @Test @Config(qualifiers = FR) fun messagesAndDirectionsFrenchDark() { draw(messagesDirections.fr(), dark = true); rule.shot("car_messages_directions_fr_dark"); noProblems() }
-    @Test @Config(qualifiers = HALF) fun besideAMap() { draw(mapMedia.copy(beside = true)); rule.shot("car_beside"); noProblems() }
-    @Test @Config(qualifiers = HALF) fun besideAMapDark() { draw(mapMedia.copy(beside = true), dark = true); rule.shot("car_beside_dark"); noProblems() }
-    @Test @Config(qualifiers = HALF_FR) fun besideAMapFrench() { draw(mapMedia.copy(beside = true).fr()); rule.shot("car_beside_fr"); noProblems() }
-    @Test @Config(qualifiers = HALF_FR) fun besideAMapFrenchDark() { draw(mapMedia.copy(beside = true).fr(), dark = true); rule.shot("car_beside_fr_dark"); noProblems() }
-    @Test @Config(qualifiers = WIDE_HALF) fun besideAMapOnItsSide() { draw(mapMedia.copy(beside = true)); rule.shot("car_beside_landscape"); noProblems() }
-    @Test @Config(qualifiers = WIDE_HALF_FR) fun besideAMapOnItsSideFrench() { draw(mapMedia.copy(beside = true).fr()); rule.shot("car_beside_landscape_fr"); noProblems() }
-    @Test @Config(qualifiers = WIDE) fun landscape() { draw(mapMedia); rule.shot("car_landscape"); noProblems() }
-    @Test @Config(qualifiers = WIDE) fun landscapeDark() { draw(messagesDirections, dark = true); rule.shot("car_landscape_dark"); noProblems() }
-    @Test @Config(qualifiers = WIDE_FR) fun landscapeFrench() { draw(mapMedia.fr()); rule.shot("car_landscape_fr"); noProblems() }
-    @Test @Config(qualifiers = WIDE) fun landscapeMessagesAndDirections() { draw(messagesDirections); rule.shot("car_landscape_messages_directions"); noProblems() }
-    @Test @Config(qualifiers = WIDE_FR) fun landscapeMessagesAndDirectionsFrench() { draw(messagesDirections.fr()); rule.shot("car_landscape_messages_directions_fr"); noProblems() }
-    @Test @Config(qualifiers = WIDE) fun landscapeMediaAndDirections() { draw(mediaDirections); rule.shot("car_landscape_media_directions"); noProblems() }
-    @Test @Config(qualifiers = WIDE_FR) fun landscapeMediaAndDirectionsFrench() { draw(mediaDirections.fr()); rule.shot("car_landscape_media_directions_fr"); noProblems() }
-    @Test @Config(qualifiers = WIDE) fun landscapeMediaAndLatest() { draw(mediaLatest); rule.shot("car_landscape_media_latest"); noProblems() }
-    @Test @Config(qualifiers = WIDE_FR) fun landscapeMediaAndLatestFrench() { draw(mediaLatest.fr()); rule.shot("car_landscape_media_latest_fr"); noProblems() }
-    @Test fun aLongTitle() { draw(longLatest); rule.shot("car_long_title"); noProblems() }
-    @Test @Config(qualifiers = FR) fun aLongTitleFrench() { draw(longLatest.fr()); rule.shot("car_long_title_fr"); noProblems() }
-    @Test @Config(qualifiers = WIDE) fun aLongTitleOnItsSide() { draw(longLatest); rule.shot("car_long_title_landscape"); noProblems() }
-    @Test @Config(qualifiers = WIDE_FR) fun aLongTitleOnItsSideFrench() { draw(longLatest.fr()); rule.shot("car_long_title_landscape_fr"); noProblems() }
-    @Test fun aLongTitleInTheSmallPanel() { draw(mapMedia.copy(music = longSong)); rule.shot("car_long_title_small"); noProblems() }
-    @Test fun messagesOffInTheLargePanel() { draw(largeOff); rule.shot("car_messages_off"); noProblems() }
-    @Test fun messagesOffInTheLargePanelDark() { draw(largeOff, dark = true); rule.shot("car_messages_off_dark"); noProblems() }
-    @Test @Config(qualifiers = FR) fun messagesOffInTheLargePanelFrench() { draw(largeOff.fr()); rule.shot("car_messages_off_fr"); noProblems() }
-    @Test @Config(qualifiers = WIDE) fun messagesOffOnItsSide() { draw(largeOff); rule.shot("car_messages_off_landscape"); noProblems() }
-    @Test @Config(qualifiers = WIDE_FR) fun messagesOffOnItsSideFrench() { draw(largeOff.fr()); rule.shot("car_messages_off_landscape_fr"); noProblems() }
-    @Test fun messagesOffInTheInformationPanel() { draw(infoOff); rule.shot("car_messages_off_info"); noProblems() }
-    @Test @Config(qualifiers = FR) fun messagesOffInTheInformationPanelFrench() { draw(infoOff.fr()); rule.shot("car_messages_off_info_fr"); noProblems() }
-    @Test @Config(qualifiers = WIDE) fun messagesOffInTheInformationPanelOnItsSide() { draw(infoOff); rule.shot("car_messages_off_info_landscape"); noProblems() }
-    @Test @Config(qualifiers = WIDE_FR) fun messagesOffInTheInformationPanelOnItsSideFrench() { draw(infoOff.fr()); rule.shot("car_messages_off_info_landscape_fr"); noProblems() }
-    @Test fun nothingPlaying() { draw(quiet); rule.shot("car_quiet"); noProblems() }
-    @Test @Config(qualifiers = FR) fun nothingPlayingFrench() { draw(quiet.fr()); rule.shot("car_quiet_fr"); noProblems() }
-    @Test @Config(qualifiers = WIDE) fun nothingPlayingOnItsSide() { draw(quiet); rule.shot("car_quiet_landscape"); noProblems() }
-    @Test @Config(qualifiers = WIDE_FR) fun nothingPlayingOnItsSideFrench() { draw(quiet.fr()); rule.shot("car_quiet_landscape_fr"); noProblems() }
-    @Test @Config(qualifiers = HALF) fun theFourthButtonOnTwoLines() { draw(mapMedia.copy(beside = true, layout = CarLayout(fourth = navHome))); rule.shot("car_fourth_two_lines"); noProblems() }
-    @Test @Config(qualifiers = HALF_FR) fun theFourthButtonOnTwoLinesFrench() { draw(mapMedia.copy(beside = true, layout = CarLayout(fourth = navHome)).fr()); rule.shot("car_fourth_two_lines_fr"); noProblems() }
-    @Test @Config(qualifiers = PHONE, fontScale = 1.5f) fun largeTextStaysInItsPanels() { draw(mediaLatest); rule.shot("car_large_text"); noProblems() }
+    @Test fun mapAndMedia() { draw(mapMedia); rule.shot("car_map_media"); rule.assertNoTouchProblems() }
+    @Test fun mapAndMediaDark() { draw(mapMedia, dark = true); rule.shot("car_map_media_dark"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun mapAndMediaFrench() { draw(mapMedia.fr()); rule.shot("car_map_media_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun mapAndMediaFrenchDark() { draw(mapMedia.fr(), dark = true); rule.shot("car_map_media_fr_dark"); rule.assertNoTouchProblems() }
+    @Test fun mediaAndLatest() { draw(mediaLatest); rule.shot("car_media_latest"); rule.assertNoTouchProblems() }
+    @Test fun mediaAndLatestDark() { draw(mediaLatest, dark = true); rule.shot("car_media_latest_dark"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun mediaAndLatestFrench() { draw(mediaLatest.fr()); rule.shot("car_media_latest_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun mediaAndLatestFrenchDark() { draw(mediaLatest.fr(), dark = true); rule.shot("car_media_latest_fr_dark"); rule.assertNoTouchProblems() }
+    @Test fun messagesAndDirections() { draw(messagesDirections); rule.shot("car_messages_directions"); rule.assertNoTouchProblems() }
+    @Test fun messagesAndDirectionsDark() { draw(messagesDirections, dark = true); rule.shot("car_messages_directions_dark"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun messagesAndDirectionsFrench() { draw(messagesDirections.fr()); rule.shot("car_messages_directions_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun messagesAndDirectionsFrenchDark() { draw(messagesDirections.fr(), dark = true); rule.shot("car_messages_directions_fr_dark"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = HALF) fun besideAMap() { draw(mapMedia.copy(beside = true)); rule.shot("car_beside"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = HALF) fun besideAMapDark() { draw(mapMedia.copy(beside = true), dark = true); rule.shot("car_beside_dark"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = HALF_FR) fun besideAMapFrench() { draw(mapMedia.copy(beside = true).fr()); rule.shot("car_beside_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = HALF_FR) fun besideAMapFrenchDark() { draw(mapMedia.copy(beside = true).fr(), dark = true); rule.shot("car_beside_fr_dark"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_HALF) fun besideAMapOnItsSide() { draw(mapMedia.copy(beside = true)); rule.shot("car_beside_landscape"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_HALF_FR) fun besideAMapOnItsSideFrench() { draw(mapMedia.copy(beside = true).fr()); rule.shot("car_beside_landscape_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE) fun landscape() { draw(mapMedia); rule.shot("car_landscape"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE) fun landscapeDark() { draw(messagesDirections, dark = true); rule.shot("car_landscape_dark"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_FR) fun landscapeFrench() { draw(mapMedia.fr()); rule.shot("car_landscape_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE) fun landscapeMessagesAndDirections() { draw(messagesDirections); rule.shot("car_landscape_messages_directions"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_FR) fun landscapeMessagesAndDirectionsFrench() { draw(messagesDirections.fr()); rule.shot("car_landscape_messages_directions_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE) fun landscapeMediaAndDirections() { draw(mediaDirections); rule.shot("car_landscape_media_directions"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_FR) fun landscapeMediaAndDirectionsFrench() { draw(mediaDirections.fr()); rule.shot("car_landscape_media_directions_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE) fun landscapeMediaAndLatest() { draw(mediaLatest); rule.shot("car_landscape_media_latest"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_FR) fun landscapeMediaAndLatestFrench() { draw(mediaLatest.fr()); rule.shot("car_landscape_media_latest_fr"); rule.assertNoTouchProblems() }
+    @Test fun aLongTitle() { draw(longLatest); rule.shot("car_long_title"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun aLongTitleFrench() { draw(longLatest.fr()); rule.shot("car_long_title_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE) fun aLongTitleOnItsSide() { draw(longLatest); rule.shot("car_long_title_landscape"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_FR) fun aLongTitleOnItsSideFrench() { draw(longLatest.fr()); rule.shot("car_long_title_landscape_fr"); rule.assertNoTouchProblems() }
+    @Test fun aLongTitleInTheSmallPanel() { draw(mapMedia.copy(music = longSong)); rule.shot("car_long_title_small"); rule.assertNoTouchProblems() }
+    @Test fun messagesOffInTheLargePanel() { draw(largeOff); rule.shot("car_messages_off"); rule.assertNoTouchProblems() }
+    @Test fun messagesOffInTheLargePanelDark() { draw(largeOff, dark = true); rule.shot("car_messages_off_dark"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun messagesOffInTheLargePanelFrench() { draw(largeOff.fr()); rule.shot("car_messages_off_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE) fun messagesOffOnItsSide() { draw(largeOff); rule.shot("car_messages_off_landscape"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_FR) fun messagesOffOnItsSideFrench() { draw(largeOff.fr()); rule.shot("car_messages_off_landscape_fr"); rule.assertNoTouchProblems() }
+    @Test fun messagesOffInTheInformationPanel() { draw(infoOff); rule.shot("car_messages_off_info"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun messagesOffInTheInformationPanelFrench() { draw(infoOff.fr()); rule.shot("car_messages_off_info_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE) fun messagesOffInTheInformationPanelOnItsSide() { draw(infoOff); rule.shot("car_messages_off_info_landscape"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_FR) fun messagesOffInTheInformationPanelOnItsSideFrench() { draw(infoOff.fr()); rule.shot("car_messages_off_info_landscape_fr"); rule.assertNoTouchProblems() }
+    @Test fun nothingPlaying() { draw(quiet); rule.shot("car_quiet"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = FR) fun nothingPlayingFrench() { draw(quiet.fr()); rule.shot("car_quiet_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE) fun nothingPlayingOnItsSide() { draw(quiet); rule.shot("car_quiet_landscape"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = WIDE_FR) fun nothingPlayingOnItsSideFrench() { draw(quiet.fr()); rule.shot("car_quiet_landscape_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = HALF) fun theFourthButtonOnTwoLines() { draw(mapMedia.copy(beside = true, layout = CarLayout(fourth = navHome))); rule.shot("car_fourth_two_lines"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = HALF_FR) fun theFourthButtonOnTwoLinesFrench() { draw(mapMedia.copy(beside = true, layout = CarLayout(fourth = navHome)).fr()); rule.shot("car_fourth_two_lines_fr"); rule.assertNoTouchProblems() }
+    @Test @Config(qualifiers = PHONE, fontScale = 1.5f) fun largeTextStaysInItsPanels() { draw(mediaLatest); rule.shot("car_large_text"); rule.assertNoTouchProblems() }
 
     @Test fun theRowIsOneFixedRowAndTheLargePanelHasTheRest() {
         draw(mapMedia)
@@ -217,16 +218,19 @@ class CarLayoutScreenTest {
 
     @Test fun everyButtonDoesItsJob() {
         draw(mapMedia)
-        for (d in listOf("Talk", "Apps", "Music", "Settings", "Open maps beside Robot", "Pause", "Next", "Previous", "Open Radio app"))
+        for (d in listOf("Talk", "Apps", "Music", "Settings", "Open maps beside Robot", "Pause", "Next", "Previous"))
             rule.onNodeWithContentDescription(d).performClick()
+        // Now playing says the song; "Open Radio app" is its tap's action (polish-car-2 T-3).
+        rule.onNode(SemanticsMatcher("click label 'Open Radio app'") { it.config.getOrNull(SemanticsActions.OnClick)?.label == "Open Radio app" }).performClick()
         assertEquals(listOf("talk", "apps", "fourth", "settings", "maps", "play", "next", "previous", "open"), calls)
     }
 
     @Test fun messagePanelsOfferNoWayToSend() {
         var s by mutableStateOf(mapMedia.copy(layout = CarLayout(large = CarLarge.MESSAGES, info = CarInfo.DIRECTIONS), messages = several))
         rule.show { CarModeScreen(s, actions) }
-        // Talk, the fourth, Apps, Settings and the map's button: the message panel adds none.
-        rule.onAllNodes(hasClickAction()).assertCountEquals(5)
+        // Talk, the fourth, Apps, Settings, Directions' places (Nearest gas and Map, car-directions-plan §1 "your places") and
+        // the swap to the media player (car-directions-2): the message panel adds none.
+        rule.onAllNodes(hasClickAction()).assertCountEquals(7)
         rule.onNodeWithText("To reply, tap Talk and say “reply to” and the name").assertExists()
         s = s.copy(layout = CarLayout(large = CarLarge.MAP, info = CarInfo.LATEST_MESSAGE))
         rule.waitForIdle()
@@ -273,7 +277,7 @@ class CarLayoutScreenTest {
 
     @Test fun afterARouteTheMapPanelGoesBackToIt() {
         draw(mapMedia.copy(directions = true, layout = CarLayout(fourth = navHome)))
-        rule.onNodeWithContentDescription("Back to directions").performClick()
+        rule.onNodeWithContentDescription("Back to map").performClick()
         assertEquals(listOf("maps"), calls)
         // Your fourth button keeps the name you chose it by.
         rule.onNodeWithContentDescription("Navigate home").assertExists()
@@ -283,43 +287,120 @@ class CarLayoutScreenTest {
     @Test @Config(qualifiers = HALF) fun besideTheMapTheFourthButtonKeepsItsName() {
         draw(mapMedia.copy(beside = true, directions = true, layout = CarLayout(fourth = navHome)))
         rule.onNodeWithContentDescription("Navigate home").assertExists()
-        rule.onAllNodesWithText("Back to directions").assertCountEquals(0)
+        rule.onAllNodesWithText("Back to map").assertCountEquals(0)
     }
 
     @Test @Config(qualifiers = HALF) fun aMapsButtonGoesBackToTheRouteEvenInSplitScreen() {
         draw(mapMedia.copy(beside = true, directions = true, layout = CarLayout(fourth = CarFourth.Action(CarAction.MAPS))))
-        rule.onNodeWithContentDescription("Back to directions").performClick()
+        rule.onNodeWithContentDescription("Back to map").performClick()
         assertEquals(listOf("fourth"), calls)
     }
 
     @Test @Config(qualifiers = HALF) fun theDirectionsPanelGoesBackToTheRouteEvenInSplitScreen() {
         draw(mapMedia.copy(beside = true, directions = true, layout = CarLayout(info = CarInfo.DIRECTIONS)))
-        rule.onNodeWithContentDescription("Back to directions").performClick()
+        rule.onNodeWithContentDescription("Back to map").performClick()
         assertEquals(listOf("maps"), calls)
     }
 
     @Test fun directionsSayWhereTheyAreOrShowTheLine() {
         draw(messagesDirections)
-        rule.onNodeWithText("Your maps app shows the directions").assertExists()
-        rule.onNodeWithContentDescription("Maps").performClick()
+        // car-directions-plan §1: not navigating, Directions shows your places (none saved: Nearest gas and the Map button).
+        rule.onNodeWithText("Nearest gas").assertExists()
+        rule.onNodeWithContentDescription("Map").performClick()
         assertEquals(listOf("maps"), calls)
     }
 
+    @Test fun withRealTimeOffTheLineSaysHowToTurnItOn() {
+        draw(messagesDirections.copy(directionsRealtime = false))
+        rule.onNodeWithText("To see the next turn here, allow Real-time in Robot’s notification access").assertExists()
+        rule.onAllNodesWithText("Your maps app shows the directions").assertCountEquals(0)
+        rule.onNodeWithContentDescription("Map").performClick()
+        assertEquals(listOf("maps"), calls)
+        assertEquals(emptyList<String>(), textProblems())
+    }
+
     @Test fun aLineOfDirectionsShowsWhenThereIsOne() {
-        draw(messagesDirections.copy(directionText = "Turn left on Barrington St"))
-        rule.onNodeWithText("Turn left on Barrington St").assertExists()
+        // car-directions-plan §1: while your maps app navigates, the turn (distance and street) replaces the old line.
+        draw(messagesDirections.copy(nextTurn = CarNextTurn("190 m", "Barrington St", public = true)))
+        rule.onNodeWithText("190 m").assertExists()
+        rule.onNodeWithText("Barrington St").assertExists()
+    }
+
+    // fix-cr-14c-car (c14c-E1, B2): the Directions slot's order is the turn (public over the lock screen only), then the
+    // panel's line (never over the lock screen unless its notice is public), else your places; with Real-time off the hint
+    // goes beside the places in a tall slot and nowhere in a short one, never in their place.
+    private fun str(id: Int) = ApplicationProvider.getApplicationContext<android.content.Context>().getString(id)
+    private fun gas() = str(app.heyrobot.R.string.car_gas_nearest)
+    private fun hint() = str(app.heyrobot.R.string.car_directions_realtime)
+    private val turnLine = "Turn right onto Main St"
+    private fun lineShown() = rule.onAllNodesWithText("Main", substring = true).fetchSemanticsNodes().isNotEmpty()
+    private val lockedTrusted = messagesDirections.copy(locked = true, trusted = true, directionText = turnLine)
+
+    /** E1. Fails on 4a1a9d979: turnNow refuses the private turn, and the panel's line takes the slot over the lock screen. */
+    @Test fun aPrivateTurnsLineStaysOffTheLockScreen() {
+        draw(lockedTrusted.copy(nextTurn = CarNextTurn("190 m", "Main St", public = false)))
+        assertTrue("the street over the lock screen", !lineShown())
+        rule.onNodeWithText(gas()).assertExists()
+    }
+
+    @Test @Config(qualifiers = FR) fun aPrivateTurnsLineStaysOffTheLockScreenFrench() {
+        draw(lockedTrusted.copy(nextTurn = CarNextTurn("190 m", "Main St", public = false)).fr())
+        assertTrue("the street over the lock screen", !lineShown())
+        rule.onNodeWithText(gas()).assertExists()
+    }
+
+    /** E1, no turn known: nothing says the line's notice is public, so over the lock screen it waits. Fails on 4a1a9d979: the line shows. */
+    @Test fun withNoTurnTheLineStaysOffTheLockScreen() {
+        draw(lockedTrusted)
+        assertTrue("the street over the lock screen", !lineShown())
+        rule.onNodeWithText(gas()).assertExists()
+    }
+
+    /** Guard: a public notice over the lock screen still shows the turn. */
+    @Test fun aPublicTurnStillShowsOverTheLockScreen() {
+        draw(lockedTrusted.copy(nextTurn = CarNextTurn("190 m", "Barrington St", public = true)))
+        rule.onNodeWithText("190 m").assertExists()
+        rule.onNodeWithText("Barrington St").assertExists()
+    }
+
+    /** Guard: unlocked, the panel's line still shows while your maps app navigates. */
+    @Test fun unlockedTheLineStillShows() {
+        draw(messagesDirections.copy(directionText = turnLine))
+        assertTrue("the line", lineShown())
+    }
+
+    /** B2, a tall slot; the guard: it still says where to allow Real-time. Fails on 4a1a9d979: the sentence and a Maps button replace the places. */
+    @Test fun withRealTimeOffThePlacesStayAndTheHintIsBesideThem() {
+        draw(messagesDirections.copy(directionsRealtime = false))
+        rule.onNodeWithText(gas()).assertExists()
+        rule.onNodeWithText(hint()).assertExists()
+        assertEquals(emptyList<String>(), textProblems())
+    }
+
+    @Test @Config(qualifiers = FR) fun withRealTimeOffThePlacesStayAndTheHintIsBesideThemFrench() {
+        draw(messagesDirections.copy(directionsRealtime = false).fr())
+        rule.onNodeWithText(gas()).assertExists()
+        rule.onNodeWithText(hint()).assertExists()
+        assertEquals(emptyList<String>(), textProblems())
+    }
+
+    /** B2, a short slot (beside the map on a 240dp-high screen; HALF_SHORT's slot fits the whole hint, so it isn't short): no room for the hint. Fails on 4a1a9d979: one bare Maps button. */
+    @Test @Config(qualifiers = "w914dp-h240dp-xhdpi") fun withRealTimeOffAShortSlotKeepsThePlaces() {
+        draw(mapMedia.copy(beside = true, layout = CarLayout(info = CarInfo.DIRECTIONS), directionsRealtime = false))
+        rule.onNodeWithText(gas()).assertExists()
+        rule.onAllNodesWithText(hint()).assertCountEquals(0)
     }
 
     @Test @Config(qualifiers = "w914dp-h240dp-xhdpi") fun aShortDirectionsPanelIsAllButton() {
         draw(mediaDirections)
         rule.onAllNodesWithText("Your maps app shows the directions").assertCountEquals(0)
-        rule.onNodeWithContentDescription("Maps").performClick()
+        rule.onNodeWithContentDescription("Map").performClick()
         assertEquals(listOf("maps"), calls)
     }
 
     @Test @Config(qualifiers = WIDE) fun aShortDirectionsPanelStillShowsALine() {
-        draw(mediaDirections.copy(directionText = "Turn left on Barrington St"))
-        rule.onNodeWithText("Turn left on Barrington St").assertExists()
+        draw(mediaDirections.copy(nextTurn = CarNextTurn("190 m", "Barrington St", public = true)))
+        rule.onNodeWithText("Barrington St").assertExists()
         assertEquals(emptyList<String>(), textProblems())
     }
 

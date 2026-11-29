@@ -43,6 +43,7 @@ import app.heyrobot.r2r.FreeBusyHandler
 import app.heyrobot.r2r.GroupPlans
 import app.heyrobot.r2r.SharedFolders
 import app.heyrobot.r2r.LinkDesk
+import app.heyrobot.r2r.PushSpool
 import app.heyrobot.r2r.LinkStateStore
 import app.heyrobot.r2r.LinkStores
 import app.heyrobot.r2r.NetView
@@ -50,6 +51,7 @@ import app.heyrobot.r2r.SocketDirectNet
 import app.heyrobot.r2r.TorPaths
 import app.heyrobot.r2r.TorRuntime
 import app.heyrobot.lock.PhoneLockNow
+import app.heyrobot.sys.Assistant
 import app.heyrobot.sys.Cmd
 import app.heyrobot.sys.LinkSettingsStore
 import app.heyrobot.core.link.LinkBackupCodec
@@ -127,6 +129,7 @@ object LinkRuntime {
         val n = (if (o != null) o(app) else open(app)) ?: return null
         n.start()
         node = n
+        PushSpool.node = n
         restored(app, n)
         // Something still holds :link (a bound client, the push job) from before it was turned off: awake again at once.
         if (holders > 0) { n.wake(); watchNetwork(app, n) }
@@ -159,6 +162,7 @@ object LinkRuntime {
     private fun shut(why: String) {
         val n = node ?: return
         node = null
+        PushSpool.node = null
         n.close()
         parse?.end(why); parse = null
         unwatchNetwork()
@@ -182,7 +186,7 @@ object LinkRuntime {
         val folders = SharedFolders(st, transfers) // L11: shared folders and group plans.
         val desk = LinkDesk(st, InboxBox(v.inbox), AndroidDeskEnv(app), decoder,
             listOf(transfers, EtaHandler, freeBusy, events, GroupPlans(st, cal, events, freeBusy), folders,
-                RemindersHandler(st, LinkDeskReminders(app, st)), CardsHandler(LinkDeskPeople(app)), QuestionsHandler(st),
+                RemindersHandler(st, LinkDeskReminders(app, st), cal), CardsHandler(LinkDeskPeople(app)), QuestionsHandler(st),
                 ListsShareHandler(st, InboxBox(v.listInbox), decoder, AndroidDeskEnv(app))))
         return LinkNode(stores, st, AndroidLinkEnv(app), decoder, desk, SocketDirectNet({ androidNetworks(app) }), tor, ConnectorPush(app), poster, log,
             { LinkSettingsStore.current(app).name }).also { desk.attach(it.deskOut); it.attachTransfers(transfers, desk::notice); folders.notice = desk::notice }
@@ -230,7 +234,7 @@ object LinkRuntime {
             n.wake()
             try { n.unpairAll().get(UNPAIR_WAIT_S, java.util.concurrent.TimeUnit.SECONDS) } catch (_: Exception) {}
         }
-        node?.close(); node = null
+        node?.close(); node = null; PushSpool.node = null
         parse?.end("start_over"); parse = null // l10n: not text (a code)
         val push = ConnectorPush(app)
         push.forgetAll(state?.let { s -> s.pairings.values.mapNotNull { it.myInstance } + s.codes.values.mapNotNull { it.myInstance } }.orEmpty())
@@ -312,6 +316,9 @@ internal fun androidNetworks(app: Context): List<NetView> {
 class AndroidLinkEnv(private val ctx: Context) : LinkEnv {
     override fun now(): Long = System.currentTimeMillis()
     override fun networkAllowed(): Boolean = ctx.checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
+
+    /** r2r-msg-2 M2-2: the outbox job (PushJobs.outbox, in :link's module beside the push jobs). */
+    override fun outboxDue(at: Long?) = app.heyrobot.r2r.PushJobs.outbox(ctx, at)
 }
 
 /** L6: the waiting inbox (robot_inbox_v1) as the desk keeps its cards there. */
@@ -329,7 +336,7 @@ private class InboxBox(private val inbox: LinkInbox) : DeskBox {
  * permission), with nothing in it: :voice asks LinkService what changed.
  */
 internal class AndroidDeskEnv(private val app: Context) : DeskEnv {
-    override fun locked(): Boolean = try { app.getSystemService(KeyguardManager::class.java)?.isDeviceLocked ?: true } catch (_: Exception) { true }
+    override fun locked(): Boolean = Assistant.deviceLocked(app)
     override fun phoneLock(): Boolean = try { PhoneLockNow.on(app) } catch (_: Exception) { true }
     override fun settings(): LinkSettings = LinkSettingsStore.current(app)
     override fun ping() = Cmd.send(app, Cmd.LINK_DESK)

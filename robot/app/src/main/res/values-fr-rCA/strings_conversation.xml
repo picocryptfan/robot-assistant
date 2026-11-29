@@ -86,7 +86,6 @@
     <string name="conv_saved_where">Elle est dans Robot › Transcriptions, pour la lire, l’exporter ou la supprimer.</string>
     <string name="conv_similar_one">Deux intervenants se ressemblaient&#160;: ouvre-la pour les fusionner si c’est la même personne.</string>
     <string name="conv_similar_pairs">%1$d paires d’intervenants se ressemblaient&#160;: ouvre-la pour fusionner celles qui sont une même personne.</string>
-    <string name="conv_new">Nouvelle</string>
     <string name="conv_paused_user">En pause. Touche Reprendre pour continuer.</string>
     <string name="conv_paused_mic">En pause&#160;: une autre appli utilise le micro. Ça reprend tout seul quand le micro est libre.</string>
     <string name="conv_paused_call">En pause pour un appel. Ça reprend tout seul après.</string>
@@ -399,5 +398,17 @@
     <string name="conv_where_other_started">Où l’autre personne a-t-elle commencé&#8239;?</string>
     <string name="conv_who_said_rest">Qui a dit le reste&#8239;?</string>
     <string name="conv_quoted">«&#160;%1$s&#160;»</string>
-    <string name="conv_stopped_quiet">Arrêtée&#160;: rien entendu depuis %1$d minutes. La transcription est enregistrée.</string>
+    <string name="conv_idle_notice">Rien entendu depuis %1$d minutes, alors j’ai fermé le micro. La transcription est enregistrée.</string>
+    <string name="conv_idle_notice_wake">Rien entendu depuis %1$d minutes, alors j’ai arrêté de transcrire. La transcription est enregistrée.</string>
+    <string name="conv_paused_notice">En pause depuis %1$d minutes, alors j’ai arrêté. La transcription est enregistrée.</string>
+    <string name="conv_again_say">Pour recommencer, dis «&#160;%1$s&#160;».</string>
+    <string name="conv_again_unlock">Pour recommencer, déverrouille ton téléphone et dis «&#160;%1$s&#160;».</string>
+    <string name="conv_again_tap_notice">Pour recommencer, touche cette notification, puis Démarrer.</string>
+    <string name="conv_again_tap">Pour recommencer, touche Démarrer.</string>
+    <string name="conv_again_unlock_tap_notice">Pour recommencer, déverrouille ton téléphone, puis touche cette notification et Démarrer.</string>
+    <string name="conv_again_unlock_tap">Pour recommencer, déverrouille ton téléphone, puis touche Démarrer.</string>
+    <string name="conv_idle_two">%1$s %2$s</string>
+    <string name="conv_idle_spoken">Rien entendu depuis %1$d minutes, alors j’ai arrêté d’écouter.</string>
+    <string name="conv_idle_spoken_wake">Rien entendu depuis %1$d minutes, alors j’ai arrêté de transcrire.</string>
+    <string name="conv_idle_phrase">%1$s, transcris cette conversation</string>
 </resources>

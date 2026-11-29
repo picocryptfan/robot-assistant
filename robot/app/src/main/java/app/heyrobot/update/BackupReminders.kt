@@ -7,7 +7,6 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
-import android.content.Intent
 import app.heyrobot.R
 import app.heyrobot.core.RLog
 import app.heyrobot.core.backup.BackupReminder
@@ -16,6 +15,7 @@ import app.heyrobot.sys.AppLanguage
 import app.heyrobot.sys.AppPages
 import app.heyrobot.sys.Assistant
 import app.heyrobot.sys.BackupFiles
+import app.heyrobot.sys.HandOffApps
 
 // MAIN PROCESS. "Remind me to back up every month" (1.1, docs/plans/backup-1.1-design.md §9.5): job 4804 runs daily
 // while the switch is on (UpdateJobs.ensureBackupReminder) and, when core BackupReminder says it's due (the last backup,
@@ -69,9 +69,7 @@ object BackupReminders {
             })
             if (nm.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return false
             val text = (if (days == null) BackupStrings.remindNever() else BackupStrings.remindDays(days.toLong())).render(langs)
-            val open = PendingIntent.getActivity(ctx, REQ_OPEN,
-                Intent().setClassName(ctx.packageName, "app.heyrobot.ui.MainActivity").putExtra(AppPages.EXTRA, AppPages.BACKUP)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            val open = PendingIntent.getActivity(ctx, REQ_OPEN, HandOffApps.robotPage(ctx, AppPages.BACKUP),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm.notify(ID, Notification.Builder(ctx, CHANNEL)
                 .setSmallIcon(R.drawable.ic_robot)

@@ -52,7 +52,9 @@ import app.heyrobot.core.car.CarLarge
 import app.heyrobot.core.car.CarLayout
 import app.heyrobot.core.everyday.MusicApp
 import app.heyrobot.core.lock.LockLimits
+import app.heyrobot.sys.MapsApps
 import app.heyrobot.sys.MusicApps
+import app.heyrobot.sys.EverydaySettingsStore
 import app.heyrobot.ui.common.RIcons
 import app.heyrobot.ui.pref.ListPreference
 import app.heyrobot.ui.pref.PreferenceItem
@@ -60,6 +62,9 @@ import app.heyrobot.ui.pref.RadioDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import app.heyrobot.core.car.DirectionsIdle
+import app.heyrobot.people.DirectionsTap
+import app.heyrobot.sys.NotificationAccess
 
 // MAIN PROCESS. Settings › Car mode › Car screen (docs/plans/car-layout-design.md): the large panel, the information
 // panel and the fourth button. Choices live here, not on the car screen. The apps listed are those with a launcher icon, seen
@@ -68,6 +73,8 @@ import kotlinx.coroutines.withContext
 /** An action or an app in the fourth button's list. */
 internal sealed class FourthChoice {
     data class Action(val action: CarAction) : FourthChoice()
+    /** feat-car-pair-143: switch between two apps you set. */
+    data object Switch : FourthChoice()
     data class App(val found: LauncherApp) : FourthChoice()
 }
 
@@ -107,7 +114,7 @@ private fun infoIcon(i: CarInfo): ImageVector = when (i) {
 }
 
 private fun fourthIcon(f: CarFourth): ImageVector = when (f) {
-    is CarFourth.App -> RIcons.Apps
+    is CarFourth.App, is CarFourth.Switch -> RIcons.Apps
     is CarFourth.Action -> when (f.action) {
         CarAction.MUSIC_APP -> RIcons.Play
         CarAction.MAPS -> RIcons.Maps
@@ -215,6 +222,7 @@ private fun InfoRow(layout: CarLayout, enabled: Boolean, onChange: (CarLayout) -
         }
     }
     (note ?: R.string.car_widget_gone.takeIf { gone })?.let { Text(stringResource(it), Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+    if (layout.info == CarInfo.DIRECTIONS) DirectionsIdleRows(layout, enabled, onChange)
     if (!picking) return
     LaunchedEffect(Unit) { found = withContext(Dispatchers.IO) { widgetChoices(app) } }
     val list = found ?: return
@@ -321,30 +329,58 @@ private fun FourthRow(fourth: CarFourth, enabled: Boolean, onPick: (CarFourth) -
     val summary = when (fourth) {
         is CarFourth.Action -> stringResource(actionLabel(fourth.action))
         is CarFourth.App -> if (replaced) stringResource(R.string.car_fourth_replaced, fourth.app.label) else fourth.app.label
+        is CarFourth.Switch -> stringResource(R.string.car_fourth_switch_summary, fourth.first.label, fourth.second.label)
     }
     PreferenceItem(stringResource(R.string.car_fourth_title), summary, fourthIcon(fourth), enabled = enabled, onClick = { open = true })
+    // feat-car-pair-143: the switch's two apps, each its own row; a pick with no default asks for the missing one.
+    var ask by remember { mutableStateOf<Int?>(null) }
+    var draft by remember { mutableStateOf<Pair<MusicApp?, MusicApp?>>(null to null) }
+    // fix-car-pair-143-b: each switch app shows when its signer changed, as a pinned app does.
+    var switchReplaced by remember { mutableStateOf(false to false) }
+    LaunchedEffect(fourth) { switchReplaced = (fourth as? CarFourth.Switch)?.let { s -> withContext(Dispatchers.IO) { (MusicApps.check(app, s.first) == MusicApps.PinNow.REPLACED) to (MusicApps.check(app, s.second) == MusicApps.PinNow.REPLACED) } } ?: (false to false) }
+    if (fourth is CarFourth.Switch) {
+        PreferenceItem(stringResource(R.string.car_switch_first), pinLabel(fourth.first, switchReplaced.first), RIcons.Apps, enabled = enabled, onClick = { draft = fourth.first to fourth.second; ask = 0 })
+        PreferenceItem(stringResource(R.string.car_switch_second), pinLabel(fourth.second, switchReplaced.second), RIcons.Apps, enabled = enabled, onClick = { draft = fourth.first to fourth.second; ask = 1 })
+    }
+    fun take(d: Pair<MusicApp?, MusicApp?>) {
+        draft = d
+        val s = CarLayout.switchOf(d.first, d.second)
+        if (s != null) { ask = null; onPick(s) } else ask = if (d.first == null) 0 else 1
+    }
+    ask?.let { slot ->
+        SwitchAppDialog(slot, draft, onDismiss = { ask = null }) { c ->
+            scope.launch {
+                val sha = withContext(Dispatchers.IO) { MusicApps.signer(app, c.pkg) } ?: return@launch
+                if (!MusicApp.valid(c.pkg, sha, c.label)) return@launch
+                val m = MusicApp(c.pkg, sha, c.label)
+                take(if (slot == 0) m to draft.second else draft.first to m)
+            }
+        }
+    }
     if (!open) return
     LaunchedEffect(Unit) { found = withContext(Dispatchers.IO) { launcherApps(app) } }
     val list = found ?: return
     val pinned = (fourth as? CarFourth.App)?.app
     val apps = if (pinned != null && list.none { it.pkg == pinned.pkg }) list + LauncherApp(pinned.pkg, pinned.label) else list
-    val choices: List<FourthChoice> = CarAction.entries.map { FourthChoice.Action(it) } + apps.map { FourthChoice.App(it) }
+    val choices: List<FourthChoice> = CarAction.entries.map { FourthChoice.Action(it) } + FourthChoice.Switch + apps.map { FourthChoice.App(it) }
     RadioDialog(
         title = stringResource(R.string.car_fourth_title),
         selected = choices.first {
             when (it) {
                 is FourthChoice.Action -> fourth == CarFourth.Action(it.action)
                 is FourthChoice.App -> pinned?.pkg == it.found.pkg
+                FourthChoice.Switch -> fourth is CarFourth.Switch
             }
         },
         entries = choices,
-        label = { c -> when (c) { is FourthChoice.Action -> app.getString(actionLabel(c.action)); is FourthChoice.App -> c.found.label } },
+        label = { c -> when (c) { is FourthChoice.Action -> app.getString(actionLabel(c.action)); is FourthChoice.App -> c.found.label; FourthChoice.Switch -> app.getString(R.string.car_fourth_switch) } },
         onDismiss = { open = false; found = null },
         onPick = { c ->
             open = false
             found = null
             when (c) {
                 is FourthChoice.Action -> onPick(CarFourth.Action(c.action))
+                FourthChoice.Switch -> if (fourth !is CarFourth.Switch) scope.launch { take(withContext(Dispatchers.IO) { switchDefaults(app) }) }
                 is FourthChoice.App -> scope.launch {
                     val sha = withContext(Dispatchers.IO) { MusicApps.signer(app, c.found.pkg) } ?: return@launch
                     if (MusicApp.valid(c.found.pkg, sha, c.found.label)) onPick(CarFourth.App(MusicApp(c.found.pkg, sha, c.found.label)))
@@ -352,4 +388,82 @@ private fun FourthRow(fourth: CarFourth, enabled: Boolean, onPick: (CarFourth) -
             }
         },
     )
+}
+
+/** A pinned app's name, or the line saying it was replaced by an app signed by someone else. */
+@Composable
+private fun pinLabel(a: MusicApp, replaced: Boolean): String = if (replaced) stringResource(R.string.car_fourth_replaced, a.label) else a.label
+
+/** The switch's first app is your maps app, its second your music app, each pinned with its signer; null where there's none. */
+internal fun switchDefaults(ctx: Context): Pair<MusicApp?, MusicApp?> {
+    val maps = MapsApps.app(ctx)?.let { pkg ->
+        val sha = MusicApps.signer(ctx, pkg)
+        val label = MusicApps.label(ctx, pkg)
+        if (sha != null && MusicApp.valid(pkg, sha, label)) MusicApp(pkg, sha, label) else null
+    }
+    val music = EverydaySettingsStore.current(ctx).musicApp?.takeIf { it.pkg != maps?.pkg && MusicApps.check(ctx, it) == MusicApps.PinNow.OK }
+    return maps to music
+}
+
+/** One of the switch's two apps ([slot] 0 or 1), from the fourth button's list of launcher apps, without the other one. */
+@Composable
+private fun SwitchAppDialog(slot: Int, draft: Pair<MusicApp?, MusicApp?>, onDismiss: () -> Unit, onPicked: (LauncherApp) -> Unit) {
+    val app = LocalContext.current.applicationContext
+    var found by remember { mutableStateOf<List<LauncherApp>?>(null) }
+    LaunchedEffect(Unit) { found = withContext(Dispatchers.IO) { launcherApps(app) } }
+    val list = found ?: return
+    val mine = if (slot == 0) draft.first else draft.second
+    val other = if (slot == 0) draft.second else draft.first
+    val kept = listOfNotNull(mine).filter { m -> list.none { it.pkg == m.pkg } }.map { LauncherApp(it.pkg, it.label) }
+    val apps = (list + kept).filter { it.pkg != other?.pkg }
+    if (apps.isEmpty()) { LaunchedEffect(Unit) { onDismiss() }; return }
+    RadioDialog(
+        title = stringResource(if (slot == 0) R.string.car_switch_first else R.string.car_switch_second),
+        selected = apps.firstOrNull { it.pkg == mine?.pkg } ?: apps.first(),
+        entries = apps,
+        label = { it.label },
+        onDismiss = onDismiss,
+        onPick = onPicked,
+    )
+
+}
+
+/**
+ * car-directions-3, the hint under Directions: access first; then Ongoing (plan N4) until your maps app's navigation
+ * notification has been seen once; then "can't read" (N1) while none of it read as a turn; then none.
+ */
+internal fun directionsHint(granted: Boolean, seen: Boolean, read: Boolean): Int? = when {
+    !granted -> R.string.car_directions_access
+    !seen -> R.string.car_directions_ongoing
+    !read -> R.string.car_directions_unread
+    else -> null
+}
+
+internal fun idleLabel(d: DirectionsIdle): Int = when (d) {
+    DirectionsIdle.PLACES -> R.string.car_directions_idle_places
+    DirectionsIdle.MEDIA -> R.string.car_panel_media
+}
+
+/** car-directions-2: what Directions shows when you're not navigating, and what your next turn needs from Android. */
+@Composable
+private fun DirectionsIdleRows(layout: CarLayout, enabled: Boolean, onChange: (CarLayout) -> Unit) {
+    val ctx = LocalContext.current
+    ListPreference(stringResource(R.string.car_directions_idle), layout.directionsIdle, DirectionsIdle.entries, { ctx.getString(idleLabel(it)) }, { null },
+        infoIcon(if (layout.directionsIdle == DirectionsIdle.MEDIA) CarInfo.MEDIA else CarInfo.DIRECTIONS), enabled = enabled) {
+        onChange(layout.copy(directionsIdle = it))
+    }
+    // car-directions-3: read again each time you come back (from Android's page, say).
+    var granted by remember { mutableStateOf(NotificationAccess.granted(ctx)) }
+    var seen by remember { mutableStateOf(DirectionsTap.seenRead(ctx)) }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        val o = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) { granted = NotificationAccess.granted(ctx); seen = DirectionsTap.seenRead(ctx) }
+        }
+        owner.lifecycle.addObserver(o)
+        onDispose { owner.lifecycle.removeObserver(o) }
+    }
+    directionsHint(granted, seen.first, seen.second)?.let { Text(stringResource(it), Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+    if (!granted) TextButton({ NotificationAccess.settings(ctx).firstOrNull { i -> try { ctx.startActivity(i); true } catch (_: Exception) { false } } },
+        Modifier.padding(horizontal = 8.dp), enabled = enabled) { Text(stringResource(R.string.car_directions_access_open)) }
 }

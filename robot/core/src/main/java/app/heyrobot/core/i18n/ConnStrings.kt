@@ -54,7 +54,7 @@ object ConnStrings : Strings("conn", area = "connections") {
     val changed = s("changed", "This step changed after its card showed, so Robot didn't run it. Ask again.",
         "Cette étape a changé après l'affichage de sa carte, alors Robot ne l'a pas lancée. Redemande-moi.")
     val noHome = s("no_home", "Save your home in {page} first.", "Enregistre d'abord ton domicile dans {page}.")
-    val noWork = s("no_work", "Save your work address in {page} first.", "Enregistre d'abord l'adresse de ton travail dans {page}.")
+    val noWork = s("no_work", "Save your workplace in {page} first.", "Enregistre d'abord ton lieu de travail dans {page}.")
     val badValue = s("bad_value", "Robot won't send this to your {name}: a value doesn't fit what it takes.",
         "Robot n'enverra pas ceci à {name} : une valeur ne correspond pas à ce que la connexion accepte.")
 

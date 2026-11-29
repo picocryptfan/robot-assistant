@@ -12,7 +12,7 @@ import java.io.File
  */
 class CarScreenStartsTest {
     @Test fun onlyTheControllerAndTheNotificationStartTheCarScreen() {
-        val root = File("src/main/java")
+        val root = File(Repo.root, "app/src/main/java")
         val starters = root.walk().filter { it.isFile && it.extension == "kt" && it.name != "CarModeActivity.kt" }
             .filter { f -> f.readText().let { "CarModeActivity::class" in it || "car.CarModeActivity\"" in it } }
             .map { it.name }.toSortedSet()

@@ -1,0 +1,86 @@
+# Timers bank, first edition (test-depth-plan, 14 Nov 2026). Format: docs/plans/test-depth.md §3.
+# clock 2026-11-14T10:00-04:00[America/Halifax]. timers=NAME@SECONDS, #1 for an unnamed one.
+# given (default) timers=
+id | lang | given | said | call | expect | tags
+tim-01 | en | - | Set a timer for 10 minutes | set_timer(minutes=10) | do:set_timer seconds=600 | phone
+tim-02 | en | - | Timer 5 minutes | set_timer(minutes=5) | do:set_timer seconds=300 |
+tim-03 | en | - | 10 minute timer for the pasta | set_timer(minutes=10, name="pasta") | do:set_timer seconds=600 name=pasta | phone
+tim-04 | en | - | Set a timer for 10 minutes called laundry | set_timer(minutes=10, name="laundry") | do:set_timer seconds=600 name=laundry |
+tim-05 | en | - | Set a timer for an hour and a half | set_timer(minutes=90) | do:set_timer seconds=5400 |
+tim-06 | en | - | Timer for 90 seconds | set_timer(seconds=90) | do:set_timer seconds=90 |
+tim-07 | en | - | Set a timer for 2 and a half minutes | set_timer(seconds=150) | do:set_timer seconds=150 |
+tim-08 | en | - | Start a 3 minute timer | set_timer(minutes=3) | do:set_timer seconds=180 |
+tim-09 | en | - | Timer for 25 min | set_timer(minutes=25) | do:set_timer seconds=1500 |
+tim-10 | en | - | set a timmer for 10 minuts | set_timer(minutes=10) | do:set_timer seconds=600 | typo
+tim-11 | en | - | Set a timer | - | ask:how-long |
+tim-12 | en | - | Set a timer for 0 minutes | - | ask:how-long | default
+tim-13 | en | - | Set two timers, 10 minutes for rice and 4 for eggs | - | do:set_timer seconds=600 name=rice && do:set_timer seconds=240 name=eggs |
+tim-14 | en | timers=pasta@600 | Cancel the timer | - | do:cancel_timer which=pasta | phone
+tim-15 | en | timers=pasta@600 | Stop the timer | - | do:cancel_timer which=pasta |
+tim-16 | en | timers=pasta@600 | Cancel the pasta timer | - | do:cancel_timer which=pasta |
+tim-17 | en | timers=pasta@600,eggs@300 | Cancel the timer | - | ask:which-timer | phone
+tim-18 | en | timers=pasta@600,eggs@300 | Cancel the pasta timer | - | do:cancel_timer which=pasta |
+tim-19 | en | timers=pasta@600,eggs@300 | Cancel all timers | - | do:cancel_timer which=all |
+tim-20 | en | timers= | Cancel the timer | - | say:no-timer | user-14nov phone
+tim-21 | en | timers=pasta@600 | How much time is left | - | say:time-left which=pasta |
+tim-22 | en | timers=pasta@600,eggs@300 | How long on the eggs | - | say:time-left which=eggs |
+tim-23 | en | timers= | How much time is left on my timer | - | say:no-timer |
+tim-24 | en | - | Set an alarm for 7 am | set_alarm(hour=7, minute=0) | do:set_alarm hour=7 minute=0 |
+tim-30 | fr | - | Mets une minuterie de 10 minutes | set_timer(minutes=10) | do:set_timer seconds=600 | phone
+tim-31 | fr | - | Minuterie 5 minutes | set_timer(minutes=5) | do:set_timer seconds=300 |
+tim-32 | fr | - | Minuterie de 10 minutes pour les pâtes | set_timer(minutes=10, name="pâtes") | do:set_timer seconds=600 name=pâtes |
+tim-33 | fr | - | Mets une minuterie d'une heure et demie | set_timer(minutes=90) | do:set_timer seconds=5400 |
+tim-34 | fr | - | Minuterie de 90 secondes | set_timer(seconds=90) | do:set_timer seconds=90 |
+tim-35 | fr | - | Mets une minuterie de deux minutes et demie | set_timer(seconds=150) | do:set_timer seconds=150 |
+tim-36 | fr | - | Mets un timer de 10 minutes | set_timer(minutes=10) | do:set_timer seconds=600 |
+tim-37 | fr | - | mets une minutrie de 10 minute | set_timer(minutes=10) | do:set_timer seconds=600 | typo
+tim-38 | fr | - | Mets une minuterie | - | ask:how-long |
+tim-39 | fr | timers=pâtes@600 | Annule la minuterie | - | do:cancel_timer which=pâtes |
+tim-40 | fr | timers=pâtes@600 | Arrête la minuterie | - | do:cancel_timer which=pâtes |
+tim-41 | fr | timers=pâtes@600,œufs@300 | Annule la minuterie | - | ask:which-timer |
+tim-42 | fr | timers=pâtes@600,œufs@300 | Annule la minuterie des pâtes | - | do:cancel_timer which=pâtes |
+tim-43 | fr | timers=pâtes@600,œufs@300 | Annule toutes les minuteries | - | do:cancel_timer which=all |
+tim-44 | fr | timers= | Annule la minuterie | - | say:no-timer | user-14nov
+tim-45 | fr | timers=pâtes@600 | Il reste combien de temps | - | say:time-left which=pâtes |
+tim-46 | fr | - | Mets un réveil à 7 h | set_alarm(hour=7, minute=0) | do:set_alarm hour=7 minute=0 |
+
+# From docs/plans/test-depth/added-143.tsv (tester-143-rc1), folded by test-bank-b2.
+# Timers Robot sets, asked about and cancelled (fix-timers-143); timers= is Robot's own record.
+cv-tim143a.1 | en | timers= | Set a timer for 3 hours | set_timer(minutes=180) | do:set_timer seconds=10800 | user-14nov phone
+cv-tim143a.2 | en | + | How long is left on it? | - | say:time-left which=#1 | user-14nov phone
+cv-tim143a.3 | en | + | What timers do I have? | - | say:timer-list count=1 | user-14nov phone
+cv-tim143a.4 | en | + | Cancel it | - | do:cancel_timer which=#1 | user-14nov phone
+cv-tim143a.5 | en | + | What timers do I have? | - | say:no-timer | phone
+cv-tim143b.1 | fr | timers= | Mets une minuterie de 3 heures | set_timer(minutes=180) | do:set_timer seconds=10800 | user-14nov phone
+cv-tim143b.2 | fr | + | Combien de temps il reste dessus ? | - | say:time-left which=#1 | user-14nov phone
+cv-tim143b.3 | fr | + | Quelles minuteries j'ai ? | - | say:timer-list count=1 | user-14nov phone
+cv-tim143b.4 | fr | + | Annule-la | - | do:cancel_timer which=#1 | user-14nov phone
+cv-tim143c.1 | en | timers= ; light=off | Set a timer for 10 minutes | set_timer(minutes=10) | do:set_timer seconds=600 | phone
+cv-tim143c.2 | en | + | Turn on the flashlight | flashlight(on=true) | do:flashlight on=true | phone
+cv-tim143c.3 | en | + | Turn it off | - | do:flashlight on=false | phone
+cv-tim143c.4 | en | + | How long is left on it? | - | say:time-left which=#1 | phone
+cv-tim143c.5 | en | + | Cancel it | - | do:cancel_timer which=#1 | phone
+tim-143-01 | en | timers=#1@10800 | Cancel my timer | - | do:cancel_timer which=#1 | user-14nov
+tim-143-02 | en | timers=#1@10800 | How much time is left on my timer? | - | say:time-left which=#1 |
+tim-143-03 | en | timers=#1@10800 | Do I have any timers running? | - | say:timer-list count=1 |
+tim-143-04 | en | timers=#1@10800 | how long is lft on my timer | - | say:time-left which=#1 | typo
+tim-143-05 | en | timers= | What timers do I have? | - | say:no-timer | user-14nov phone
+tim-143-06 | fr | timers= | Est-ce que j'ai des minuteries ? | - | say:no-timer | phone
+tim-143-07 | fr | timers=#1@10800 ; last=do:set_timer seconds=10800 | Annule-le | - | do:cancel_timer which=#1 | user-14nov
+tim-143-08 | fr | timers=#1@10800 | Annule ma minuterie | - | do:cancel_timer which=#1 |
+tim-143-09 | fr | timers=#1@10800 | Il reste combien de temps à ma minuterie ? | - | say:time-left which=#1 |
+tim-143-10 | en | timers=#1@10800,roast@7200 ; last=do:set_timer seconds=7200 name=roast | How long is left? | - | say:timer-list count=2 | default
+tim-143-11 | en | timers= ; last=do:set_timer seconds=60 | How long is left on it? | - | say:no-timer | default
+tim-143-12 | en | timers=#1@10800 | Stop the timer | - | do:cancel_timer which=#1 |
+
+# Lengths read whole (review-143-rc2-d items 1 and 2): a correction, minutes and seconds, a decimal.
+tim-len-01 | en | - | Set a timer for 10 minutes, no, 15 | set_timer(minutes=15) | do:set_timer seconds=900 |
+tim-len-02 | en | - | Set a timer for 2 minutes 30 | set_timer(seconds=150) | do:set_timer seconds=150 |
+tim-len-03 | en | - | Set a timer for 1 hour 20 | set_timer(minutes=80) | do:set_timer seconds=4800 |
+tim-len-04 | en | - | Set a timer for 1.5 hours | set_timer(minutes=90) | do:set_timer seconds=5400 |
+tim-len-05 | en | - | Set a timer for 1 hour twenty | set_timer(minutes=80) | do:set_timer seconds=4800 |
+tim-len-06 | fr | - | Mets une minuterie de 10 minutes, non, 15 | set_timer(minutes=15) | do:set_timer seconds=900 |
+tim-len-07 | fr | - | Mets une minuterie de 2 minutes 30 | set_timer(seconds=150) | do:set_timer seconds=150 |
+tim-len-08 | fr | - | Mets une minuterie de 1 heure 20 | set_timer(minutes=80) | do:set_timer seconds=4800 |
+tim-len-09 | fr | - | Mets une minuterie de 1,5 heure | set_timer(minutes=90) | do:set_timer seconds=5400 |
+tim-len-10 | fr | - | Mets une minuterie d'une heure et demie | set_timer(minutes=90) | do:set_timer seconds=5400 |

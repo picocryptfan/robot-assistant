@@ -12,6 +12,7 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import app.heyrobot.core.RLog
+import app.heyrobot.core.fileStamp
 import app.heyrobot.core.files.Deleted
 import app.heyrobot.core.files.FileEntry
 import app.heyrobot.core.files.FileException
@@ -460,7 +461,7 @@ object FilesSettingsStore {
 
     fun file(ctx: Context): File = File(Paths.dir(ctx), FilesSettingsCodec.FILE)
 
-    private fun stamp(f: File): Long = if (f.isFile) f.lastModified() * 31 + f.length() else 0L
+    private fun stamp(f: File): Long = fileStamp(f)
 
     /** The file as read (the defaults when there is none; a damaged one's defaults apply). */
     fun read(ctx: Context): FilesSettingsFile {

@@ -12,7 +12,7 @@ enum class LinkOutCode(override val id: Int, override val title: String) : LogCo
     FREE_BUSY(1, "free/busy asked"), PLAN(2, "a plan proposed"), CANCEL(3, "a plan cancelled"), // l10n: not text (voice log codes)
     REFUSED(4, "refused (locked or off)"), NOT_READ(5, "their Robot can't read it"), FAILED(6, "couldn't queue"), // l10n: not text (voice log codes)
     ETA(7, "an ETA told"), REMINDER(8, "a reminder offered"), QUESTION(9, "a question asked"), ANSWER(10, "a question answered"), // l10n: not text (voice log codes)
-    CONTACT(11, "a contact card offered"), // l10n: not text (voice log codes)
+    CONTACT(11, "a contact card offered"), FILE_ASK(12, "a file asked for"), FILE_SEND(13, "a file offered by voice"), // l10n: not text (voice log codes)
     ;
 }
 

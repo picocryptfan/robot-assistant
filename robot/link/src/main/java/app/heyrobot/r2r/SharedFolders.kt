@@ -88,8 +88,14 @@ class SharedFolders(private val st: LinkStateStore, private val transfers: LinkT
     }
 
     private fun op(pairing: String, b: FoldOp, out: DeskOut): AckState {
-        val f = rec(pairing, b.fold) ?: return AckState.DECLINED
-        if (f.state != FolderState.JOINED) return AckState.BUSY // Their yes can pass its own ack on the way.
+        var f = rec(pairing, b.fold) ?: return AckState.DECLINED
+        // m31-1: a change from them for your invite is their yes (its ack may have run out on the way): joined first.
+        if (f.state == FolderState.INVITED) {
+            val joined = f.copy(state = FolderState.JOINED, invite = null)
+            if (!save(joined)) return AckState.BUSY
+            f = joined
+        }
+        if (f.state != FolderState.JOINED) return AckState.BUSY
         val (next, result) = FolderRules.apply(f, b, out.now())
         return when (result) {
             FolderOpResult.ADDED -> if (save(next)) AckState.RECEIVED else AckState.BUSY

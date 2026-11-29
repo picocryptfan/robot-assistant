@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.files
 
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
+import java.util.concurrent.ExecutorService
+import app.heyrobot.ui.testing.await
 import android.content.ClipData
 import android.content.ContentProvider
 import android.content.ContentValues
@@ -40,7 +44,7 @@ import app.heyrobot.sys.SoftFileKeystore
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -60,6 +64,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * files-1.4-plan.md §3.1, D3 (F5): "Robot Files" in another app's Share, against what a sending app can do. A receipt lands
@@ -94,11 +99,13 @@ class FilesShareTest {
         val asked: MutableList<Uri> = Collections.synchronizedList(ArrayList())
         val opened: MutableList<Uri> = Collections.synchronizedList(ArrayList())
         val hang = CountDownLatch(1)
+        /** What a sender that hangs does first (aSenderThatHangsIsGivenUp: its clock moves past every deadline). */
+        @Volatile var stalls: () -> Unit = {}
 
         override fun claims(uri: Uri, signal: CancellationSignal): Pair<String?, Long?> {
             asked += uri
             val f = files[uri] ?: throw SecurityException("no grant")
-            if (f.hangClaims) hang.await()
+            if (f.hangClaims) { stalls(); hang.await() }
             return f.name to f.size
         }
 
@@ -107,7 +114,7 @@ class FilesShareTest {
         override fun open(uri: Uri, signal: CancellationSignal): SharedSource.Opened {
             opened += uri
             val f = files[uri] ?: throw SecurityException("no grant")
-            if (f.hangOpen) hang.await()
+            if (f.hangOpen) { stalls(); hang.await() }
             return SharedSource.Opened(f.bytes(), -1)
         }
     }
@@ -134,18 +141,11 @@ class FilesShareTest {
         override fun skill(f: SharedFile): Boolean = app.heyrobot.sys.SkillShareFiles.read(source, f.uri)?.also(app.heyrobot.sys.SkillShareFiles::hold) != null
     }
 
-    private fun model(uris: List<Uri>, text: String? = null, subject: String? = null, sender: Pair<String, String?>? = null) =
-        ShareModel(Port(), ShareRequest(uris, text, subject, sender))
+    private fun model(uris: List<Uri>, text: String? = null, subject: String? = null, sender: Pair<String, String?>? = null, worker: ExecutorService? = null) =
+        if (worker == null) ShareModel(Port(), ShareRequest(uris, text, subject, sender)) else ShareModel(Port(), ShareRequest(uris, text, subject, sender), worker)
 
-    private fun waitUi(m: ShareModel, ms: Long = 10_000, ok: (ShareUi) -> Boolean): ShareUi {
-        val end = System.nanoTime() + ms * 1_000_000
-        while (System.nanoTime() < end) {
-            val u = m.ui
-            if (ok(u)) return u
-            Thread.sleep(10)
-        }
-        throw AssertionError("ui is ${m.ui}")
-    }
+    /** Waits for the window's state; [ms] only ends a test that failed (a pass returns as soon as the state is there). */
+    private fun waitUi(m: ShareModel, ms: Long = 60_000, ok: (ShareUi) -> Boolean): ShareUi = await(ms, { m.ui }, ok)
 
     private fun review(m: ShareModel): ShareUi.Review {
         m.start()
@@ -331,13 +331,21 @@ class FilesShareTest {
                 override fun read(): Int = throw UnsupportedOperationException()
                 override fun read(b: ByteArray, off: Int, len: Int): Int {
                     if (!sent) { sent = true; System.arraycopy(pdf, 0, b, off, pdf.size); return pdf.size }
+                    source.stalls()
                     closed.await()
                     throw IOException("closed")
                 }
                 override fun close() = closed.countDown()
             }
         }
-        val m = model(listOf(claims, opening, stalled))
+        // The deadlines run on a clock only a sender that hangs moves (an hour on), so a slow machine can't give a.pdf up.
+        val clock = AtomicLong()
+        source.stalls = { clock.addAndGet(3_600_000) }
+        val timed = FilesIntake(vault, source, times, now = clock::get)
+        val m = ShareModel(object : ShareModel.Port by Port() {
+            override fun describe(uri: Uri, refusal: ShareRefusal?) = timed.describe(uri, refusal)
+            override fun add(f: SharedFile, intake: (FileType) -> FileIntake) = timed.add(f, intake)
+        }, ShareRequest(listOf(claims, opening, stalled), null, null, null))
         val r = review(m)
         // The provider that didn't answer about its file shows it without a name or size.
         assertNull(r.items[0].file!!.name)
@@ -348,7 +356,9 @@ class FilesShareTest {
         assertEquals(listOf("b.pdf: The app sharing this file stopped sending it, so Robot left it out.",
             "c.pdf: The app sharing this file stopped sending it, so Robot left it out."), lines(d).drop(1))
         assertEquals(1, entries().size)
-        Thread.sleep(300)
+        // What the senders that hung staged late is discarded once they end (the cap only ends a test that failed).
+        val end = System.nanoTime() + 60_000_000_000L
+        while (incoming().isNotEmpty() && System.nanoTime() < end) Thread.sleep(20)
         assertEquals(emptyList<String>(), incoming())
     }
 
@@ -378,12 +388,13 @@ class FilesShareTest {
         assertEquals(listOf("Added to Robot Files: 1 file is in your Inbox."), lines(done(third)))
         assertEquals(2, entries().size)
         // Closing the window while a duplicate waits: it goes, and the next start adopts nothing.
-        val fourth = model(listOf(file("content://org.example.drive/4", "x.pdf", pdf)))
+        val fourthWorker = Executors.newSingleThreadExecutor()
+        val fourth = model(listOf(file("content://org.example.drive/4", "x.pdf", pdf)), worker = fourthWorker)
         review(fourth)
         fourth.add()
         waitUi(fourth) { it is ShareUi.Asking }
         fourth.close()
-        Thread.sleep(200)
+        assertTrue(fourthWorker.awaitTermination(10, TimeUnit.SECONDS))
         assertEquals(emptyList<String>(), incoming())
         assertEquals(0, vault.recover()!!.adopted)
         assertEquals(2, entries().size)
@@ -485,7 +496,7 @@ class FilesShareTest {
         rule.onNodeWithText("48 KB · application/pdf").assertExists()
         rule.onNodeWithText("Robot can't take this file: the app shared it in a way Robot doesn't accept.").assertExists()
         rule.onNodeWithText("They wait in your Inbox until Robot files them.").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_share")
     }
 
@@ -494,7 +505,7 @@ class FilesShareTest {
         rule.show { ShareWindow(ui, null) {} }
         rule.onNodeWithText("You already have this file: Inbox › receipt.pdf. Add it anyway?").assertExists()
         rule.onNodeWithText("Add it anyway").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_share_duplicate")
         ui = doneUi()
         rule.onNodeWithText("Added to Robot Files: 2 files are in your Inbox.").assertExists()
@@ -517,7 +528,7 @@ class FilesShareTest {
         rule.onNodeWithText("Partagé depuis Example Mail").assertExists()
         rule.onNodeWithText("48${nb}ko · application/pdf").assertExists()
         rule.onNodeWithText("Ils attendent dans ta boîte de réception jusqu’à ce que Robot les classe.").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_share_fr")
         ui = ShareUi.Asking("Costco.pdf", FilesStrings.where(null, "receipt.pdf"))
         rule.onNodeWithText("Tu as déjà ce fichier$nb: Boîte de réception › receipt.pdf. L’ajouter quand même$fine?").assertExists()

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.core.steps
 
+import app.heyrobot.core.Spaces
+
 // Step by step (docs/plans/step-by-step-plan.md): a page's steps, taken from its own numbering ("1." "2)" "Step 3:"
 // « Étape 3 : »), else its bullets, else its lines; none when the page has only one line. Each step is the page's own
 // text, its number or bullet taken off and its spaces tidied: never reworded.
@@ -54,5 +56,5 @@ object StepSplit {
         return runs.lastOrNull { r -> runs.all { it.size <= r.size } } ?: emptyList()
     }
 
-    private fun tidy(s: String): String = s.trim().replace(Regex("""\s+"""), " ")
+    private fun tidy(s: String): String = s.trim().replace(Spaces.RUN, " ")
 }

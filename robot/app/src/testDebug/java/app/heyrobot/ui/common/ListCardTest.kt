@@ -14,7 +14,7 @@ import app.heyrobot.sys.SoftListsKeys
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -42,7 +42,7 @@ class ListCardTest {
 
     @Test fun ticksDoneUndoAndOpen() {
         rule.show(classic = true) { ListCard(shopping, onOp = { ops += it }) }
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("list_card")
         rule.onNodeWithText("Eggs").performClick()
         rule.onNodeWithText("Coffee").assertDoesNotExist()

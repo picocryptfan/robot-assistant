@@ -69,6 +69,18 @@ class LinkConnectionsHarnessTest {
     /** [ms] later on every clock of [rs]. */
     private fun later(ms: Long, vararg rs: TestRobot) { for (e in rs.map { it.env }.distinct()) e.clock.addAndGet(ms) }
 
+    /**
+     * fix-link-flake-143: each of [rs] back from a sleep: its wake has run on its own :link thread (its listener open) and its
+     * onion answers (published on Tor's thread). A peer's try before then fails and waits out a minute's backoff, which a
+     * test whose clock stands still never reaches.
+     */
+    private fun back(tor: FakeTorNetwork, vararg rs: TestRobot) {
+        for (r in rs) {
+            r.n().status().get(10, TimeUnit.SECONDS)
+            until("${r.name}'s onion answers") { r.state.tor?.let { tor.serving(it.onion) } == true }
+        }
+    }
+
     private fun views(r: TestRobot): List<PairingView> = r.n().views().get(10, TimeUnit.SECONDS)
     private fun active(r: TestRobot): String {
         until("an active pairing") { views(r).any { it.phase == PairingPhase.ACTIVE } }
@@ -136,6 +148,7 @@ class LinkConnectionsHarnessTest {
         // One reconnection, so the second Robot has given a current token and the one before (both still let in).
         first.n().sleep(); second.n().sleep(); idle(first, second)
         first.n().wake(); second.n().wake()
+        back(tor, first, second)
         val e0 = send(first, onFirst, EtaTell(1, null))
         until("reconnected") { second.sink.delivered.any { it.second.id == e0.id } }
         idle(first, second)
@@ -192,8 +205,12 @@ class LinkConnectionsHarnessTest {
         idle(second)
         assertEquals(4, second.n().status().get().connections)
         assertEquals(4, socks.count { closedByPeer(it, 300) })
-        // Sam's request still reaches Matt's Robot, long before the silent ones time out (30 seconds).
+        // Sam's request still reaches Matt's Robot, long before the silent ones time out (30 seconds). fix-link-flake-143:
+        // Matt's listener and onion come up late here, as on a slow phone, so the race shows on every run; Sam's request
+        // goes once Matt is back.
+        lan.listenDelayMs = 500; tor.publishDelayMs = 500
         first.n().wake()
+        back(tor, first)
         val e = send(second, onSecond, EtaTell(8, null))
         until("delivered while four silent connections wait", 10_000) { idle(first, second); first.sink.delivered.any { it.second.id == e.id } }
         socks.forEach { it.close() }

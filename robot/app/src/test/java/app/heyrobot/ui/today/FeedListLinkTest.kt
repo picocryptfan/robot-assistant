@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.today
 
+import app.heyrobot.Repo
 import app.heyrobot.Source
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -12,7 +13,7 @@ import org.junit.Test
  * verify_apk.sh allows that one address, by exact value, in Today's classes only: this pins both sides.
  */
 class FeedListLinkTest {
-    private val root: File = System.getProperty("robot.rootDir")?.let(::File) ?: File(System.getProperty("user.dir") ?: ".").absoluteFile.parentFile
+    private val root: File = Repo.root
     private val main = File(root, "app/src/main/java")
     private val address = "https://github.com/plenaryapp/awesome-rss-feeds"
 

@@ -442,6 +442,201 @@ class LinkPairingHarnessTest {
     }
 
     /**
+     * polish-r2r-2 P-2.1: Matt taps "Ask to switch to Private"; Sam's first answer (waiting) is held back past the 15-minute
+     * ack wait, so Matt's Robot sends the ask again and Sam's answers the copy. One ask stays: Matt's row still reads "You
+     * asked to switch to Private", Sam's card still shows, and when Sam agrees both phones are Private with no "switched your
+     * link to Anonymous" on either. Fails on the base at Matt's lowerAsked: the copy's RECEIVED ends Matt's ask
+     * (answeredLower), so Sam's agreement lands on Matt's phone as a new ask from Sam, and Matt's next hint flips Sam back.
+     */
+    @Test fun aRepeatedAskToSwitchStaysOneAsk() {
+        val push = FakePushServer()
+        // Anonymous pushes go only through Tor, and an Anonymous phone always has it.
+        val tor = FakeTorNetwork()
+        val env = FakeEnv(t0)
+        val a = robot("Matt", null, 1, tor, push, env)
+        val b = robot("Sam", null, 2, tor, push, env)
+        val (onA, onB) = pairByPush(a, b)
+        idle(a, b)
+        assertTrue(a.n().raise(onA).get(10, TimeUnit.SECONDS))
+        until("raised on Sam's side") { idle(a, b); view(b, onB).mode == LinkMode.ANONYMOUS }
+        idle(a, b)
+        val raisedA = a.sink.raised.size
+        val raisedB = b.sink.raised.size
+        val asksOut = { a.log.snapshot().count { it.event == LinkEvent.REQUEST_OUT && it.a == RequestType.MODE_LOWER.code } }
+        // The push server takes everything but delivers only at release(): Sam's answer can't reach Matt in time.
+        // Sam's onion can't be reached (Sam still awake to answer by push): the ask and its answers go only by the push server.
+        tor.drop = 1.0
+        b.n().sleep(); idle(a, b); b.n().wake(); idle(a, b)
+        push.hold = true
+        assertTrue(a.n().lower(onA).get(10, TimeUnit.SECONDS))
+        until("Matt's ask sent") { idle(a); asksOut() >= 1 }
+        push.release()
+        until("Sam's card") { idle(b); view(b, onB).lowerOffered }
+        idle(b)
+        // Past the ack wait with no answer: Matt's Robot sends the same ask again.
+        later((LinkNode.ACK_WAIT_SECONDS + 5 * 60) * 1000, a)
+        until("Matt's ask sent again") { idle(a); asksOut() >= 2 }
+        // Now everything gets through: Sam's first answer, the copy, and Sam's answer to the copy.
+        push.hold = false
+        tor.drop = 0.0
+        push.release()
+        idle(a, b); Thread.sleep(300); idle(a, b)
+        assertTrue("Matt's row still reads \"You asked to switch to Private\"", view(a, onA).lowerAsked)
+        assertTrue("Sam's card still shows", view(b, onB).lowerOffered)
+        assertFalse(view(a, onA).lowerOffered)
+        assertEquals(LinkMode.ANONYMOUS, view(a, onA).mode)
+        assertEquals(LinkMode.ANONYMOUS, view(b, onB).mode)
+        // Sam taps "Switch to Private".
+        assertTrue(b.n().lower(onB).get(10, TimeUnit.SECONDS))
+        until("Private on both phones") {
+            idle(a, b)
+            assertFalse("Sam's agreement came to Matt as a new ask", view(a, onA).lowerOffered)
+            view(a, onA).mode == LinkMode.PRIVATE && view(b, onB).mode == LinkMode.PRIVATE
+        }
+        idle(a, b); Thread.sleep(300); idle(a, b)
+        assertEquals(LinkMode.PRIVATE, view(a, onA).mode)
+        assertEquals(LinkMode.PRIVATE, view(b, onB).mode)
+        assertFalse(view(a, onA).lowerOffered)
+        assertFalse(view(b, onB).lowerOffered)
+        assertFalse(view(a, onA).lowerAsked)
+        assertEquals("no \"switched your link to Anonymous\" on Matt's phone", raisedA, a.sink.raised.size)
+        assertEquals("no \"switched your link to Anonymous\" on Sam's phone", raisedB, b.sink.raised.size)
+    }
+
+    /**
+     * polish-r2r-2 P-2.3: Matt asks to switch to Private, then changes his mind and taps "Cancel the ask" (the tester's
+     * default: raise() on an Anonymous pairing with an ask out ends the ask and sends mode.raise, which every version already
+     * takes, so Sam's card goes). Both stay Anonymous with nothing waiting, and Sam's later "Switch to Private" is a new ask
+     * of Sam's, never an agreement to Matt's old one. Fails on the base at the cancel: raise() needs a Private pairing, and
+     * nothing else ends an ask.
+     */
+    @Test fun anAskToSwitchCanBeCancelledAndTheirLaterSwitchIsANewAsk() {
+        val push = FakePushServer()
+        val tor = FakeTorNetwork()
+        val a = robot("Matt", null, 1, tor, push)
+        val b = robot("Sam", null, 2, tor, push)
+        val (onA, onB) = pairByPush(a, b)
+        idle(a, b)
+        assertTrue(a.n().raise(onA).get(10, TimeUnit.SECONDS))
+        until("raised on Sam's side") { idle(a, b); view(b, onB).mode == LinkMode.ANONYMOUS }
+        idle(a, b)
+        val raisedA = a.sink.raised.size
+        val raisedB = b.sink.raised.size
+        assertTrue(a.n().lower(onA).get(10, TimeUnit.SECONDS))
+        until("Sam's card") { idle(a, b); view(b, onB).lowerOffered }
+        assertTrue("\"Cancel the ask\" ends Matt's ask", a.n().raise(onA).get(10, TimeUnit.SECONDS))
+        assertFalse(view(a, onA).lowerAsked)
+        until("Sam's card gone") { idle(a, b); !view(b, onB).lowerOffered }
+        idle(a, b)
+        assertEquals(LinkMode.ANONYMOUS, view(a, onA).mode)
+        assertEquals(LinkMode.ANONYMOUS, view(b, onB).mode)
+        // Sam taps "Switch to Private" (the row now reads "Ask to switch to Private"): Sam's own ask, Anonymous until Matt agrees.
+        assertTrue(b.n().lower(onB).get(10, TimeUnit.SECONDS))
+        assertTrue(view(b, onB).lowerAsked)
+        assertEquals(LinkMode.ANONYMOUS, view(b, onB).mode)
+        until("Matt's card") { idle(a, b); view(a, onA).lowerOffered }
+        // Matt's answer (waiting) back on Sam's phone: Matt's Robot has handled Sam's ask, whatever it did with it.
+        until("Matt's answer back") { idle(a, b); b.state.outbox.values.none { it.type == RequestType.MODE_LOWER.code } }
+        assertEquals("Matt's old ask isn't Sam's agreement", LinkMode.ANONYMOUS, view(a, onA).mode)
+        assertEquals(LinkMode.ANONYMOUS, view(b, onB).mode)
+        assertEquals(raisedA, a.sink.raised.size)
+        assertEquals(raisedB, b.sink.raised.size)
+    }
+
+    /**
+     * polish-r2r-2 P-2.3: an ask cancelled while it still waits to leave (no way to Sam's phone yet) never reaches Sam: no
+     * card on Sam's phone, both Anonymous, nothing of it left to send. Fails on the base at the cancel (raise() needs Private).
+     */
+    @Test fun anAskCancelledBeforeItLeavesNeverReachesThem() {
+        val push = FakePushServer()
+        // Anonymous pushes go only through Tor, and an Anonymous phone always has it.
+        val tor = FakeTorNetwork()
+        val env = FakeEnv(t0)
+        val a = robot("Matt", null, 1, tor, push, env)
+        val b = robot("Sam", null, 2, tor, push, env)
+        val (onA, onB) = pairByPush(a, b)
+        idle(a, b)
+        assertTrue(a.n().raise(onA).get(10, TimeUnit.SECONDS))
+        until("raised on Sam's side") { idle(a, b); view(b, onB).mode == LinkMode.ANONYMOUS }
+        idle(a, b)
+        val cardsB = b.sink.lowerAsked.size
+        push.down = true
+        // Sam's Robot asleep too (no onion), as in aRaiseWaitsThirtyDays: no way to Sam's phone at all.
+        b.n().sleep(); idle(a, b)
+        assertTrue(a.n().lower(onA).get(10, TimeUnit.SECONDS))
+        idle(a)
+        assertTrue("\"Cancel the ask\" ends Matt's ask", a.n().raise(onA).get(10, TimeUnit.SECONDS))
+        assertFalse(view(a, onA).lowerAsked)
+        push.down = false
+        b.n().wake()
+        later(2 * 3_600_000L, a)
+        until("nothing of the ask left to send") {
+            idle(a, b)
+            a.state.outbox.values.none { it.type == RequestType.MODE_LOWER.code || it.type == RequestType.MODE_RAISE.code }
+        }
+        idle(a, b); Thread.sleep(300); idle(a, b)
+        assertFalse("Sam never gets a card", view(b, onB).lowerOffered)
+        assertEquals(cardsB, b.sink.lowerAsked.size)
+        assertEquals(LinkMode.ANONYMOUS, view(a, onA).mode)
+        assertEquals(LinkMode.ANONYMOUS, view(b, onB).mode)
+    }
+
+    /**
+     * polish-r2r-2 round b (check-polish-r2r-2 finding 1): Matt taps "Cancel the ask" while Sam taps "Switch to Private", each
+     * before the other's reaches them. Both end Anonymous with nothing waiting: no card and no "asks to switch" notice on
+     * Matt's phone, no "You asked", no "They kept Anonymous." and no "switched your link to Anonymous" on either. Fails at
+     * d52bd015f at Matt's card: the mode.lower Sam's agreement sends after it lands on Matt's phone as a new ask from Sam.
+     */
+    @Test fun aCancelThatCrossesTheirAgreementLeavesBothAnonymousWithNoCard() {
+        val push = FakePushServer()
+        // Anonymous pushes go only through Tor, and an Anonymous phone always has it.
+        val tor = FakeTorNetwork()
+        val env = FakeEnv(t0)
+        val a = robot("Matt", null, 1, tor, push, env)
+        val b = robot("Sam", null, 2, tor, push, env)
+        val (onA, onB) = pairByPush(a, b)
+        idle(a, b)
+        assertTrue(a.n().raise(onA).get(10, TimeUnit.SECONDS))
+        until("raised on Sam's side") { idle(a, b); view(b, onB).mode == LinkMode.ANONYMOUS }
+        idle(a, b)
+        // Sam's onion can't be reached (Sam still awake to answer by push): everything goes only by the push server.
+        tor.drop = 1.0
+        b.n().sleep(); idle(a, b); b.n().wake(); idle(a, b)
+        tor.drop = 0.0
+        val raisedA = a.sink.raised.size
+        val raisedB = b.sink.raised.size
+        assertTrue(a.n().lower(onA).get(10, TimeUnit.SECONDS))
+        until("Sam's card") { idle(a, b); view(b, onB).lowerOffered }
+        until("Matt's ask answered") { idle(a, b); a.state.outbox.values.none { it.type == RequestType.MODE_LOWER.code } }
+        val cardsA = a.sink.lowerAsked.size
+        // Neither phone gets the other's tap until both have tapped.
+        push.hold = true
+        assertTrue("\"Cancel the ask\" on Matt's phone", a.n().raise(onA).get(10, TimeUnit.SECONDS))
+        assertTrue("\"Switch to Private\" on Sam's phone", b.n().lower(onB).get(10, TimeUnit.SECONDS))
+        idle(a, b)
+        push.hold = false
+        push.release()
+        val modeTypes = setOf(RequestType.MODE_LOWER.code, RequestType.MODE_RAISE.code)
+        until("both Anonymous, nothing of the switch left to send") {
+            idle(a, b)
+            listOf(a, b).all { r -> r.state.outbox.values.none { it.type in modeTypes } } &&
+                view(a, onA).mode == LinkMode.ANONYMOUS && view(b, onB).mode == LinkMode.ANONYMOUS
+        }
+        idle(a, b)
+        assertFalse("no card on Matt's phone", view(a, onA).lowerOffered)
+        assertEquals("no \"asks to switch\" notice on Matt's phone", cardsA, a.sink.lowerAsked.size)
+        assertFalse("no card on Sam's phone", view(b, onB).lowerOffered)
+        assertFalse(view(a, onA).lowerAsked)
+        assertFalse(view(b, onB).lowerAsked)
+        assertEquals("no \"They kept Anonymous.\" on Matt's phone", 0L, view(a, onA).lowerDeclinedAt)
+        assertEquals(0L, view(b, onB).lowerDeclinedAt)
+        assertEquals("no \"switched your link to Anonymous\" on Sam's phone", raisedB, b.sink.raised.size)
+        assertEquals(raisedA, a.sink.raised.size)
+        assertEquals(LinkMode.ANONYMOUS, view(a, onA).mode)
+        assertEquals(LinkMode.ANONYMOUS, view(b, onB).mode)
+    }
+
+    /**
      * ci-link-tests: the maker's push address for the pairing comes late (a slow phone or push app). The hint of the Robot that
      * used the code had no carrier when it was queued; it goes as soon as the maker's hint brings that address, not after L1's
      * minute (the clock here never moves, so it would wait for good).
@@ -525,7 +720,11 @@ class LinkPairingHarnessTest {
         assertEquals(LinkMode.ANONYMOUS, view(a, onA).mode)
         until("both Anonymous") { idle(a, b); view(b, used.pairing!!).phase == PairingPhase.ACTIVE && view(b, used.pairing!!).mode == LinkMode.ANONYMOUS }
         assertEquals(LinkMode.ANONYMOUS, view(a, onA).mode)
-        assertEquals(listOf(used.pairing!!), b.sink.raised)
+        // polish-r2r-2 P-2.6 (was: Sam's phone said it was switched): the modes differed at pairing and nobody chose Anonymous,
+        // so neither phone says "Matt's Robot switched your link to Anonymous". Fails on the base: the first Anonymous hint
+        // on a Private pairing always calls raised() (LinkNode's net.hint).
+        assertEquals("no \"switched your link to Anonymous\" on Sam's phone", emptyList<String>(), b.sink.raised)
+        assertEquals(emptyList<String>(), a.sink.raised)
     }
 
     /** L5-fix: a hint with addresses (from a side still Private) on an Anonymous pairing: its token taken, never its addresses. */

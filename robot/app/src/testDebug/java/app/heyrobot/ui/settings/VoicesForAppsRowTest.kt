@@ -14,7 +14,7 @@ import app.heyrobot.ui.pref.PreferenceScreen
 import app.heyrobot.ui.testing.PHONE
 import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -53,7 +53,7 @@ class VoicesForAppsRowTest {
         rule.waitUntil(5_000) { !EverydaySettingsStore.current(ctx).voices }
         rule.waitUntil(5_000) { runCatching { rule.onRow("Robot's voices for other apps").assertIsOff() }.isSuccess }
         assertEquals(EverydaySettings(voices = false), EverydaySettingsStore.current(ctx))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test @Config(qualifiers = "fr-rCA-w411dp-h891dp-xhdpi")

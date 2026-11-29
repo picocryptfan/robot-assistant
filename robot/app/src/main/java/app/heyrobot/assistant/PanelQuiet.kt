@@ -13,7 +13,6 @@ import app.heyrobot.core.i18n.PanelStrings
 import app.heyrobot.core.i18n.Phrase
 import app.heyrobot.core.SpeakReplies
 import app.heyrobot.core.output.AskedBy
-import app.heyrobot.core.output.DeviceFile
 import app.heyrobot.core.output.DeviceMemory
 import app.heyrobot.core.output.Dnd
 import app.heyrobot.core.output.QuietAnswer
@@ -21,12 +20,10 @@ import app.heyrobot.core.output.Ringer
 import app.heyrobot.core.output.RouteType
 import app.heyrobot.core.output.SeenDevice
 import app.heyrobot.core.output.Trust
-import app.heyrobot.core.readOrNull
 import app.heyrobot.sys.AudioDevices
-import app.heyrobot.sys.Paths
+import app.heyrobot.sys.HandsFreeFiles
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import java.io.File
 
 // MAIN THREAD. Quiet when the phone is silent (core QuietAnswer): as a turn starts, a typed question on a phone that is
 // on silent or in Do Not Disturb turns Speak replies off for the panel and says why once; the next spoken question turns
@@ -150,5 +147,5 @@ internal class PanelQuiet(private val state: MutableStateFlow<PanelState>, priva
     } catch (_: Throwable) { null }
 
     private fun memory(ctx: Context): DeviceMemory =
-        (DeviceMemory.decode(readOrNull(File(Paths.dir(ctx), "devices.json"))) as? DeviceFile.Ok)?.memory ?: DeviceMemory()
+        HandsFreeFiles.store(ctx).devices()
 }

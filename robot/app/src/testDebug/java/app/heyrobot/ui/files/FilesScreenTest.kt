@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 package app.heyrobot.ui.files
 
+import app.heyrobot.ui.testing.waitForSay
+import app.heyrobot.ui.testing.waitForText
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.material3.Scaffold
@@ -23,13 +25,13 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
+import app.heyrobot.ui.testing.ResumedOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import app.heyrobot.core.files.Drawers
@@ -86,7 +88,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -137,6 +139,28 @@ class FilesScreenTest {
         var folderList = emptyList<app.heyrobot.core.link.FolderRec>()
         var folderAnswer = app.heyrobot.core.files.PeerSent.OFFERED
         override fun folders() = folderList
+        var robotList = emptyList<Pair<String, app.heyrobot.core.i18n.Phrase>>()
+        @Volatile var modes = emptyMap<String, app.heyrobot.core.link.LinkMode>()
+        /** review-files-link-fixes L3: while set, a read of who's paired stays in flight over 20 turns of the main thread, and the
+         *  most dialogs showing on any of them is noted. The test's idle waits wait for the read, so only the read can look. */
+        @Volatile var robotsInFlight = false
+        @Volatile var dialogsWhileInFlight = -1
+        override fun pairedRobots(): List<PairedRobot> {
+            if (robotsInFlight) {
+                val main = android.os.Handler(android.os.Looper.getMainLooper())
+                var most = 0
+                repeat(20) {
+                    val turn = java.util.concurrent.CountDownLatch(1)
+                    main.post { most = maxOf(most, org.robolectric.shadows.ShadowDialog.getShownDialogs().count { it.isShowing }); turn.countDown() }
+                    turn.await(2, java.util.concurrent.TimeUnit.SECONDS)
+                    Thread.sleep(20)
+                }
+                dialogsWhileInFlight = most
+            }
+            return robotList.map { PairedRobot(it.first, it.second, modes.getValue(it.first)) }
+        }
+        override fun sendToRobot(e: FileEntry, pairing: String, allowOriginal: Boolean, ask: app.heyrobot.sys.RobotAsk?) =
+            app.heyrobot.core.files.PeerSent.OFFERED.also { events += "robot $pairing" }
         override fun addToFolder(e: FileEntry, pairing: String, folder: String, allowOriginal: Boolean) = folderAnswer.also { events += "folder ${e.name} $folder $allowOriginal" }
 
         override fun locked() = locked
@@ -261,12 +285,8 @@ class FilesScreenTest {
     }
 
     /** The lifecycle the screen sees: resumed, until a test sends it to the background. */
-    private class Owner : LifecycleOwner {
-        val registry = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
-        override val lifecycle: Lifecycle get() = registry
-    }
 
-    private val owner = Owner()
+    private val owner = ResumedOwner()
     private val snackbar = SnackbarHostState()
 
     /** Shows the tab; [first]: the text to wait for (by default, Files' home: its search field). */
@@ -284,10 +304,9 @@ class FilesScreenTest {
     /** Files' home is showing (its search field). */
     private fun home() = rule.waitUntil(5_000) { rule.onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
 
-    private fun waitFor(text: String, substring: Boolean = false) =
-        rule.waitUntil(5_000) { rule.onAllNodes(hasText(text, substring = substring)).fetchSemanticsNodes().isNotEmpty() }
+    private fun waitFor(text: String, substring: Boolean = false) = rule.waitForText(text, substring)
 
-    private fun says(text: String) = rule.waitUntil(5_000) { log.lastOrNull() == "say $text" }
+    private fun says(text: String) = rule.waitForSay(log, text)
 
     private fun openFile(title: String) {
         rule.scrollToText(title)
@@ -337,17 +356,17 @@ class FilesScreenTest {
         rule.onNodeWithText("Check the total: Robot couldn't be sure of it.").assertExists()
         rule.onNodeWithText("2 new files: 1 receipt and 1 bill. File them?").assertExists()
         rule.onNodeWithText("This could install or run something. Robot won't open it.").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_home")
         rule.scrollToText("Recently filed")
         rule.scrollToText("Lease 2026-07-01")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.scrollToText("New drawer")
         for (d in listOf("Receipts", "Bills", "Documents", "Medical", "Taxes", "Trips and events", "Photos and media", "Conversations", "House", "Car"))
             rule.onRow(d).assertExists()
         rule.onNode(hasText("Car") and hasText("1 file")).assertExists()
         rule.onNode(hasText("House") and hasText("0 files")).assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_home_drawers")
         // The Scan button opens scanning.
         rule.onNodeWithText("Scan").performClick()
@@ -370,7 +389,7 @@ class FilesScreenTest {
         rule.onNodeWithText("Vérifie le total$nb: Robot n’a pas pu en être sûr.").assertExists()
         rule.onNodeWithText("2 nouveaux fichiers$nb: 1 reçu et 1 facture. Les classer$fine?").assertExists()
         rule.onNodeWithText("Ce fichier pourrait installer ou lancer quelque chose. Robot ne l’ouvrira pas.").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.scrollToText("Classés récemment")
         rule.scrollToText("Nouveau tiroir")
         for (d in listOf("Reçus", "Factures", "Documents", "Santé", "Impôts", "Voyages et événements", "Photos et médias", "Conversations", "House", "Car"))
@@ -380,7 +399,7 @@ class FilesScreenTest {
         rule.onRow("Dossier d’impôts").assert(hasText("Les feuillets et documents fiscaux d’une année, avec un tableau de leurs détails"))
         rule.scrollToText("Rapport de dépenses")
         rule.onRow("Rapport de dépenses").assert(hasText("Les fichiers étiquetés affaires d’une année, avec un tableau de leurs détails"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         // A receipt's page.
         rule.scrollToText("Classés récemment")
         rule.scrollToText("2026-10-18 Costco 84.12 CAD")
@@ -399,7 +418,7 @@ class FilesScreenTest {
         rule.scrollToText("Perso")
         rule.scrollToText("D’où il vient")
         rule.onNodeWithText("Partagé depuis une autre appli").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun homeDark() {
@@ -411,7 +430,7 @@ class FilesScreenTest {
     @Test @Config(fontScale = 2f) fun homeAtTwiceTheTextSize() {
         cabinet()
         open()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_home_large")
     }
 
@@ -541,7 +560,7 @@ class FilesScreenTest {
         openFile("2026-10-18 Costco 84.12 CAD")
         rule.onRow("Drawer").performClick()
         rule.inDialog("Move to").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_move")
         rule.inDialog("Taxes").performClick()
         rule.waitUntil(5_000) { port.entry(ids.getValue("costco"))!!.drawer == Drawers.TAXES }
@@ -634,7 +653,7 @@ class FilesScreenTest {
         open()
         openDrawer("Receipts")
         rule.onNodeWithText("$125.19 in 2 receipts · 1 total to check").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_drawer")
         rule.onNodeWithText("September 2026").performClick()
         waitFor("$41.07 in 1 receipt")
@@ -653,7 +672,7 @@ class FilesScreenTest {
         cabinet()
         open()
         openDrawer("Receipts")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_drawer_large")
     }
 
@@ -706,29 +725,29 @@ class FilesScreenTest {
         rule.scrollToText("Reminders")
         rule.onNodeWithText("Due October 25, 2026: \$80.00").assertExists()
         rule.onNodeWithText("Add to my brief").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_file_reminders")
         // Add to calendar: the calendar app's editor, the title and the day; the file is unchanged.
         val before = port.entry(bell)
-        rule.onNodeWithText("Add to calendar").performClick()
+        rule.onNodeWithText("Add to calendar").performScrollTo().performClick()
         rule.waitUntil(5_000) { "calendar" in port.events }
         assertEquals("Pay Bell bill", port.launched.last().getStringExtra("title"))
         assertEquals("2026-10-25", port.launched.last().getStringExtra("day"))
         assertEquals(before, port.entry(bell))
         // Add to my brief: kept in the file's entry, said from its day.
-        rule.onNodeWithText("Add to my brief").performClick()
+        rule.onNodeWithText("Add to my brief").performScrollTo().performClick()
         rule.waitUntil(5_000) { port.entry(bell)!!.fields[app.heyrobot.core.files.FileRemind.FIELD] != null }
         val on = port.entry(bell)!!.fields[app.heyrobot.core.files.FileRemind.FIELD]!!.value
         assertEquals("due:2026-10-23", on)
         waitFor("In your brief on Friday October 23")
-        rule.onNodeWithText("Remove").performClick()
+        rule.onNodeWithText("Remove").performScrollTo().performClick()
         rule.waitUntil(5_000) { port.entry(bell)!!.fields[app.heyrobot.core.files.FileRemind.FIELD] == null }
         assertEquals(before!!.fields, port.entry(bell)!!.fields)
         // The Bills drawer: its subscriptions line.
         rule.onNodeWithContentDescription("Back").performClick()
         openDrawer("Bills")
         waitFor("1 subscription in your bills: \$35.00 a month.")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_drawer_bills")
         rule.onNodeWithContentDescription("Back").performClick()
         // A tax slip: its keeping time.
@@ -764,13 +783,13 @@ class FilesScreenTest {
         rule.waitUntil(5_000) { "page 1" in port.events }
         rule.onNodeWithText("Previous page").performClick()
         pictureShown()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_file")
         rule.scrollToText("Where it came from")
         rule.onNodeWithText("Shared from another app").assertExists()
         rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Filed") and hasText("By Robot, October 22, 2026"))
         rule.scrollToText("Delete")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_file_end")
     }
 
@@ -787,7 +806,7 @@ class FilesScreenTest {
         open()
         openFile("2026-10-18 Costco 84.12 CAD")
         waitFor("Page 1 of 2", substring = true)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_file_large")
     }
 
@@ -917,6 +936,63 @@ class FilesScreenTest {
         assertEquals(0, rule.onAllNodes(hasText("Add to a shared folder")).fetchSemanticsNodes().size)
     }
 
+    /** review-files-link-asks L3: a pairing raised to Anonymous while the page is open shows its line when the dialog opens. */
+    @Test fun aPairingRaisedToAnonymousShowsItsLineWhenTheDialogOpens() {
+        port.add("IMG_1.jpg", "image/jpeg") { filed(Drawers.PHOTOS, FileKind.PHOTO, FiledBy.ROBOT, HOUR, "IMG_1.jpg")(it) }
+        port.robotList = listOf("p1" to app.heyrobot.core.i18n.Phrase.plain("Sam"), "p2" to app.heyrobot.core.i18n.Phrase.plain("Alex"))
+        port.modes = mapOf("p1" to app.heyrobot.core.link.LinkMode.PRIVATE, "p2" to app.heyrobot.core.link.LinkMode.PRIVATE)
+        open()
+        openFile("IMG_1.jpg")
+        rule.scrollToText("Send to a Robot")
+        port.modes = mapOf("p1" to app.heyrobot.core.link.LinkMode.ANONYMOUS, "p2" to app.heyrobot.core.link.LinkMode.PRIVATE)
+        rule.onRow("Send to a Robot").performClick()
+        rule.waitUntil(5_000) { rule.onAllNodes(hasText("Sam", substring = true) and androidx.compose.ui.test.hasAnyAncestor(isDialog())).fetchSemanticsNodes().isNotEmpty() }
+        val line = rule.onAllNodes(hasText("Over Anonymous mode", substring = true) and androidx.compose.ui.test.hasAnyAncestor(isDialog()))
+        rule.waitUntil(5_000) { line.fetchSemanticsNodes().size == 1 }
+    }
+
+    /** review-files-link-fixes L3: the request's "Send to …" row reads the pairing's mode again on tap; a change shows first, nothing goes. */
+    @Test fun theRequestRowReadsItsModeAgainBeforeItSends() {
+        port.add("IMG_1.jpg", "image/jpeg") { filed(Drawers.PHOTOS, FileKind.PHOTO, FiledBy.ROBOT, HOUR, "IMG_1.jpg")(it) }
+        port.robotList = listOf("p1" to app.heyrobot.core.i18n.Phrase.plain("Sam"))
+        port.modes = mapOf("p1" to app.heyrobot.core.link.LinkMode.PRIVATE)
+        FilesRequests.robotAsk.value = app.heyrobot.sys.RobotAsk("c1", "p1", "r1") to app.heyrobot.core.i18n.Phrase.plain("Sam")
+        try {
+            open()
+            openFile("IMG_1.jpg")
+            rule.scrollToText("Send to Sam's Robot")
+            port.modes = mapOf("p1" to app.heyrobot.core.link.LinkMode.ANONYMOUS)
+            rule.onRow("Send to Sam's Robot").performClick()
+            rule.waitUntil(5_000) { rule.onAllNodes(hasText("Over Anonymous mode", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+            assertEquals(0, port.events.count { it.startsWith("robot ") })
+            rule.onRow("Send to Sam's Robot").performClick()
+            rule.waitUntil(5_000) { port.events.contains("robot p1") }
+        } finally {
+            FilesRequests.robotAsk.value = null
+        }
+    }
+
+    /** review-files-link-fixes L3: while the dialog's own read is in flight it shows no Robot, never the page's older read. */
+    @Test fun theSendDialogShowsNoRobotUntilItsReadLands() {
+        port.add("IMG_1.jpg", "image/jpeg") { filed(Drawers.PHOTOS, FileKind.PHOTO, FiledBy.ROBOT, HOUR, "IMG_1.jpg")(it) }
+        port.robotList = listOf("p1" to app.heyrobot.core.i18n.Phrase.plain("Sam"))
+        port.modes = mapOf("p1" to app.heyrobot.core.link.LinkMode.PRIVATE)
+        open()
+        openFile("IMG_1.jpg")
+        rule.scrollToText("Send to a Robot")
+        port.robotsInFlight = true
+        port.modes = mapOf("p1" to app.heyrobot.core.link.LinkMode.ANONYMOUS)
+        try {
+            rule.onRow("Send to a Robot").performClick()
+            rule.waitForIdle()
+            assertEquals(0, port.dialogsWhileInFlight)
+        } finally {
+            port.robotsInFlight = false
+        }
+        val line = rule.onAllNodes(hasText("Over Anonymous mode", substring = true) and androidx.compose.ui.test.hasAnyAncestor(isDialog()))
+        rule.waitUntil(5_000) { line.fetchSemanticsNodes().size == 1 }
+    }
+
     /** L11: only a folder you both joined is offered. */
     @Test fun aFolderStillWaitingForItsAnswerIsNotOffered() {
         port.add("IMG_1.jpg", "image/jpeg") { filed(Drawers.PHOTOS, FileKind.PHOTO, FiledBy.ROBOT, HOUR, "IMG_1.jpg")(it) }
@@ -980,7 +1056,7 @@ class FilesScreenTest {
         rule.onNode(hasSetTextAction()).performTextInput("costco")
         waitFor("1 file found")
         rule.onNodeWithText("2026-10-18 Costco 84.12 CAD").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_search")
         rule.onNode(hasSetTextAction()).performTextReplacement("facture")
         waitFor("2026-09 Hydro-Québec 142.00 CAD due 2026-10-17")
@@ -1001,7 +1077,7 @@ class FilesScreenTest {
         open()
         rule.onNode(hasSetTextAction()).performTextInput("costco")
         waitFor("1 file found")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("files_search_large")
     }
 

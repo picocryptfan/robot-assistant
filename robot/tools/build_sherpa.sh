@@ -20,19 +20,7 @@
 #        tools/build_sherpa.sh --source   stop after unpacking: voice/native/src/espeak-ng (patched) and espeak-ng-orig
 #        tools/build_sherpa.sh --clean    delete voice/native/
 set -euo pipefail
-# A copy goes to a new file renamed into place, never written into the old one: a hard link to the old file elsewhere
-# (a worktree made by wt-local.sh) keeps its bytes, and a failed copy leaves the old file. cp_new SRC... DEST (a file, or
-# a folder that exists).
-cp_new() {
-  local d="${!#}" s t tmp
-  for s in "${@:1:$#-1}"; do
-    t=$d; [ -d "$d" ] && t="$d/${s##*/}"
-    # A hidden name (.NAME.new.PID): one left by a run cut short is never packaged (AGP skips dotfiles).
-    [[ $t == */* ]] && tmp="${t%/*}/.${t##*/}.new.$$" || tmp=".$t.new.$$"
-    cp -- "$s" "$tmp" || { rm -f -- "$tmp"; return 1; }
-    mv -f -- "$tmp" "$t" || return 1
-  done
-}
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="${SHERPA_WORK:-$HERE/voice/native}"
 OUT="$HERE/voice/src/main/jniLibs/arm64-v8a"
@@ -54,8 +42,6 @@ ORT_SO_SHA=33847ad43bffe204699fd4a27f7f3603452a8cdaf2f9a44983a0bc31ffcf2da1 # th
 # What this script builds, from any directory (verify_apk.sh refuses anything else in a release).
 BUILT_SHA=8d3a191cdf05cd712c5b912545b3c7a0cd02101de84e4765579a483e5694c7ab
 
-sha() { sha256sum "$1" | cut -d' ' -f1; }
-check() { [ "$(sha "$1")" = "$2" ] || { echo "SHA-256 MISMATCH $1: $(sha "$1") != $2" >&2; exit 1; }; echo "ok  $(basename "$1")"; }
 
 if [ "${1:-}" = "--clean" ]; then rm -rf "$WORK"; echo "deleted $WORK"; exit 0; fi
 

@@ -42,7 +42,7 @@ import app.heyrobot.ui.testing.onRow
 import app.heyrobot.ui.testing.scrollToText
 import app.heyrobot.ui.testing.shot
 import app.heyrobot.ui.testing.show
-import app.heyrobot.ui.testing.touchTargetProblems
+import app.heyrobot.ui.testing.assertNoTouchProblems
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -108,7 +108,7 @@ class SetupGuideFrenchTest {
         rule.onRow("Menus").assert(hasStateDescription("Français (Canada)")).performClick()
         rule.inDialog("English").performClick()
         assertEquals(listOf(Menus.EN), stores.asked)
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
     }
 
     @Test fun welcomeScreenshot() {
@@ -129,7 +129,7 @@ class SetupGuideFrenchTest {
         rule.onNodeWithText("Samsung SM-S931W (Snapdragon 8 Elite)").assertExists()
         rule.onNodeWithText("Robot n’a aucune version NPU pour le Snapdragon 8 Elite de ce téléphone$nb: Rapide est la version générale",
             substring = true).assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("guide_phone_s25_fr")
     }
 
@@ -146,7 +146,7 @@ class SetupGuideFrenchTest {
         rule.onNodeWithText("Robot vérifie le GPU de ce téléphone").assertExists()
         rule.onNodeWithText("Trois courtes questions qui ne quittent jamais le téléphone, environ 30${nb}s une fois le modèle chargé. Tu peux continuer le guide.")
             .assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("guide_phone_checking_fr")
     }
 
@@ -193,7 +193,7 @@ class SetupGuideFrenchTest {
         rule.onNodeWithText("Une question sur une photo ou sur l’écran prend encore plus de temps$nb: le modèle regarde d’abord l’image.").assertExists()
         rule.scrollToText("Traduire les transcriptions$nb: activé")
         rule.onNodeWithText("Le modèle de Robot traduit aussi chaque ligne, ce qui est lent ici.").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("guide_phone_slow_fr")
         rule.onNode(androidx.compose.ui.test.hasContentDescription("Désactiver Traduire les transcriptions")).performClick()
         rule.onNodeWithText("Traduire les transcriptions$nb: activé").assertDoesNotExist()
@@ -204,7 +204,7 @@ class SetupGuideFrenchTest {
         guide(Stores(GuideStep.PHONE), cpuNineA, RobotSettings(convTranslate = true))
         rule.onNode(androidx.compose.ui.test.hasScrollToNodeAction())
             .performScrollToNode(androidx.compose.ui.test.hasContentDescription("Désactiver Traduire les transcriptions"))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("guide_phone_slow_font200_fr")
     }
 
@@ -218,7 +218,7 @@ class SetupGuideFrenchTest {
         rule.onNodeWithText("Ce téléphone a 3,7${nb}Go de mémoire. Le modèle de Robot en utilise environ 2,6${nb}Go quand il est chargé, et les " +
             "modèles de voix ont aussi besoin de place$nb: il pourrait ne pas se charger ici, ou Android pourrait l’arrêter pendant qu’il répond. " +
             "Robot n’a pas encore de modèle plus petit.").assertExists()
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("guide_phone_small_fr")
         rule.onNode(androidx.compose.ui.test.hasContentDescription("Configurer une IA externe")).performClick()
         assertEquals(listOf("openPage Helpers"), log)
@@ -230,7 +230,7 @@ class SetupGuideFrenchTest {
         guide(Stores(GuideStep.OPENING), snap = fresh.copy(facts = own))
         rule.scrollToText("Rester l\u2019assistant après un redémarrage")
         rule.onNode(hasText("Rester l\u2019assistant après un redémarrage")).assert(hasText("Probablement pas nécessaire sur ce téléphone", substring = true))
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("guide_opening_own_recognizer_fr")
     }
 
@@ -247,7 +247,7 @@ class SetupGuideFrenchTest {
         rule.onNodeWithText("Heart · Réglages › Voix").assertExists()
         rule.onNodeWithText("Demander chaque fois · Réglages › Personnes, notes et agenda").assertExists()
         rule.scrollToText("Demander la première fois · Réglages › Actions")
-        assertEquals(emptyList<String>(), rule.touchTargetProblems())
+        rule.assertNoTouchProblems()
         rule.shot("guide_summary_fr")
     }
 }
